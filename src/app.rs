@@ -44,6 +44,9 @@ pub fn configure() -> ApplicationBuilder {
             });
         })
         .with_errors(|errors, _| {
+            // A rejected form is flashed to the session as old input; these would sit there in plain text.
+            errors.dont_flash(["api_key", "s3_secret_access_key"]);
+
             // A wrong method is refused before any route matches, so an API client would otherwise get an HTML page.
             // Custom status page domains keep their plain 404s, which say nothing about what the app serves...
             errors.respond(|response, _error, request| {

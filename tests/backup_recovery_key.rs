@@ -35,12 +35,17 @@ async fn the_recovery_key_is_shown_once_the_password_is_confirmed(app: Applicati
     app.post("/settings/backups/recovery-key")
         .acting_as(&admin)
         .json(json!({ "password": "password" }))
-        .follow_redirects()
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "no-store")
+        .assert_json_path("key", key.as_str());
+
+    app.get("/settings/backups")
+        .acting_as(&admin)
         .await
         .assert_inertia()
         .component("settings/Backups")
-        .equals("confirms_with_code", false)
-        .flash("recoveryKey", key.as_str());
+        .equals("confirms_with_code", false);
 
     Ok(())
 }
@@ -63,10 +68,8 @@ async fn an_admin_with_two_factor_also_confirms_with_a_code(app: Application) ->
     app.post("/settings/backups/recovery-key")
         .acting_as(&admin)
         .json(json!({ "password": "password", "code": "aaaaa-bbbbb" }))
-        .follow_redirects()
         .await
-        .assert_inertia()
-        .has_flash("recoveryKey");
+        .assert_ok();
 
     Ok(())
 }
@@ -88,6 +91,27 @@ async fn the_bucket_test_reports_a_bucket_that_is_not_saved(app: Application) ->
         .await
         .assert_inertia()
         .flash("toast.key", "backup_bucket_failed");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn guesses_at_the_password_are_rate_limited(app: Application) -> laravel::Result<()> {
+    let admin = create!(User::factory() { password: "password" }).await?;
+
+    for _ in 0..5 {
+        app.post("/settings/backups/recovery-key")
+            .acting_as(&admin)
+            .json(json!({ "password": "wrong" }))
+            .await
+            .assert_invalid(&["password"]);
+    }
+
+    app.post("/settings/backups/recovery-key")
+        .acting_as(&admin)
+        .json(json!({ "password": "password" }))
+        .await
+        .assert_status(429);
 
     Ok(())
 }

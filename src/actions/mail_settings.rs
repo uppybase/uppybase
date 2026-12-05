@@ -72,15 +72,24 @@ impl Delivery {
                     invalid!(host => "The host field is required.");
                 };
                 let encryption = self.encryption.unwrap_or(Encryption::StartTls);
+                let port = self.port.unwrap_or_else(|| Smtp::default_port(encryption));
                 let password = match (&self.username, self.password, stored) {
                     (None, _, _) => None,
-                    (Some(_), None, Some(MailConfig::Smtp { password, .. })) => password.clone(),
+                    (Some(username), None, Some(MailConfig::Smtp { password, .. })) => {
+                        // Otherwise pointing the form at another server would hand it a password nobody typed.
+                        if password.is_some() && !stored.is_some_and(|stored| stored.logs_in_to(&host, port, username))
+                        {
+                            invalid!(password => "Enter the password again when the server or username changes.");
+                        }
+
+                        password.clone()
+                    }
                     (Some(_), password, _) => password,
                 };
 
                 MailConfig::Smtp {
                     host,
-                    port: self.port.unwrap_or_else(|| Smtp::default_port(encryption)),
+                    port,
                     encryption,
                     username: self.username,
                     password,

@@ -362,3 +362,41 @@ async fn testing_the_bucket_writes_a_file_and_removes_it_again(app: Application)
 
     Ok(())
 }
+
+#[laravel::test]
+async fn backups_made_in_the_same_second_get_their_own_files(_app: Application) -> laravel::Result<()> {
+    let local = storage::fake("local")?;
+    let _processes = working_pg_dump();
+    backups::configure(settings(true, false)).await?;
+
+    let first = back_up().await?;
+    let second = back_up().await?;
+
+    assert_ne!(first[0].path, second[0].path);
+    local.assert_contents(&first[0].path, DUMP).await;
+    local.assert_contents(&second[0].path, DUMP).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_backup_its_job_gave_up_on_is_marked_as_failed(_app: Application) -> laravel::Result<()> {
+    let mail = laravel::mail::fake();
+    let _local = storage::fake("local")?;
+    User::factory().create().await?;
+    backups::configure(settings(true, false)).await?;
+    let planned = backups::plan().await?;
+
+    backups::abandon(&[planned[0].id], "the job timed out").await?;
+
+    let backup = Backup::find_or_fail(planned[0].id).await?;
+    assert_eq!(backup.status, BackupStatus::Failed);
+    assert_eq!(
+        backup.error.as_deref(),
+        Some("The backup did not finish: the job timed out")
+    );
+    mail.assert_queued_times::<BackupFailed>(1);
+    assert!(backups::plan().await.is_ok(), "the next backup is no longer refused");
+
+    Ok(())
+}

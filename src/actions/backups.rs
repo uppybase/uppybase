@@ -1,11 +1,13 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use laravel::db;
 use laravel::mail as mailer;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::process::OutputKind;
 use laravel::storage::{self, Bytes, Disk};
+use laravel::str::Uuid;
 use laravel::stream::StreamExt;
 use laravel::validation::invalid;
 
@@ -95,36 +97,84 @@ pub async fn start() -> laravel::Result<Vec<Backup>> {
 
 /// Records one pending backup per destination, all of the same dump. Fails with [`Refused`] like [`start`].
 pub async fn plan() -> laravel::Result<Vec<Backup>> {
-    let destinations = BackupSettings::current().await?.destinations();
+    let settings = BackupSettings::current().await?;
 
-    if destinations.is_empty() {
-        return Err(Refused::NoDestination.into());
-    }
+    // The settings row is locked while the check and the new rows are made, so two requests at once can't both pass.
+    db::transaction(async |_| {
+        BackupSettings::query()
+            .filter(BackupSettings::id.eq(settings.id))
+            .lock_for_update()
+            .first()
+            .await?;
 
+        let destinations = settings.destinations();
+
+        if destinations.is_empty() {
+            return Err(Refused::NoDestination.into());
+        }
+
+        let unfinished = Backup::query()
+            .filter(Backup::status.is_in([BackupStatus::Pending, BackupStatus::Running]))
+            .count()
+            .await?;
+
+        if unfinished > 0 {
+            return Err(Refused::AlreadyRunning.into());
+        }
+
+        let path = dump_path();
+        let mut backups = Vec::new();
+
+        for destination in destinations {
+            let backup = create!(Backup {
+                destination,
+                status: BackupStatus::Pending,
+                path: &path,
+            })
+            .await?;
+
+            backups.push(backup);
+        }
+
+        Ok(backups)
+    })
+    .await
+}
+
+/// Marks the backups a job gave up on as failed, so they stop blocking the next one.
+pub async fn abandon(ids: &[Uuid], reason: &str) -> laravel::Result<()> {
     let unfinished = Backup::query()
-        .filter(Backup::status.is_in([BackupStatus::Pending, BackupStatus::Running]))
-        .count()
+        .filter(Backup::id.is_in(ids) & Backup::status.is_in([BackupStatus::Pending, BackupStatus::Running]))
+        .get()
         .await?;
+    let mut failed = Vec::new();
 
-    if unfinished > 0 {
-        return Err(Refused::AlreadyRunning.into());
-    }
-
-    let path = format!("{DIRECTORY}/uppybase-{}.dump", laravel::now().strftime("%Y%m%d-%H%M%S"));
-    let mut backups = Vec::new();
-
-    for destination in destinations {
-        let backup = create!(Backup {
-            destination,
-            status: BackupStatus::Pending,
-            path: &path,
+    for mut backup in unfinished {
+        update!(backup {
+            status: BackupStatus::Failed,
+            error: Some(format!("The backup did not finish: {reason}")),
+            finished_at: Some(laravel::now().timestamp()),
         })
         .await?;
 
-        backups.push(backup);
+        failed.push(backup);
     }
 
-    Ok(backups)
+    report_failures(&failed).await;
+
+    Ok(())
+}
+
+// Two backups in the same second must not share a file: pruning the older row would delete the newer dump.
+fn dump_path() -> String {
+    let mut suffix = [0u8; 3];
+    getrandom::fill(&mut suffix).expect("the operating system couldn't provide random bytes");
+
+    format!(
+        "{DIRECTORY}/uppybase-{}-{}.dump",
+        laravel::now().strftime("%Y%m%d-%H%M%S"),
+        hex::encode(suffix)
+    )
 }
 
 /// Dumps the database once and stores the dump on the destination of each planned backup.

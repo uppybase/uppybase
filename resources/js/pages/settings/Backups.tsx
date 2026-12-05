@@ -1,4 +1,4 @@
-import { router, useForm } from '@inertiajs/react';
+import { router } from '@inertiajs/react';
 import { DatabaseBackup, Download, KeyRound, TriangleAlert } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 
@@ -60,25 +60,55 @@ export default function Backups({ settings, backups, confirms_with_code }: Props
 
 Backups.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
 
-// The key only exists in the response to the request that confirmed who is asking, and is gone once the dialog closes.
+// The key comes straight from the request that confirmed who is asking, and is gone once the dialog closes.
 function RecoveryKey({ confirmsWithCode }: { confirmsWithCode: boolean }) {
     const [open, setOpen] = useState(false);
     const [key, setKey] = useState<string | null>(null);
-    const form = useForm({ password: '', code: '' });
+    const [password, setPassword] = useState('');
+    const [code, setCode] = useState('');
+    const [errors, setErrors] = useState<{ password?: string; code?: string }>({});
+    const [processing, setProcessing] = useState(false);
 
-    function submit(event: FormEvent) {
+    async function submit(event: FormEvent) {
         event.preventDefault();
+        setProcessing(true);
+        setErrors({});
 
-        form.post('/settings/backups/recovery-key', {
-            preserveScroll: true,
-            preserveState: true,
-            onSuccess: (page) => {
-                setKey(
-                    ((page.flash as { recoveryKey?: string } | undefined)?.recoveryKey as string | undefined) ?? null,
-                );
-                form.reset();
-            },
-        });
+        try {
+            // A plain request rather than an Inertia visit: the answer is the key itself, not a page.
+            const response = await fetch('/settings/backups/recovery-key', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-XSRF-TOKEN': xsrfToken(),
+                },
+                body: JSON.stringify({ password, code: code === '' ? null : code }),
+            });
+
+            if (response.ok) {
+                setKey(((await response.json()) as { key: string }).key);
+                reset();
+            } else if (response.status === 422) {
+                const invalid = ((await response.json()) as { errors?: Record<string, string[]> }).errors ?? {};
+                setErrors({ password: invalid.password?.[0], code: invalid.code?.[0] });
+            } else {
+                setErrors({
+                    password: t(response.status === 429 ? 'backups.recoveryKey.tooMany' : 'backups.recoveryKey.failed'),
+                });
+            }
+        } catch {
+            setErrors({ password: t('backups.recoveryKey.failed') });
+        } finally {
+            setProcessing(false);
+        }
+    }
+
+    function reset() {
+        setPassword('');
+        setCode('');
+        setErrors({});
     }
 
     function toggle(next: boolean) {
@@ -86,8 +116,7 @@ function RecoveryKey({ confirmsWithCode }: { confirmsWithCode: boolean }) {
 
         if (!next) {
             setKey(null);
-            form.reset();
-            form.clearErrors();
+            reset();
         }
     }
 
@@ -120,9 +149,9 @@ function RecoveryKey({ confirmsWithCode }: { confirmsWithCode: boolean }) {
                             name="password"
                             type="password"
                             label={t('backups.recoveryKey.password')}
-                            value={form.data.password}
-                            error={form.errors.password}
-                            onChange={(event) => form.setData('password', event.target.value)}
+                            value={password}
+                            error={errors.password}
+                            onChange={(event) => setPassword(event.target.value)}
                             autoComplete="current-password"
                             autoFocus
                             required
@@ -132,9 +161,9 @@ function RecoveryKey({ confirmsWithCode }: { confirmsWithCode: boolean }) {
                                 name="code"
                                 label={t('backups.recoveryKey.code')}
                                 hint={t('backups.recoveryKey.codeHint')}
-                                value={form.data.code}
-                                error={form.errors.code}
-                                onChange={(event) => form.setData('code', event.target.value)}
+                                value={code}
+                                error={errors.code}
+                                onChange={(event) => setCode(event.target.value)}
                                 autoComplete="one-time-code"
                                 className="font-mono"
                                 required
@@ -146,7 +175,7 @@ function RecoveryKey({ confirmsWithCode }: { confirmsWithCode: boolean }) {
                                     {t('backups.recoveryKey.cancel')}
                                 </Button>
                             </DialogClose>
-                            <Button type="submit" disabled={form.processing}>
+                            <Button type="submit" disabled={processing}>
                                 {t('backups.recoveryKey.submit')}
                             </Button>
                         </DialogFooter>
@@ -155,6 +184,13 @@ function RecoveryKey({ confirmsWithCode }: { confirmsWithCode: boolean }) {
             </DialogContent>
         </Dialog>
     );
+}
+
+// The framework hands the CSRF token to scripts in this cookie; Inertia reads it the same way for its own requests.
+function xsrfToken(): string {
+    const cookie = document.cookie.split('; ').find((entry) => entry.startsWith('XSRF-TOKEN='));
+
+    return cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : '';
 }
 
 function BucketTest() {

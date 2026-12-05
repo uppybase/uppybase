@@ -73,6 +73,15 @@ pub enum MailConfig {
 }
 
 impl MailConfig {
+    /// Whether this is the SMTP login for `username` on that server, which is what a stored password belongs to.
+    pub fn logs_in_to(&self, host: &str, port: u16, username: &str) -> bool {
+        matches!(
+            self,
+            MailConfig::Smtp { host: stored_host, port: stored_port, username: Some(stored_username), .. }
+                if stored_host == host && *stored_port == port && stored_username == username
+        )
+    }
+
     pub fn provider(&self) -> MailProvider {
         match self {
             MailConfig::Smtp { .. } => MailProvider::Smtp,

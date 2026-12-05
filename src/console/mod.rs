@@ -25,5 +25,6 @@ fn schedule(schedule: &mut Schedule) {
         .call(backup_actions::dispatch_due)
         .name("dispatch-due-backup")
         .every_minute()
+        .on_one_runner()
         .without_overlapping_for(10.minutes());
 }

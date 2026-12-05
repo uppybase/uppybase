@@ -162,6 +162,9 @@ fn admin_routes(route: &mut Router) {
     route.post("/settings/backups", backups::store);
     route.put("/settings/backups/settings", backup_settings::update);
     route.post("/settings/backups/bucket-test", backup_bucket_tests::store);
-    route.post("/settings/backups/recovery-key", backup_recovery_keys::store);
+    // The key is behind the password, so guesses at it are slowed down like guesses at the login.
+    route
+        .post("/settings/backups/recovery-key", backup_recovery_keys::store)
+        .middleware(Throttle::per_minute(5).bucket("recovery-key"));
     route.get("/settings/backups/{backup}/download", backup_downloads::show);
 }

@@ -213,7 +213,7 @@ async fn a_blank_smtp_password_is_kept_until_the_username_goes(app: Application)
     let form = |username: &str| {
         json!({
             "provider": "smtp",
-            "host": "mail.example.com",
+            "host": "smtp.example.com",
             "username": username,
             "password": "",
             "from_address": "status@example.com",
@@ -623,4 +623,65 @@ fn email() -> laravel::Result<Email> {
             .html("<p>API is down</p>")
             .header("X-Uppy-Monitor", "api"),
     )
+}
+
+#[laravel::test]
+async fn the_stored_smtp_password_is_not_sent_to_another_server(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    MailSettings::factory()
+        .sending_through(MailConfig::Smtp {
+            host: "smtp.example.com".into(),
+            port: 587,
+            encryption: Encryption::StartTls,
+            username: Some("uppy".into()),
+            password: Some("secret".into()),
+        })
+        .create()
+        .await?;
+    let form = |overrides: serde_json::Value| {
+        let mut form = json!({
+            "provider": "smtp",
+            "host": "smtp.example.com",
+            "port": 587,
+            "username": "uppy",
+            "password": "",
+            "from_address": "status@example.com",
+            "from_name": "Status",
+        });
+        form.as_object_mut()
+            .unwrap()
+            .extend(overrides.as_object().unwrap().clone());
+
+        form
+    };
+
+    for changed in [
+        json!({ "host": "elsewhere.example.net" }),
+        json!({ "port": 2525 }),
+        json!({ "username": "someone-else" }),
+    ] {
+        app.put("/settings/mail")
+            .acting_as(&admin)
+            .json(form(changed))
+            .await
+            .assert_invalid(&["password"]);
+    }
+
+    app.put("/settings/mail")
+        .acting_as(&admin)
+        .json(form(
+            json!({ "host": "elsewhere.example.net", "password": "typed-again" }),
+        ))
+        .await
+        .assert_redirect();
+
+    match &*MailSettings::current().await?.unwrap().config {
+        MailConfig::Smtp { host, password, .. } => {
+            assert_eq!(host, "elsewhere.example.net");
+            assert_eq!(password.as_deref(), Some("typed-again"));
+        }
+        other => panic!("expected SMTP settings, found {other:?}"),
+    }
+
+    Ok(())
 }

@@ -885,7 +885,9 @@
             "copy": "Copy recovery key",
             "cancel": "Cancel",
             "submit": "Show key",
-            "done": "Done"
+            "done": "Done",
+            "tooMany": "Too many attempts. Wait a minute and try again.",
+            "failed": "The key could not be fetched. Reload the page and try again."
         },
         "bucketTest": {
             "title": "Test the bucket",

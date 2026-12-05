@@ -23,4 +23,8 @@ impl RunBackup {
 
         Ok(())
     }
+
+    async fn failed(self, error: &laravel::Error) -> laravel::Result<()> {
+        backups::abandon(&self.backup_ids, &error.to_string()).await
+    }
 }
