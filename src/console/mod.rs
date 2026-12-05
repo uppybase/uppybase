@@ -1,9 +1,10 @@
+mod backups;
 mod rebuild_rollups;
 
 use laravel::prelude::*;
 use laravel::schedule::{self, Schedule};
 
-use crate::actions::{monitors, retention};
+use crate::actions::{backups as backup_actions, monitors, retention};
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
@@ -19,4 +20,10 @@ fn schedule(schedule: &mut Schedule) {
         .name("prune-check-history")
         .hourly()
         .without_overlapping_for(2.hours());
+
+    schedule
+        .call(backup_actions::dispatch_due)
+        .name("dispatch-due-backup")
+        .every_minute()
+        .without_overlapping_for(10.minutes());
 }

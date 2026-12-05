@@ -100,3 +100,15 @@ export function formatSpan(fromTimestamp: string, toTimestamp: string): string {
 
     return `${Math.floor(seconds / 3600)}h ${Math.round((seconds % 3600) / 60)}m`;
 }
+
+export function formatBytes(bytes: number): string {
+    const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'];
+    const exponent = Math.min(Math.floor(Math.log(Math.max(bytes, 1)) / Math.log(1024)), units.length - 1);
+
+    return new Intl.NumberFormat(locale(), {
+        style: 'unit',
+        unit: units[exponent],
+        unitDisplay: 'short',
+        maximumFractionDigits: exponent === 0 ? 0 : 1,
+    }).format(bytes / 1024 ** exponent);
+}

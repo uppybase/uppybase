@@ -1,5 +1,6 @@
 mod announcement;
 mod api_key;
+mod backup;
 mod check_result;
 mod incident;
 mod invitation;
@@ -15,6 +16,7 @@ mod user;
 
 pub use announcement::{Announcement, AnnouncementFactory, AnnouncementLevel};
 pub use api_key::ApiKey;
+pub use backup::{Backup, BackupDestination, BackupFactory, BackupFrequency, BackupSettings, BackupStatus, S3Config};
 pub use check_result::{CheckResult, CheckResultFactory};
 pub use incident::Incident;
 pub use invitation::Invitation;

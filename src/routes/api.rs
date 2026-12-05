@@ -5,8 +5,8 @@ use serde_json::json;
 
 use crate::http::guards::ApiKeys;
 use crate::http::handlers::api::{
-    announcements, check_results, incidents, maintenance_windows, monitor_incidents, monitor_pauses, monitor_uptime,
-    monitors, notification_channel_tests, notification_channels, openapi, status_pages,
+    announcements, backups, check_results, incidents, maintenance_windows, monitor_incidents, monitor_pauses,
+    monitor_uptime, monitors, notification_channel_tests, notification_channels, openapi, status_pages,
 };
 use crate::http::handlers::heartbeats;
 use crate::http::middleware::require_admin;
@@ -48,6 +48,8 @@ pub fn routes(route: &mut Router) {
 
             // A key acts as the person who made it, so a viewer's key can read but not change...
             route.middleware(require_admin).group(|route| {
+                route.get("/backups", backups::index);
+                route.post("/backups", backups::store);
                 route.post("/monitors", monitors::store);
                 route.put("/monitors/{monitor}", monitors::update);
                 route.delete("/monitors/{monitor}", monitors::destroy);

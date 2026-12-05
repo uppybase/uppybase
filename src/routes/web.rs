@@ -4,12 +4,12 @@ use laravel::prelude::*;
 use laravel::session::StartSession;
 
 use crate::http::handlers::{
-    accepted_invitations, announcements, api_keys, api_reference, command_palette, environments, group_pauses, groups,
-    invitation_resends, invitations, mail_settings, mail_settings_tests, maintenance_windows, monitor_pauses, monitors,
-    notification_channel_tests, notification_channels, password_reset_links, password_resets, passwords, profile,
-    public_status_pages, recovery_codes, security, sessions, settings, setup, status_page_badges,
-    status_page_monitor_badges, status_pages, tags, two_factor, two_factor_challenges, two_factor_confirmations,
-    user_two_factor, users,
+    accepted_invitations, announcements, api_keys, api_reference, backup_downloads, backup_settings, backups,
+    command_palette, environments, group_pauses, groups, invitation_resends, invitations, mail_settings,
+    mail_settings_tests, maintenance_windows, monitor_pauses, monitors, notification_channel_tests,
+    notification_channels, password_reset_links, password_resets, passwords, profile, public_status_pages,
+    recovery_codes, security, sessions, settings, setup, status_page_badges, status_page_monitor_badges, status_pages,
+    tags, two_factor, two_factor_challenges, two_factor_confirmations, user_two_factor, users,
 };
 use crate::http::middleware::require_admin;
 
@@ -150,4 +150,9 @@ fn admin_routes(route: &mut Router) {
     route.get("/settings/environments", environments::index);
     route.put("/settings/environments/{monitor_environment}", environments::update);
     route.delete("/settings/environments/{monitor_environment}", environments::destroy);
+
+    route.get("/settings/backups", backups::index);
+    route.post("/settings/backups", backups::store);
+    route.put("/settings/backups/settings", backup_settings::update);
+    route.get("/settings/backups/{backup}/download", backup_downloads::show);
 }

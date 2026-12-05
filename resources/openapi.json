@@ -51,6 +51,10 @@
             "description": "Planned work. While a window is in progress its monitors are not checked, raise no incidents or alerts, and show as under maintenance. A window happens once, or repeats daily, weekly or monthly."
         },
         {
+            "name": "Backups",
+            "description": "Dumps of the whole database, made on a schedule or on request and kept on the server's disk, in an S3-compatible bucket, or both. A backup holds no `.env`: without its `APP_KEY` a restored backup cannot be read, because monitors and notification channels are stored encrypted. Restoring is done on the server with `uppybase backup:restore <file>`."
+        },
+        {
             "name": "Push",
             "description": "How a push monitor's service reports in."
         },
@@ -1195,6 +1199,81 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/backups": {
+            "get": {
+                "tags": ["Backups"],
+                "operationId": "listBackups",
+                "summary": "List backups",
+                "description": "Admins only. The latest 100 backups, newest first. Each entry is one dump on one destination, so a backup that goes to the local disk and to a bucket shows up twice.",
+                "responses": {
+                    "200": {
+                        "description": "The backups.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Backup"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "post": {
+                "tags": ["Backups"],
+                "operationId": "startBackup",
+                "summary": "Start a backup",
+                "description": "Admins only. Queues a backup to every destination that is turned on and answers right away with one `pending` entry per destination. The queue worker makes the dump; poll the list to see each entry become `completed` or `failed`.",
+                "responses": {
+                    "202": {
+                        "description": "The backup is queued.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Backup"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "409": {
+                        "description": "No destination is turned on, or a backup is already underway.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "example": {
+                                    "message": "A backup is already running."
+                                }
+                            }
+                        }
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
@@ -3416,6 +3495,84 @@
                         "format": "date",
                         "description": "The last local date an occurrence may start on. Must leave at least one occurrence."
                     }
+                }
+            },
+            "Backup": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "destination",
+                    "status",
+                    "path",
+                    "size_bytes",
+                    "error",
+                    "started_at",
+                    "finished_at",
+                    "created_at",
+                    "updated_at"
+                ],
+                "properties": {
+                    "id": {
+                        "$ref": "#/components/schemas/Id"
+                    },
+                    "destination": {
+                        "enum": ["local", "s3"],
+                        "description": "Where this dump is kept: on the server's disk or in the configured bucket."
+                    },
+                    "status": {
+                        "enum": ["pending", "running", "completed", "failed"],
+                        "description": "`pending` until the queue worker picks the backup up, `running` while it dumps and uploads."
+                    },
+                    "path": {
+                        "type": "string",
+                        "description": "The dump's place on its destination, relative to the storage disk or the bucket."
+                    },
+                    "size_bytes": {
+                        "type": ["integer", "null"],
+                        "description": "The dump's size, once the backup is completed."
+                    },
+                    "error": {
+                        "type": ["string", "null"],
+                        "description": "Why the backup failed."
+                    },
+                    "started_at": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Timestamp"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "finished_at": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Timestamp"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "created_at": {
+                        "$ref": "#/components/schemas/Timestamp"
+                    },
+                    "updated_at": {
+                        "$ref": "#/components/schemas/Timestamp"
+                    }
+                },
+                "example": {
+                    "id": "0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c50",
+                    "destination": "local",
+                    "status": "completed",
+                    "path": "backups/uppybase-20260102-020000.dump",
+                    "size_bytes": 1843200,
+                    "error": null,
+                    "started_at": "2026-01-02T02:00:01.000000Z",
+                    "finished_at": "2026-01-02T02:00:04.000000Z",
+                    "created_at": "2026-01-02T02:00:00.000000Z",
+                    "updated_at": "2026-01-02T02:00:04.000000Z"
                 }
             }
         }

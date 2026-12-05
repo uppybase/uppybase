@@ -28,8 +28,17 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && cp target/release/uppybase /usr/local/bin/uppybase
 
 FROM debian:trixie-slim
+# Backups run pg_dump, which must not be older than the server. Trixie ships PostgreSQL 17 while
+# compose.yaml runs 18, so the client tools come from the PostgreSQL project's own repository.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+        https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-18 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --user-group --home-dir /app --no-create-home uppybase
 WORKDIR /app
