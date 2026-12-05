@@ -1,4 +1,5 @@
 pub mod announcements;
+pub mod backups;
 pub mod check_results;
 pub mod incidents;
 pub mod maintenance_windows;

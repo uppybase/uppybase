@@ -429,6 +429,9 @@
         "announcement_updated": "{name} saved",
         "announcement_deleted": "{name} deleted",
         "api_key_deleted": "{name} deleted",
+        "backup_started": "Backup started",
+        "backup_refused": "The backup was not started",
+        "backup_settings_updated": "Backup settings saved",
         "user_updated": "{name} updated",
         "user_deleted": "{name} removed",
         "invitation_revoked": "Invitation for {name} revoked",
@@ -798,6 +801,61 @@
             "oneOf": "One of"
         }
     },
+    "backups": {
+        "title": "Backups",
+        "description": "A backup is a full dump of the database, which holds everything uppybase stores.",
+        "run": "Back up now",
+        "keyWarning": {
+            "title": "Keep your .env file with your backups",
+            "body": "A backup does not include .env. What each monitor checks, notification channel destinations and two-factor secrets are encrypted with its APP_KEY, so a restored backup cannot be read without it."
+        },
+        "schedule": {
+            "title": "Schedule",
+            "description": "Backups run on the queue worker, so the app stays responsive while one is made.",
+            "frequency": "Frequency",
+            "off": "Off",
+            "daily": "Daily",
+            "weekly": "Weekly",
+            "weekday": "Day",
+            "time": "Time",
+            "timezone": "Time zone",
+            "keep": "Backups to keep",
+            "keepHint": "Per destination. Older backups are deleted after a new one succeeds."
+        },
+        "destinations": {
+            "title": "Destinations",
+            "local": "Local disk",
+            "localHint": "Stored in storage/app/private/backups on the server, and downloadable from this page.",
+            "s3": "S3-compatible bucket",
+            "s3Hint": "Amazon S3, Cloudflare R2, MinIO, Backblaze B2 and the like.",
+            "bucket": "Bucket",
+            "region": "Region",
+            "endpoint": "Endpoint",
+            "endpointHint": "Leave empty for Amazon S3.",
+            "accessKeyId": "Access key ID",
+            "secretAccessKey": "Secret access key",
+            "secretStored": "Leave empty to keep the stored key.",
+            "pathStyle": "Use path-style URLs",
+            "pathStyleHint": "Needed by MinIO and some other S3-compatible services."
+        },
+        "save": "Save settings",
+        "list": {
+            "title": "Backups",
+            "empty": "No backups yet.",
+            "download": "Download",
+            "restoreHint": "To restore a backup, download it and run uppybase backup:restore <file> on the server."
+        },
+        "destination": {
+            "local": "Local disk",
+            "s3": "S3"
+        },
+        "status": {
+            "pending": "Queued",
+            "running": "Running",
+            "completed": "Completed",
+            "failed": "Failed"
+        }
+    },
     "users": {
         "title": "Team",
         "description": "Admins manage everything. Viewers can see the dashboard but change nothing.",
@@ -954,6 +1012,7 @@
         "groups": "Groups",
         "tags": "Tags",
         "environments": "Environments",
+        "backups": "Backups",
         "apiKeys": "API keys",
         "security": "Security",
         "done": "Done"

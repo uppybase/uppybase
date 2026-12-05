@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use app::models::{
-    Announcement, ApiKey, CheckResult, DayOfWeek, Frequency, Incident, MaintenanceWindow, Monitor, MonitorEnvironment,
-    MonitorGroup, NotificationChannel, Recurrence, StatusPage, User,
+    Announcement, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, MaintenanceWindow, Monitor,
+    MonitorEnvironment, MonitorGroup, NotificationChannel, Recurrence, StatusPage, User,
 };
 use laravel::http::client;
 use laravel::model::create;
@@ -579,6 +579,11 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
         .json();
     assert_matches(&document, "MaintenanceWindow", &shown);
     assert_matches(&document, "Occurrence", &shown["next_occurrence"]);
+
+    Backup::factory().create().await?;
+    let admin_token = token_for(&User::factory().create().await?).await?;
+    let backups = app.get("/api/v1/backups").token(&admin_token).await.json();
+    assert_matches(&document, "Backup", &backups[0]);
 
     let recurrences = [
         ("DailyRecurrence", Frequency::Daily),

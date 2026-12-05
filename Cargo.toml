@@ -10,7 +10,7 @@ publish = false
 name = "app"
 
 [dependencies]
-laravel-rust = { version = "0.1", features = ["database-postgres", "redis", "sqs"] }
+laravel-rust = { version = "0.1", features = ["database-postgres", "redis", "s3", "sqs"] }
 data-encoding = "2"
 getrandom = "0.4"
 hex = "0.4"
