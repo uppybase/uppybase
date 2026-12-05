@@ -10,6 +10,8 @@ pub mod groups;
 pub mod heartbeats;
 pub mod invitation_resends;
 pub mod invitations;
+pub mod mail_settings;
+pub mod mail_settings_tests;
 pub mod maintenance_windows;
 pub mod monitor_pauses;
 pub mod monitors;

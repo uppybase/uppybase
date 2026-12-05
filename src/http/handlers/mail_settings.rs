@@ -1,0 +1,133 @@
+use laravel::inertia::{self, Page, props};
+use laravel::prelude::*;
+use serde_json::{Value, json};
+
+use crate::actions::mail_settings::{self as mail_actions, Delivery, MailChoices};
+use crate::config::mail::Encryption;
+use crate::http::toast;
+use crate::models::{MailConfig, MailProvider, MailSettings, MailgunRegion};
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct MailForm {
+    #[transform(lowercase)]
+    #[validate(required, email, max_length(255))]
+    from_address: String,
+    #[validate(required, max_length(255))]
+    from_name: String,
+    provider: MailProvider,
+
+    #[validate(max_length(255), regex(r"\A[A-Za-z0-9.-]+\z").message("Enter a host name or IP address, without a scheme or port."))]
+    host: Option<String>,
+    #[validate(min_value(1))]
+    port: Option<u16>,
+    encryption: Option<Encryption>,
+    #[validate(max_length(255))]
+    username: Option<String>,
+    #[validate(max_length(255))]
+    password: Option<String>,
+    #[validate(max_length(255))]
+    api_key: Option<String>,
+    #[transform(lowercase)]
+    #[validate(max_length(255), regex(r"\A[a-z0-9.-]+\z").message("Enter the domain alone, such as mg.example.com."))]
+    domain: Option<String>,
+    region: Option<MailgunRegion>,
+}
+
+pub async fn edit() -> laravel::Result<Page> {
+    let stored = MailSettings::current().await?;
+    let mail = &laravel::config().mail;
+
+    let settings = match &stored {
+        Some(settings) => form_values(settings),
+        None => json!({
+            "provider": "smtp",
+            "from_address": mail.from.email(),
+            "from_name": mail.from.name(),
+            "encryption": "starttls",
+        }),
+    };
+
+    Ok(inertia::render(
+        "settings/Mail",
+        props! {
+            settings,
+            stored => stored.is_some(),
+            env_mailer => &mail.default,
+        },
+    ))
+}
+
+pub async fn update(Valid(form): Valid<MailForm>) -> laravel::Result<Redirect> {
+    mail_actions::save(form.choices()).await?;
+
+    toast::success("mail_settings_saved", "")?;
+
+    Ok(redirect!(edit))
+}
+
+pub async fn destroy() -> laravel::Result<Redirect> {
+    mail_actions::forget().await?;
+
+    toast::success("mail_settings_removed", "")?;
+
+    Ok(redirect!(edit))
+}
+
+impl MailForm {
+    fn choices(self) -> MailChoices {
+        MailChoices {
+            from_address: self.from_address,
+            from_name: self.from_name,
+            provider: self.provider,
+            delivery: Delivery {
+                host: self.host,
+                port: self.port,
+                encryption: self.encryption,
+                username: self.username,
+                password: self.password,
+                api_key: self.api_key,
+                domain: self.domain,
+                region: self.region,
+            },
+        }
+    }
+}
+
+// Passwords and API keys stay on the server: the form only learns whether one is stored, and keeps it when left blank...
+fn form_values(settings: &MailSettings) -> Value {
+    let mut values = json!({
+        "provider": settings.config.provider(),
+        "from_address": settings.from_address,
+        "from_name": settings.from_name,
+    });
+    let delivery = match &*settings.config {
+        MailConfig::Smtp {
+            host,
+            port,
+            encryption,
+            username,
+            password,
+        } => json!({
+            "host": host,
+            "port": port,
+            "encryption": encryption,
+            "username": username,
+            "has_password": password.is_some(),
+        }),
+        MailConfig::Resend { .. } | MailConfig::Postmark { .. } | MailConfig::MailerSend { .. } => {
+            json!({ "has_api_key": true })
+        }
+        MailConfig::Mailgun { domain, region, .. } => json!({
+            "domain": domain,
+            "region": region,
+            "has_api_key": true,
+        }),
+    };
+
+    if let (Some(values), Value::Object(delivery)) = (values.as_object_mut(), delivery) {
+        values.extend(delivery);
+    }
+
+    values
+}

@@ -3,6 +3,8 @@ use std::str::FromStr;
 
 use laravel::config::mail::{Mail, MailerConfig};
 use laravel::config::{self, Env, Section};
+use laravel::prelude::Enum;
+use serde::{Deserialize, Serialize};
 
 #[config::section]
 fn mail(env: &Env) -> Mail {
@@ -33,6 +35,15 @@ pub struct Smtp {
 }
 
 impl Smtp {
+    /// The standard port for an encryption: 465 for implicit TLS, 587 for STARTTLS and 25 without either.
+    pub fn default_port(encryption: Encryption) -> u16 {
+        match encryption {
+            Encryption::Tls => 465,
+            Encryption::StartTls => 587,
+            Encryption::Plaintext => 25,
+        }
+    }
+
     /// `MAIL_ENCRYPTION`, or implicit TLS on port 465 and STARTTLS anywhere else. `null` counts as unset.
     pub fn encryption(&self) -> Encryption {
         self.encryption.unwrap_or(match self.port {
@@ -43,20 +54,18 @@ impl Smtp {
 
     /// `MAIL_PORT`, or the standard port for the encryption.
     pub fn port(&self) -> u16 {
-        self.port.unwrap_or(match self.encryption() {
-            Encryption::Tls => 465,
-            Encryption::StartTls => 587,
-            Encryption::Plaintext => 25,
-        })
+        self.port.unwrap_or_else(|| Self::default_port(self.encryption()))
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "lowercase")]
 pub enum Encryption {
     /// Implicit TLS from the first byte (SMTPS).
     Tls,
     /// A plain connection that must upgrade with STARTTLS before anything is sent.
     StartTls,
+    #[serde(rename = "none")]
     Plaintext,
 }
 

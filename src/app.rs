@@ -5,12 +5,11 @@ use laravel::{Application, inertia, model};
 use serde_json::json;
 
 use crate::actions::engine;
-use crate::config::mail::Smtp;
 use crate::config::proxies::Proxies;
 use crate::http::middleware::{HandleInertiaRequests, host_of, serve_custom_domains};
 use crate::models::User;
 use crate::routes;
-use crate::support::smtp::SmtpTransport;
+use crate::support::mailer::ConfigurableTransport;
 
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
@@ -74,9 +73,12 @@ pub fn configure() -> ApplicationBuilder {
                 .when(|host| host.is_worker());
         })
         .with_services(|app| {
-            app.mail().extend("smtp", async |app, _mailer| {
-                SmtpTransport::new(app.config().section::<Smtp>())
-            });
+            // Every mailer MAIL_MAILER can name gives way to the mail settings stored in the app, when there are any.
+            for driver in ["log", "smtp", "resend"] {
+                app.mail().extend(driver, async |app, mailer| {
+                    ConfigurableTransport::for_mailer(app.config(), &mailer)
+                });
+            }
         })
 }
 

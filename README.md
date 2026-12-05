@@ -94,9 +94,11 @@ Every variable in `.env` is passed to the app, so the settings in [`.env.example
 | --- | --- |
 | `APP_URL` | The public URL people use to reach uppybase. |
 | `APP_PORT` | The host port the web interface is published on. |
-| `APP_KEY` | Encrypts cookies and stored notification-channel secrets. Never change it on an existing install. |
+| `APP_KEY` | Encrypts cookies and stored notification-channel and mail secrets. Never change it on an existing install. |
 | `POSTGRES_PASSWORD` | The database password. Set once; the database keeps the first value. |
 | `UPPYBASE_IMAGE` | The image to run (default `ghcr.io/uppybase/uppybase:latest`). |
+
+Outgoing mail (alert emails, invitations and password resets) is set up in the app: an admin picks SMTP, Resend, Postmark, MailerSend or Mailgun under **Settings > Mail**, enters the sender, and sends a test email. The credentials are stored encrypted with `APP_KEY`. Until something is saved there, mail follows `MAIL_MAILER` and the other `MAIL_*` variables in `.env` (`log` by default, which sends nothing), and removing the saved settings falls back to them.
 
 The database, Redis and driver settings are fixed in `compose.yaml`. The app speaks plain HTTP: put a reverse proxy such as Caddy or nginx in front of it for HTTPS. Then set `TRUSTED_PROXIES` in `.env` to the proxy's address or network (for example `172.16.0.0/12` for a proxy on the same Docker host, or `*` if the proxy overwrites `X-Forwarded-For`), so the app sees the real client address and generates `https://` links.
 

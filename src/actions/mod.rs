@@ -7,6 +7,7 @@ pub mod environments;
 pub mod groups;
 pub mod hosts;
 pub mod invitations;
+pub mod mail_settings;
 pub mod maintenance;
 pub mod monitors;
 pub mod notification_channels;

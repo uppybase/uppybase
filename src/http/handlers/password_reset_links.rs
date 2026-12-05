@@ -1,10 +1,10 @@
 use laravel::auth::Passwords;
 use laravel::inertia::{self, Page, props};
-use laravel::mail;
+use laravel::mail as mailer;
 use laravel::prelude::*;
 
 use crate::http::handlers::password_resets;
-use crate::mail::ResetPassword;
+use crate::mail::{self, ResetPassword};
 use crate::models::User;
 
 #[laravel::input]
@@ -25,8 +25,9 @@ pub async fn store(passwords: Passwords<User>, Valid(form): Valid<ForgotPassword
         .send_reset_link_with(&form.email, async |user, token| {
             let url = route!(password_resets::create, token = &token, email = &form.email)?;
 
-            mail::to(&user)
+            mailer::to(&user)
                 .queue(ResetPassword {
+                    sender: mail::sender().await?,
                     name: user.name.clone(),
                     url,
                 })

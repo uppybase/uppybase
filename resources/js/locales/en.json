@@ -421,6 +421,10 @@
         "channel_deleted": "{name} deleted",
         "channel_test_sent": "Test notification sent to {name}",
         "channel_test_failed": "Could not reach {name}",
+        "mail_settings_saved": "Mail settings saved",
+        "mail_settings_removed": "Mail settings removed",
+        "mail_test_sent": "Test email sent to {name}",
+        "mail_test_failed": "Could not send the test email",
         "dismiss": "Dismiss",
         "status_page_created": "{name} created",
         "status_page_updated": "{name} saved",
@@ -947,6 +951,75 @@
         "emailHint": "You log in with this address, and password reset links go to it.",
         "save": "Save"
     },
+    "mail": {
+        "title": "Mail",
+        "description": "How uppybase sends alert emails, invitations and password reset links.",
+        "source": {
+            "app": "Mail is sent with the settings below. They take the place of the mail settings in .env.",
+            "env": "Nothing is stored here, so mail follows .env (MAIL_MAILER={mailer}). Saving this form takes over from it.",
+            "envLog": "Nothing is stored here, so mail follows .env (MAIL_MAILER=log), which writes emails to the log instead of sending them. Saving this form takes over from it."
+        },
+        "provider": {
+            "smtp": "SMTP",
+            "resend": "Resend",
+            "postmark": "Postmark",
+            "mailersend": "MailerSend",
+            "mailgun": "Mailgun"
+        },
+        "providerDescription": {
+            "smtp": "Your own mail server",
+            "resend": "API key",
+            "postmark": "Server API token",
+            "mailersend": "API token",
+            "mailgun": "API key and domain"
+        },
+        "form": {
+            "provider": "Provider",
+            "host": "Host",
+            "port": "Port",
+            "encryption": "Encryption",
+            "noEncryption": "None",
+            "encryptionHint": "STARTTLS usually runs on port 587 and TLS on port 465. Without encryption, passwords and emails cross the network unprotected.",
+            "username": "Username",
+            "usernameHint": "Leave blank for a server that needs no login.",
+            "password": "Password",
+            "keepSecret": "One is stored. Leave blank to keep it.",
+            "apiKey": {
+                "resend": "API key",
+                "postmark": "Server API token",
+                "mailersend": "API token",
+                "mailgun": "Sending API key"
+            },
+            "apiKeyHint": {
+                "resend": "Create one under API Keys in Resend, with sending access.",
+                "postmark": "Found under API Tokens on your Postmark server.",
+                "mailersend": "Create one for your domain in MailerSend, with sending access.",
+                "mailgun": "Create one under Sending keys for your domain in Mailgun."
+            },
+            "domain": "Sending domain",
+            "domainHint": "The domain as Mailgun lists it.",
+            "region": "Region",
+            "sender": "Sender",
+            "senderDescription": "Who every email comes from. Most providers only send from a domain you have verified with them.",
+            "fromAddress": "From address",
+            "fromName": "From name",
+            "save": "Save"
+        },
+        "test": {
+            "title": "Send a test email",
+            "description": "Sends an email to your own address with the configuration that is active now.",
+            "descriptionUnsaved": "Sends an email to your own address with the saved configuration. Save your changes first to test them.",
+            "send": "Send test email"
+        },
+        "remove": {
+            "title": "Remove these settings",
+            "description": "Forget the provider and sender stored here and follow .env again (MAIL_MAILER={mailer}).",
+            "confirmTitle": "Remove the mail settings?",
+            "confirmDescription": "The stored credentials are deleted and mail follows .env again (MAIL_MAILER={mailer}). This cannot be undone.",
+            "confirm": "Remove",
+            "cancel": "Cancel"
+        }
+    },
     "settings": {
         "title": "Settings",
         "profile": "Profile",
@@ -954,6 +1027,7 @@
         "groups": "Groups",
         "tags": "Tags",
         "environments": "Environments",
+        "mail": "Mail",
         "apiKeys": "API keys",
         "security": "Security",
         "done": "Done"

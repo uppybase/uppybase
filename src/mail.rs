@@ -1,21 +1,27 @@
-use laravel::mail::{Mailable, Message};
+use laravel::mail::{Address, Mailable, Message};
 use laravel::view::{data, view};
 
 use crate::actions::alerts::Alert;
 use crate::http::middleware::host_of;
-use crate::models::Role;
+use crate::models::{MailSettings, Role};
+
+/// The sender an admin chose in the mail settings, or `None` to send from `MAIL_FROM_ADDRESS`.
+pub async fn sender() -> laravel::Result<Option<Address>> {
+    Ok(MailSettings::current().await?.map(|settings| settings.sender()))
+}
 
 /// The link that lets someone who forgot their password choose a new one.
 pub struct ResetPassword {
+    pub sender: Option<Address>,
     pub name: String,
     pub url: String,
 }
 
 impl Mailable for ResetPassword {
     fn build(&self) -> laravel::Result<Message> {
-        let Self { name, url } = self;
+        let Self { name, url, .. } = self;
 
-        Ok(Message::new()
+        Ok(from(&self.sender)
             .subject("Reset your uppybase password")
             .html(view(
                 "mail.reset-password",
@@ -33,6 +39,7 @@ impl Mailable for ResetPassword {
 
 /// An offer to join, with the link that creates the account.
 pub struct TeamInvitation {
+    pub sender: Option<Address>,
     pub inviter: String,
     pub role: Role,
     pub url: String,
@@ -46,7 +53,7 @@ impl Mailable for TeamInvitation {
             Role::Viewer => "a viewer",
         };
 
-        Ok(Message::new()
+        Ok(from(&self.sender)
             .subject("You're invited to uppybase")
             .html(view(
                 "mail.team-invitation",
@@ -63,6 +70,7 @@ impl Mailable for TeamInvitation {
 
 /// What an email notification channel receives: a monitor going down or recovering, or a test.
 pub struct AlertMail {
+    pub sender: Option<Address>,
     pub alert: Alert,
 }
 
@@ -71,13 +79,34 @@ impl Mailable for AlertMail {
         let alert = &self.alert;
         let time = alert.occurred_at.strftime("%-d %b %Y, %H:%M UTC").to_string();
 
-        Ok(Message::new()
+        Ok(from(&self.sender)
             .subject(&alert.title)
             .html(view(
                 "mail.alert",
                 data! { alert, time, installation => installation() },
             ))
             .text(alert.text()))
+    }
+}
+
+/// Proves to an admin that the mail settings deliver.
+pub struct TestMail {
+    pub sender: Option<Address>,
+}
+
+impl Mailable for TestMail {
+    fn build(&self) -> laravel::Result<Message> {
+        Ok(from(&self.sender).subject("Test email from uppybase").text(format!(
+            "If you can read this, uppybase at {} can send email.",
+            installation()
+        )))
+    }
+}
+
+fn from(sender: &Option<Address>) -> Message {
+    match sender {
+        Some(sender) => Message::new().from(sender.clone()),
+        None => Message::new(),
     }
 }
 

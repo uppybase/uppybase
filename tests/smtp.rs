@@ -141,6 +141,28 @@ async fn rejected_credentials_fail_the_send(_app: Application) -> laravel::Resul
 }
 
 #[laravel::test]
+async fn failures_of_a_server_from_the_mail_settings_do_not_name_env_variables(
+    _app: Application,
+) -> laravel::Result<()> {
+    let server = FakeSmtp::start("535 5.7.8 Authentication credentials invalid").await;
+    let transport = SmtpTransport::from_settings(
+        "127.0.0.1",
+        server.port,
+        Encryption::Plaintext,
+        Some("uppy"),
+        Some("wrong"),
+    )?;
+
+    let error = transport.send(&alert()?).await.unwrap_err().to_string();
+
+    assert!(error.contains("rejected the credentials"), "{error}");
+    assert!(error.contains("in the mail settings"), "{error}");
+    assert!(!error.contains("MAIL_"), "{error}");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn starttls_is_required_when_configured(_app: Application) -> laravel::Result<()> {
     let server = FakeSmtp::start("235 ok").await;
     let transport = SmtpTransport::new(&smtp(&[

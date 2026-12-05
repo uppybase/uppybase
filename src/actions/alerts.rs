@@ -1,5 +1,5 @@
 use laravel::http::client;
-use laravel::mail;
+use laravel::mail as mailer;
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::http::handlers::monitors;
-use crate::mail::AlertMail;
+use crate::mail::{self, AlertMail};
 use crate::models::{ChannelConfig, Incident, Monitor, MonitorStatus, NotificationChannel, Probe};
 
 /// What a channel is told, already worded so every channel says the same thing.
@@ -114,7 +114,12 @@ impl Alert {
 pub async fn deliver(channel: &NotificationChannel, alert: &Alert) -> laravel::Result<()> {
     match &*channel.config {
         ChannelConfig::Email { to } => {
-            mail::to(to).send(AlertMail { alert: alert.clone() }).await?;
+            mailer::to(to)
+                .send(AlertMail {
+                    sender: mail::sender().await?,
+                    alert: alert.clone(),
+                })
+                .await?;
         }
         ChannelConfig::Slack { webhook_url } => {
             post(webhook_url, json!({ "text": alert.text() })).await?;
