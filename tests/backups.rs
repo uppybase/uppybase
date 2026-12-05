@@ -1,12 +1,14 @@
 use std::io;
 
 use app::actions::backups::{self, Bucket, Refused, Settings};
-use app::models::{Backup, BackupDestination, BackupFrequency, BackupSettings, BackupStatus, DayOfWeek};
+use app::mail::BackupFailed;
+use app::models::{Backup, BackupDestination, BackupFrequency, BackupSettings, BackupStatus, DayOfWeek, User};
 use app::support::backup_bucket::BackupBucket;
 use app::support::postgres::without_password;
 use laravel::model::create;
 use laravel::process::{self, ProcessFake};
 use laravel::storage::{self, FakeDisk};
+use laravel::stream::StreamExt;
 use laravel::testing::prelude::*;
 
 const DUMP: &str = "PGDMP contents\n";
@@ -300,4 +302,63 @@ async fn the_database_password_stays_out_of_the_command_line(_app: Application) 
         without_password("postgres://postgres@127.0.0.1/laravel"),
         ("postgres://postgres@127.0.0.1/laravel".to_owned(), None)
     );
+}
+
+#[laravel::test]
+async fn admins_are_emailed_when_a_backup_fails(_app: Application) -> laravel::Result<()> {
+    let mail = laravel::mail::fake();
+    let _local = storage::fake("local")?;
+    let _processes = working_pg_dump();
+    let admin = User::factory().create().await?;
+    User::factory().viewer().create().await?;
+    backups::configure(settings(true, true)).await?;
+    let mut broken = BackupSettings::current().await?;
+    let mut config = broken.s3.as_deref().cloned().expect("the bucket is configured");
+    config.endpoint = Some("not a url".into());
+    laravel::model::update!(broken { s3: Some(config) }).await?;
+
+    back_up().await?;
+
+    mail.assert_queued_times::<BackupFailed>(1);
+    mail.assert_queued_where::<BackupFailed>(|queued| {
+        queued.has_to(&admin.email)
+            && queued.mailable().failures.len() == 1
+            && queued.mailable().failures[0].0 == "S3"
+            && queued.mailable().failures[0]
+                .1
+                .starts_with("The dump could not be uploaded")
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_backup_that_succeeds_sends_no_email(app: Application) -> laravel::Result<()> {
+    let mail = laravel::mail::fake();
+    let _local = storage::fake("local")?;
+    let _bucket = fake_bucket(&app)?;
+    let _processes = working_pg_dump();
+    User::factory().create().await?;
+    backups::configure(settings(true, true)).await?;
+
+    back_up().await?;
+
+    mail.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn testing_the_bucket_writes_a_file_and_removes_it_again(app: Application) -> laravel::Result<()> {
+    let bucket = fake_bucket(&app)?;
+
+    assert!(backups::test_bucket().await.is_err(), "no bucket is saved yet");
+
+    backups::configure(settings(false, true)).await?;
+    backups::test_bucket().await?;
+
+    let left: Vec<_> = bucket.all_files("backups").collect().await;
+    assert!(left.is_empty(), "the test file is removed again");
+
+    Ok(())
 }

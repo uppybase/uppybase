@@ -1,30 +1,37 @@
 import { router, useForm } from '@inertiajs/react';
-import { DatabaseBackup, Download, TriangleAlert } from 'lucide-react';
+import { DatabaseBackup, Download, KeyRound, TriangleAlert } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
 
+import { BackupSettingsForm } from '@/components/backup-settings-form';
+import { CopyField } from '@/components/copy-field';
 import { Field } from '@/components/field';
-import { Section } from '@/components/section';
-import { Segmented } from '@/components/segmented';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Label } from '@/components/ui/label';
+import {
+    Dialog,
+    DialogClose,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from '@/components/ui/dialog';
 import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
 import { SettingsLayout } from '@/layouts/settings-layout';
-import { keepErrorsInView } from '@/lib/form';
 import { formatBytes, formatDateTime } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import { dayName, daysOfWeek, timeZones } from '@/lib/maintenance';
 import { cn } from '@/lib/utils';
-import type { Backup, BackupFrequency, BackupSettings, BackupStatus } from '@/types/backups';
-import type { DayOfWeek } from '@/types/maintenance';
+import type { Backup, BackupSettings, BackupStatus } from '@/types/backups';
 
 interface Props {
     settings: BackupSettings;
     backups: Backup[];
+    /** Whether showing the recovery key also takes a two-factor code from this admin. */
+    confirms_with_code: boolean;
 }
 
-export default function Backups({ settings, backups }: Props) {
+export default function Backups({ settings, backups, confirms_with_code }: Props) {
     useLive(['backups']);
 
     return (
@@ -34,16 +41,145 @@ export default function Backups({ settings, backups }: Props) {
                 <div className="grid gap-1">
                     <p className="text-sm font-medium">{t('backups.keyWarning.title')}</p>
                     <p className="text-sm text-muted-foreground">{t('backups.keyWarning.body')}</p>
+                    <div className="mt-2">
+                        <RecoveryKey confirmsWithCode={confirms_with_code} />
+                    </div>
                 </div>
             </div>
 
-            <SettingsForm settings={settings} />
+            <BackupSettingsForm
+                settings={settings}
+                action="/settings/backups/settings"
+                submitLabel={t('backups.save')}
+            />
+            {settings.s3_enabled && <BucketTest />}
             <BackupList backups={backups} />
         </SettingsLayout>
     );
 }
 
 Backups.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
+
+// The key only exists in the response to the request that confirmed who is asking, and is gone once the dialog closes.
+function RecoveryKey({ confirmsWithCode }: { confirmsWithCode: boolean }) {
+    const [open, setOpen] = useState(false);
+    const [key, setKey] = useState<string | null>(null);
+    const form = useForm({ password: '', code: '' });
+
+    function submit(event: FormEvent) {
+        event.preventDefault();
+
+        form.post('/settings/backups/recovery-key', {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: (page) => {
+                setKey(
+                    ((page.flash as { recoveryKey?: string } | undefined)?.recoveryKey as string | undefined) ?? null,
+                );
+                form.reset();
+            },
+        });
+    }
+
+    function toggle(next: boolean) {
+        setOpen(next);
+
+        if (!next) {
+            setKey(null);
+            form.reset();
+            form.clearErrors();
+        }
+    }
+
+    return (
+        <Dialog open={open} onOpenChange={toggle}>
+            <DialogTrigger asChild>
+                <Button variant="outline" size="sm">
+                    <KeyRound /> {t('backups.recoveryKey.show')}
+                </Button>
+            </DialogTrigger>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>{t('backups.recoveryKey.title')}</DialogTitle>
+                    <DialogDescription>
+                        {key ? t('backups.recoveryKey.shown') : t('backups.recoveryKey.confirm')}
+                    </DialogDescription>
+                </DialogHeader>
+                {key ? (
+                    <>
+                        <CopyField value={key} label={t('backups.recoveryKey.copy')} />
+                        <DialogFooter>
+                            <DialogClose asChild>
+                                <Button type="button">{t('backups.recoveryKey.done')}</Button>
+                            </DialogClose>
+                        </DialogFooter>
+                    </>
+                ) : (
+                    <form onSubmit={submit} className="grid gap-5">
+                        <Field
+                            name="password"
+                            type="password"
+                            label={t('backups.recoveryKey.password')}
+                            value={form.data.password}
+                            error={form.errors.password}
+                            onChange={(event) => form.setData('password', event.target.value)}
+                            autoComplete="current-password"
+                            autoFocus
+                            required
+                        />
+                        {confirmsWithCode && (
+                            <Field
+                                name="code"
+                                label={t('backups.recoveryKey.code')}
+                                hint={t('backups.recoveryKey.codeHint')}
+                                value={form.data.code}
+                                error={form.errors.code}
+                                onChange={(event) => form.setData('code', event.target.value)}
+                                autoComplete="one-time-code"
+                                className="font-mono"
+                                required
+                            />
+                        )}
+                        <DialogFooter>
+                            <DialogClose asChild>
+                                <Button type="button" variant="ghost">
+                                    {t('backups.recoveryKey.cancel')}
+                                </Button>
+                            </DialogClose>
+                            <Button type="submit" disabled={form.processing}>
+                                {t('backups.recoveryKey.submit')}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                )}
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function BucketTest() {
+    const [testing, setTesting] = useState(false);
+
+    function test() {
+        router.post(
+            '/settings/backups/bucket-test',
+            {},
+            { preserveScroll: true, onStart: () => setTesting(true), onFinish: () => setTesting(false) },
+        );
+    }
+
+    return (
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5">
+            <div className="grid gap-1">
+                <h2 className="text-sm font-semibold">{t('backups.bucketTest.title')}</h2>
+                <p className="text-sm text-muted-foreground">{t('backups.bucketTest.description')}</p>
+            </div>
+            <Button variant="outline" onClick={test} disabled={testing}>
+                {t('backups.bucketTest.run')}
+            </Button>
+        </section>
+    );
+}
 
 function BackUpNow() {
     const [starting, setStarting] = useState(false);
@@ -64,220 +200,6 @@ function BackUpNow() {
         <Button size="sm" onClick={start} disabled={starting}>
             <DatabaseBackup /> {t('backups.run')}
         </Button>
-    );
-}
-
-const frequencies: { value: BackupFrequency; label: string }[] = [
-    { value: 'off', label: t('backups.schedule.off') },
-    { value: 'daily', label: t('backups.schedule.daily') },
-    { value: 'weekly', label: t('backups.schedule.weekly') },
-];
-
-function SettingsForm({ settings }: { settings: BackupSettings }) {
-    // Until a schedule is chosen the stored zone is only a placeholder, so the browser's is a better start.
-    const untouched = settings.frequency === 'off' && settings.timezone === 'UTC';
-    const form = useForm({
-        frequency: settings.frequency,
-        run_at: settings.run_at,
-        weekday: settings.weekday,
-        timezone: untouched ? Intl.DateTimeFormat().resolvedOptions().timeZone : settings.timezone,
-        keep: String(settings.keep),
-        local_enabled: settings.local_enabled,
-        s3_enabled: settings.s3_enabled,
-        s3_bucket: settings.s3_bucket ?? '',
-        s3_region: settings.s3_region ?? '',
-        s3_endpoint: settings.s3_endpoint ?? '',
-        s3_access_key_id: settings.s3_access_key_id ?? '',
-        s3_secret_access_key: '',
-        s3_path_style: settings.s3_path_style,
-    });
-    const { data, errors } = form;
-
-    function submit(event: FormEvent) {
-        event.preventDefault();
-
-        form.put('/settings/backups/settings', {
-            ...keepErrorsInView,
-            onSuccess: () => form.setData('s3_secret_access_key', ''),
-        });
-    }
-
-    const text = (
-        name: 'run_at' | 'timezone' | 'keep' | 's3_bucket' | 's3_region' | 's3_endpoint' | 's3_access_key_id',
-    ) => ({
-        name,
-        value: data[name],
-        error: errors[name],
-        onChange: (event: { target: { value: string } }) => form.setData(name, event.target.value),
-    });
-
-    return (
-        <form onSubmit={submit} className="grid gap-6">
-            <Section title={t('backups.schedule.title')} description={t('backups.schedule.description')}>
-                <div className="grid justify-items-start gap-2">
-                    <Segmented
-                        label={t('backups.schedule.frequency')}
-                        value={data.frequency}
-                        options={frequencies}
-                        onChange={(frequency) => form.setData('frequency', frequency)}
-                    />
-                    {errors.frequency && <p className="text-sm text-destructive">{errors.frequency}</p>}
-                </div>
-
-                {data.frequency !== 'off' && (
-                    <div className="grid gap-4 sm:grid-cols-3">
-                        {data.frequency === 'weekly' && (
-                            <div className="grid content-start gap-2">
-                                <Label htmlFor="weekday">{t('backups.schedule.weekday')}</Label>
-                                <select
-                                    id="weekday"
-                                    name="weekday"
-                                    value={data.weekday}
-                                    onChange={(event) => form.setData('weekday', event.target.value as DayOfWeek)}
-                                    className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                                >
-                                    {daysOfWeek.map((day) => (
-                                        <option key={day} value={day}>
-                                            {dayName(day)}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                        )}
-                        <Field {...text('run_at')} type="time" label={t('backups.schedule.time')} />
-                        <Field
-                            {...text('timezone')}
-                            label={t('backups.schedule.timezone')}
-                            list="backup-time-zones"
-                            autoComplete="off"
-                            spellCheck={false}
-                        />
-                        <datalist id="backup-time-zones">
-                            {timeZones().map((zone) => (
-                                <option key={zone} value={zone} />
-                            ))}
-                        </datalist>
-                    </div>
-                )}
-
-                <Field
-                    {...text('keep')}
-                    type="number"
-                    min={1}
-                    max={365}
-                    className="max-w-28"
-                    label={t('backups.schedule.keep')}
-                    hint={t('backups.schedule.keepHint')}
-                />
-            </Section>
-
-            <Section title={t('backups.destinations.title')}>
-                <Toggle
-                    id="local_enabled"
-                    label={t('backups.destinations.local')}
-                    hint={t('backups.destinations.localHint')}
-                    checked={data.local_enabled}
-                    onChange={(checked) => form.setData('local_enabled', checked)}
-                />
-                <Toggle
-                    id="s3_enabled"
-                    label={t('backups.destinations.s3')}
-                    hint={t('backups.destinations.s3Hint')}
-                    checked={data.s3_enabled}
-                    onChange={(checked) => form.setData('s3_enabled', checked)}
-                />
-
-                {data.s3_enabled && (
-                    <>
-                        <div className="grid gap-4 sm:grid-cols-2">
-                            <Field
-                                {...text('s3_bucket')}
-                                label={t('backups.destinations.bucket')}
-                                className="font-mono"
-                                autoComplete="off"
-                            />
-                            <Field
-                                {...text('s3_region')}
-                                label={t('backups.destinations.region')}
-                                placeholder="us-east-1"
-                                className="font-mono"
-                                autoComplete="off"
-                            />
-                        </div>
-                        <Field
-                            {...text('s3_endpoint')}
-                            type="url"
-                            label={t('backups.destinations.endpoint')}
-                            hint={t('backups.destinations.endpointHint')}
-                            placeholder="https://s3.example.com"
-                            className="font-mono"
-                        />
-                        <div className="grid gap-4 sm:grid-cols-2">
-                            <Field
-                                {...text('s3_access_key_id')}
-                                label={t('backups.destinations.accessKeyId')}
-                                className="font-mono"
-                                autoComplete="off"
-                            />
-                            <Field
-                                name="s3_secret_access_key"
-                                type="password"
-                                label={t('backups.destinations.secretAccessKey')}
-                                hint={settings.s3_has_secret ? t('backups.destinations.secretStored') : undefined}
-                                placeholder={settings.s3_has_secret ? '••••••••' : undefined}
-                                className="font-mono"
-                                autoComplete="new-password"
-                                value={data.s3_secret_access_key}
-                                error={errors.s3_secret_access_key}
-                                onChange={(event) => form.setData('s3_secret_access_key', event.target.value)}
-                            />
-                        </div>
-                        <Toggle
-                            id="s3_path_style"
-                            label={t('backups.destinations.pathStyle')}
-                            hint={t('backups.destinations.pathStyleHint')}
-                            checked={data.s3_path_style}
-                            onChange={(checked) => form.setData('s3_path_style', checked)}
-                        />
-                    </>
-                )}
-            </Section>
-
-            <div className="flex justify-end">
-                <Button type="submit" disabled={form.processing}>
-                    {t('backups.save')}
-                </Button>
-            </div>
-        </form>
-    );
-}
-
-function Toggle({
-    id,
-    label,
-    hint,
-    checked,
-    onChange,
-}: {
-    id: string;
-    label: string;
-    hint: string;
-    checked: boolean;
-    onChange: (checked: boolean) => void;
-}) {
-    return (
-        <div className="flex items-start gap-2">
-            <Checkbox
-                id={id}
-                checked={checked}
-                onCheckedChange={(next) => onChange(next === true)}
-                className="mt-0.5"
-            />
-            <div className="grid gap-1">
-                <Label htmlFor={id}>{label}</Label>
-                <p className="text-sm text-muted-foreground">{hint}</p>
-            </div>
-        </div>
     );
 }
 

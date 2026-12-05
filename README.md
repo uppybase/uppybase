@@ -150,7 +150,8 @@ All data lives in PostgreSQL. A backup is a full dump of that database in `pg_du
 
 - **Schedule**: off, daily or weekly at a time of day, and how many backups each destination keeps. Older ones are deleted after a new backup succeeds.
 - **Local disk**: dumps are written to `storage/app/private/backups/`, in the `uppybase_storage` volume with Docker, and can be downloaded from the page. A backup on the same disk as the database does not survive losing that disk, so download them or add a bucket.
-- **S3-compatible bucket**: Amazon S3, Cloudflare R2, MinIO, Backblaze B2 and the like. The access keys are stored encrypted.
+- **S3-compatible bucket**: Amazon S3, Cloudflare R2, MinIO, Backblaze B2 and the like. The access keys are stored encrypted. **Test connection** writes a small file to the saved bucket and removes it again.
+- **Recovery key**: **Show recovery key** shows the installation's `APP_KEY` after you confirm your password, and a two-factor code if you use one. Keep it in a password manager: a restored backup cannot be read without it.
 
 **Back up now** on that page, `POST /api/v1/backups` and the `backup:run` command make one right away:
 
@@ -158,7 +159,7 @@ All data lives in PostgreSQL. A backup is a full dump of that database in `pg_du
 docker compose exec worker uppybase backup:run
 ```
 
-The queue worker makes the backups, and the page lists each one with its size, or with the reason it failed.
+The queue worker makes the backups, and the page lists each one with its size, or with the reason it failed. When a backup fails, every admin gets an email saying where and why.
 
 > [!IMPORTANT]
 > A backup does not include `.env`. Keep a copy of it with your backups: what each monitor checks, notification channel destinations, two-factor secrets and the bucket's access keys are encrypted with its `APP_KEY`, and a restored backup is of little use without it.
@@ -183,7 +184,7 @@ The command asks for confirmation; `--force` skips the question in scripts. It r
 
 #### Without Docker
 
-The image includes PostgreSQL's client tools. When you [run the binary yourself](#running-without-docker), install `pg_dump` and `pg_restore` where `./uppybase queue:work` runs, in a version that is not older than your PostgreSQL server: `pg_dump` refuses to dump a newer server. On Debian and Ubuntu that is the `postgresql-client-18` package from [apt.postgresql.org](https://wiki.postgresql.org/wiki/Apt) for PostgreSQL 18. Until then a backup fails with a message that says which version is missing. Restore with `./uppybase backup:restore <file>`.
+The image includes PostgreSQL's client tools. When you [run the binary yourself](#running-without-docker), install `pg_dump` and `pg_restore` where `./uppybase queue:work` runs, in a version that is not older than your PostgreSQL server: `pg_dump` refuses to dump a newer server. On Debian and Ubuntu that is the `postgresql-client-18` package from [apt.postgresql.org](https://wiki.postgresql.org/wiki/Apt) for PostgreSQL 18. When the tools are installed but not on the `PATH`, as with Homebrew's `postgresql@18` or Laravel Herd, set `PG_BIN_DIR` in `.env` to the directory that holds them. Until then a backup fails with a message that says which version is missing. Restore with `./uppybase backup:restore <file>`.
 
 ### REST API
 

@@ -1,9 +1,12 @@
 use std::io;
+use std::path::Path;
 
 use laravel::config::database::Source;
 use laravel::db;
 use laravel::process::Process;
 use percent_encoding::percent_decode_str;
+
+use crate::config::backups::Backups;
 
 /// The application's database as PostgreSQL's command-line tools reach it.
 pub struct Postgres {
@@ -32,7 +35,8 @@ impl Postgres {
     /// `pg_dump` or `pg_restore` with `arguments`, pointed at the application's database.
     pub fn tool(&self, program: &str, arguments: &[&str]) -> Process {
         let dbname = format!("--dbname={}", self.url);
-        let command = [program, dbname.as_str()]
+        let program = located(program);
+        let command = [program.as_str(), dbname.as_str()]
             .into_iter()
             .chain(arguments.iter().copied())
             .map(str::to_owned)
@@ -50,11 +54,11 @@ impl Postgres {
 pub async fn ensure_tool_fits_server(program: &str) -> laravel::Result<()> {
     let server = server_major().await?;
 
-    let version = match Process::new([program, "--version"]).run().await {
+    let version = match Process::new([located(program).as_str(), "--version"]).run().await {
         Ok(result) => result.output().into_owned(),
         Err(error) if is_not_found(&error) => {
             return Err(laravel::Error::msg(format!(
-                "{program} is not installed where the backup runs. Install the PostgreSQL {server} client tools."
+                "{program} is not installed where the backup runs. Install the PostgreSQL {server} client tools, or set PG_BIN_DIR to the directory that holds them."
             )));
         }
         Err(error) => return Err(error),
@@ -69,6 +73,14 @@ pub async fn ensure_tool_fits_server(program: &str) -> laravel::Result<()> {
             "The version of {program} could not be read from `{}`.",
             version.trim()
         ))),
+    }
+}
+
+/// `program` as it is run: by name from the `PATH`, or from `PG_BIN_DIR` when that is set.
+fn located(program: &str) -> String {
+    match &laravel::config().section::<Backups>().pg_bin_dir {
+        Some(directory) if !directory.is_empty() => Path::new(directory).join(program).to_string_lossy().into_owned(),
+        _ => program.to_owned(),
     }
 }
 

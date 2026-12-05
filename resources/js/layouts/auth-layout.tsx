@@ -5,14 +5,17 @@ import { ThemeToggle } from '@/components/theme-toggle';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Toaster } from '@/components/ui/sonner';
 import { useFlashToast } from '@/hooks/use-flash-toast';
+import { cn } from '@/lib/utils';
 
 interface Props {
     title: string;
     description: string;
+    /** Room for a full settings form, rather than a few fields. */
+    wide?: boolean;
     children: ReactNode;
 }
 
-export function AuthLayout({ title, description, children }: Props) {
+export function AuthLayout({ title, description, wide = false, children }: Props) {
     useFlashToast();
 
     return (
@@ -27,7 +30,7 @@ export function AuthLayout({ title, description, children }: Props) {
 
             <Wordmark className="relative text-xl" />
 
-            <Card className="relative w-full max-w-sm">
+            <Card className={cn('relative w-full', wide ? 'max-w-2xl' : 'max-w-sm')}>
                 <CardHeader>
                     <CardTitle className="text-lg">{title}</CardTitle>
                     <CardDescription>{description}</CardDescription>

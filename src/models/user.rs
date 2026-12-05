@@ -33,6 +33,9 @@ pub struct User {
     /// The time step of the last code that was accepted, so that code can't be used twice.
     #[serde(skip)]
     pub two_factor_last_step: Option<i64>,
+    /// When this admin put the getting-started list away.
+    #[serde(skip)]
+    pub onboarding_dismissed_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

@@ -4,12 +4,13 @@ use laravel::prelude::*;
 use laravel::session::StartSession;
 
 use crate::http::handlers::{
-    accepted_invitations, announcements, api_keys, api_reference, backup_downloads, backup_settings, backups,
-    command_palette, environments, group_pauses, groups, invitation_resends, invitations, mail_settings,
-    mail_settings_tests, maintenance_windows, monitor_pauses, monitors, notification_channel_tests,
-    notification_channels, password_reset_links, password_resets, passwords, profile, public_status_pages,
-    recovery_codes, security, sessions, settings, setup, status_page_badges, status_page_monitor_badges, status_pages,
-    tags, two_factor, two_factor_challenges, two_factor_confirmations, user_two_factor, users,
+    accepted_invitations, announcements, api_keys, api_reference, backup_bucket_tests, backup_downloads,
+    backup_recovery_keys, backup_settings, backups, command_palette, environments, group_pauses, groups,
+    invitation_resends, invitations, mail_settings, mail_settings_tests, maintenance_windows, monitor_pauses, monitors,
+    notification_channel_tests, notification_channels, onboarding_dismissals, password_reset_links, password_resets,
+    passwords, profile, public_status_pages, recovery_codes, security, sessions, settings, setup, setup_backups,
+    setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags, two_factor, two_factor_challenges,
+    two_factor_confirmations, user_two_factor, users,
 };
 use crate::http::middleware::require_admin;
 
@@ -151,8 +152,16 @@ fn admin_routes(route: &mut Router) {
     route.put("/settings/environments/{monitor_environment}", environments::update);
     route.delete("/settings/environments/{monitor_environment}", environments::destroy);
 
+    route.get("/setup/mail", setup_mail::edit);
+    route.put("/setup/mail", setup_mail::update);
+    route.get("/setup/backups", setup_backups::edit);
+    route.put("/setup/backups", setup_backups::update);
+    route.post("/onboarding/dismissal", onboarding_dismissals::store);
+
     route.get("/settings/backups", backups::index);
     route.post("/settings/backups", backups::store);
     route.put("/settings/backups/settings", backup_settings::update);
+    route.post("/settings/backups/bucket-test", backup_bucket_tests::store);
+    route.post("/settings/backups/recovery-key", backup_recovery_keys::store);
     route.get("/settings/backups/{backup}/download", backup_downloads::show);
 }

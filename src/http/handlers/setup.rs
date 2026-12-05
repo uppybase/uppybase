@@ -4,7 +4,7 @@ use laravel::inertia::{self, props};
 use laravel::model::create;
 use laravel::prelude::*;
 
-use crate::http::handlers::{monitors, sessions};
+use crate::http::handlers::{sessions, setup_mail};
 use crate::models::{Role, User};
 
 #[laravel::input]
@@ -43,7 +43,7 @@ pub async fn store(auth: Auth<User>, Valid(form): Valid<NewAdmin>) -> laravel::R
 
     auth.login(&admin).await?;
 
-    Ok(redirect!(monitors::index))
+    Ok(redirect!(setup_mail::edit))
 }
 
 // Setup is only open while the installation has no users, so it can never create a second admin...

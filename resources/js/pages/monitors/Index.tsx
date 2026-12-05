@@ -1,5 +1,16 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Activity, ChevronRight, Filter, MoreHorizontal, Pause, Play, Plus, TriangleAlert } from 'lucide-react';
+import {
+    Activity,
+    ChevronRight,
+    Circle,
+    CircleCheck,
+    Filter,
+    MoreHorizontal,
+    Pause,
+    Play,
+    Plus,
+    TriangleAlert,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { EnvironmentLabel } from '@/components/environment-label';
@@ -42,6 +53,15 @@ interface Props {
     environments: MonitorEnvironment[];
     environment: string | null;
     engine: { scheduler: boolean; worker: boolean };
+    /** The getting-started list, for an admin who has neither finished nor dismissed it. */
+    onboarding: Onboarding | null;
+}
+
+interface Onboarding {
+    monitor: boolean;
+    channel: boolean;
+    mail: boolean;
+    backups: boolean;
 }
 
 const columns = 'grid items-center gap-x-6 md:grid-cols-[minmax(0,1.3fr)_minmax(0,2fr)_4.5rem_4.5rem_5.5rem]';
@@ -56,8 +76,9 @@ export default function Index({
     environments,
     environment,
     engine,
+    onboarding,
 }: Props) {
-    useLive(['monitors', 'sections', 'engine']);
+    useLive(['monitors', 'sections', 'engine', 'onboarding']);
     const isAdmin = useIsAdmin();
     const isGrouped = sections.some((section) => section.group !== null);
 
@@ -82,8 +103,11 @@ export default function Index({
 
             {!(engine.scheduler && engine.worker) && <EngineWarning engine={engine} />}
 
+            {onboarding && <GettingStarted onboarding={onboarding} />}
+
             {monitors.length === 0 ? (
-                <EmptyState />
+                // The getting-started list already says to add a monitor, so the empty state would repeat it.
+                !onboarding && <EmptyState isAdmin={isAdmin} />
             ) : (
                 <div className="mt-6 rounded-xl border bg-card">
                     <div
@@ -332,7 +356,7 @@ function StatusCounts({ monitors }: { monitors: MonitorSummary[] }) {
     );
 }
 
-function EmptyState() {
+function EmptyState({ isAdmin }: { isAdmin: boolean }) {
     return (
         <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
             <span className="flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand">
@@ -340,7 +364,67 @@ function EmptyState() {
             </span>
             <h2 className="font-medium">{t('monitors.empty.title')}</h2>
             <p className="max-w-sm text-sm text-muted-foreground">{t('monitors.empty.description')}</p>
+            {isAdmin && <NewMonitorButton />}
         </div>
+    );
+}
+
+const onboardingSteps = [
+    { key: 'monitor', href: '/monitors/create' },
+    { key: 'channel', href: '/notifications/create' },
+    { key: 'mail', href: '/settings/mail' },
+    { key: 'backups', href: '/settings/backups' },
+] as const;
+
+function GettingStarted({ onboarding }: { onboarding: Onboarding }) {
+    const done = onboardingSteps.filter((step) => onboarding[step.key]).length;
+
+    return (
+        <section aria-labelledby="getting-started" className="mt-6 rounded-xl border bg-card">
+            <div className="flex items-start justify-between gap-4 px-5 py-4">
+                <div className="grid gap-1">
+                    <h2 id="getting-started" className="text-sm font-semibold">
+                        {t('onboarding.title')}
+                    </h2>
+                    <p className="text-sm text-muted-foreground">
+                        {t('onboarding.progress', { done: String(done), total: String(onboardingSteps.length) })}
+                    </p>
+                </div>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => router.post('/onboarding/dismissal', {}, { preserveScroll: true })}
+                >
+                    {t('onboarding.dismiss')}
+                </Button>
+            </div>
+            <ul className="divide-y border-t">
+                {onboardingSteps.map(({ key, href }) => (
+                    <li key={key}>
+                        <Link
+                            href={href}
+                            className="flex items-center gap-3 px-5 py-3 text-sm transition-colors hover:bg-muted/50"
+                        >
+                            {onboarding[key] ? (
+                                <CircleCheck className="size-4 shrink-0 text-status-up" aria-hidden="true" />
+                            ) : (
+                                <Circle className="size-4 shrink-0 text-subtle" aria-hidden="true" />
+                            )}
+                            <span className="grid flex-1 gap-0.5">
+                                <span className={cn('font-medium', onboarding[key] && 'text-muted-foreground')}>
+                                    {t(`onboarding.steps.${key}.title`)}
+                                    {onboarding[key] && <span className="sr-only"> ({t('onboarding.done')})</span>}
+                                </span>
+                                <span className="text-muted-foreground">
+                                    {t(`onboarding.steps.${key}.description`)}
+                                </span>
+                            </span>
+                            <ChevronRight className="size-4 shrink-0 text-subtle" aria-hidden="true" />
+                        </Link>
+                    </li>
+                ))}
+            </ul>
+        </section>
     );
 }
 

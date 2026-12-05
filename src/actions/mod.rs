@@ -12,6 +12,7 @@ pub mod mail_settings;
 pub mod maintenance;
 pub mod monitors;
 pub mod notification_channels;
+pub mod onboarding;
 pub mod probes;
 pub mod retention;
 pub mod rollups;

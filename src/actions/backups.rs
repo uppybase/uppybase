@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use laravel::mail as mailer;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::process::OutputKind;
@@ -9,7 +10,10 @@ use laravel::stream::StreamExt;
 use laravel::validation::invalid;
 
 use crate::jobs::RunBackup;
-use crate::models::{Backup, BackupDestination, BackupFrequency, BackupSettings, BackupStatus, DayOfWeek, S3Config};
+use crate::mail::{self, BackupFailed};
+use crate::models::{
+    Backup, BackupDestination, BackupFrequency, BackupSettings, BackupStatus, DayOfWeek, Role, S3Config, User,
+};
 use crate::support::backup_bucket::BackupBucket;
 use crate::support::postgres::{self, Postgres};
 
@@ -186,8 +190,23 @@ pub async fn run(backups: Vec<Backup>) -> laravel::Result<Vec<Backup>> {
     }
 
     prune().await?;
+    report_failures(&backups).await;
 
     Ok(backups)
+}
+
+/// Checks that the saved bucket takes a file and lets it be removed again, which is what a backup needs of it.
+pub async fn test_bucket() -> laravel::Result<()> {
+    let Some(bucket) = disk(BackupDestination::S3).await? else {
+        return Err(laravel::Error::msg("Save an S3 bucket before testing it."));
+    };
+    let path = format!(
+        "{DIRECTORY}/connection-test-{}.txt",
+        laravel::now().strftime("%Y%m%d-%H%M%S")
+    );
+
+    bucket.put(&path, "Written by uppybase to test this bucket.").await?;
+    bucket.delete(&path).await
 }
 
 /// Starts the scheduled backup once its time has come. Does nothing while the schedule is off.
@@ -407,6 +426,8 @@ async fn fail_abandoned() -> laravel::Result<()> {
         .get()
         .await?;
 
+    let mut failed = Vec::new();
+
     for mut backup in abandoned {
         update!(backup {
             status: BackupStatus::Failed,
@@ -414,6 +435,48 @@ async fn fail_abandoned() -> laravel::Result<()> {
             finished_at: Some(laravel::now().timestamp()),
         })
         .await?;
+
+        failed.push(backup);
+    }
+
+    report_failures(&failed).await;
+
+    Ok(())
+}
+
+// A backup that was recorded as failed has done its job of saying so; an email that cannot be sent must not undo it.
+async fn report_failures(backups: &[Backup]) {
+    let failures: Vec<(String, String)> = backups
+        .iter()
+        .filter(|backup| backup.status == BackupStatus::Failed)
+        .map(|backup| {
+            (
+                backup.destination.label().to_owned(),
+                backup.error.clone().unwrap_or_default(),
+            )
+        })
+        .collect();
+
+    if failures.is_empty() {
+        return;
+    }
+
+    if let Err(error) = email_admins(failures).await {
+        tracing::warn!(%error, "the admins could not be emailed about a failed backup");
+    }
+}
+
+async fn email_admins(failures: Vec<(String, String)>) -> laravel::Result<()> {
+    let sender = mail::sender().await?;
+    let admins = User::query().filter(User::role.eq(Role::Admin)).get().await?;
+
+    for admin in &admins {
+        mailer::to(admin)
+            .queue(BackupFailed {
+                sender: sender.clone(),
+                failures: failures.clone(),
+            })
+            .await?;
     }
 
     Ok(())

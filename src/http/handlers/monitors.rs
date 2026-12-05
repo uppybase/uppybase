@@ -12,6 +12,7 @@ use crate::actions::groups;
 use crate::actions::hosts;
 use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
+use crate::actions::onboarding;
 use crate::actions::tags::TagChoice;
 use crate::actions::uptime::{self, Bucket};
 use crate::http::handlers::heartbeats;
@@ -19,7 +20,7 @@ use crate::http::toast;
 use crate::models::{
     CheckResult, DisplayStatus, DnsRecordType, HttpAuth, HttpHeader, HttpMethod, HttpProbe, JsonAssertion,
     JsonOperator, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus, NotificationChannel,
-    Occurrence, Probe, ProbeKind, StatusRange, Tag,
+    Occurrence, Probe, ProbeKind, StatusRange, Tag, User,
 };
 
 const BUCKET_SECONDS: i64 = 30 * 60;
@@ -91,7 +92,7 @@ struct Section {
 }
 
 #[laravel::auth::page(home)]
-pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
+pub async fn index(Authenticated(user): Authenticated<User>, Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
     // Tags no monitor wears would only filter down to an empty page...
     let tags = Tag::query().has(Tag::monitors).order_by(Tag::name.asc()).get().await?;
     let groups = MonitorGroup::query()
@@ -155,6 +156,7 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
         "monitors/Index",
         props! {
             engine => engine::health().await?,
+            onboarding => onboarding::progress(&user).await?,
             monitors,
             sections,
             tags,

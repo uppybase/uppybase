@@ -29,7 +29,7 @@
         },
         "setup": {
             "title": "Welcome to uppybase",
-            "description": "Create the admin account for this installation.",
+            "description": "Step 1 of 3. Create the admin account for this installation.",
             "name": "Name",
             "email": "Email",
             "password": "Password",
@@ -65,6 +65,18 @@
             "expiredTitle": "This link no longer works",
             "expiredDescription": "Reset links work once and expire after 60 minutes. Ask for a new one to continue.",
             "requestNew": "Send a new link"
+        },
+        "setupMail": {
+            "title": "Set up email",
+            "description": "Step 2 of 3, optional. uppybase emails invitations, password resets and alerts. You can do this later under Settings.",
+            "submit": "Save and continue",
+            "skip": "Skip for now"
+        },
+        "setupBackups": {
+            "title": "Set up backups",
+            "description": "Step 3 of 3, optional. Choose how often the database is backed up and where the backups go. You can do this later under Settings.",
+            "submit": "Save and finish",
+            "skip": "Skip for now"
         }
     },
     "security": {
@@ -140,7 +152,8 @@
         "title": "Monitors",
         "empty": {
             "title": "No monitors yet",
-            "description": "Monitors you add will show up here with their live status."
+            "description": "Monitors you add will show up here with their live status.",
+            "action": "New monitor"
         },
         "columns": {
             "monitor": "Monitor",
@@ -460,7 +473,9 @@
         "group_paused": "Every monitor in {name} is paused and will not be checked",
         "group_resumed": "Monitors in {name} resumed",
         "environment_updated": "{name} saved",
-        "environment_deleted": "{name} deleted"
+        "environment_deleted": "{name} deleted",
+        "backup_bucket_reached": "The bucket accepts backups",
+        "backup_bucket_failed": "Could not use the bucket"
     },
     "notifications": {
         "title": "Notifications",
@@ -810,8 +825,8 @@
         "description": "A backup is a full dump of the database, which holds everything uppybase stores.",
         "run": "Back up now",
         "keyWarning": {
-            "title": "Keep your .env file with your backups",
-            "body": "A backup does not include .env. What each monitor checks, notification channel destinations and two-factor secrets are encrypted with its APP_KEY, so a restored backup cannot be read without it."
+            "title": "Keep the recovery key with your backups",
+            "body": "A backup does not include .env. What each monitor checks, notification channel destinations and two-factor secrets are encrypted with its APP_KEY, so a restored backup cannot be read without it. Store the key somewhere safe, such as a password manager."
         },
         "schedule": {
             "title": "Schedule",
@@ -858,6 +873,24 @@
             "running": "Running",
             "completed": "Completed",
             "failed": "Failed"
+        },
+        "recoveryKey": {
+            "show": "Show recovery key",
+            "title": "Recovery key",
+            "confirm": "This key decrypts every secret uppybase stores. Confirm it is you before it is shown.",
+            "shown": "This is the APP_KEY of this installation. Store it in a password manager; set it as APP_KEY in .env on the server you restore a backup to.",
+            "password": "Password",
+            "code": "Two-factor code",
+            "codeHint": "From your authenticator app, or a recovery code.",
+            "copy": "Copy recovery key",
+            "cancel": "Cancel",
+            "submit": "Show key",
+            "done": "Done"
+        },
+        "bucketTest": {
+            "title": "Test the bucket",
+            "description": "Writes a small file to the saved bucket and removes it again. Save your settings first.",
+            "run": "Test connection"
         }
     },
     "users": {
@@ -1042,6 +1075,7 @@
             "usernameHint": "Leave blank for a server that needs no login.",
             "password": "Password",
             "keepSecret": "One is stored. Leave blank to keep it.",
+            "active": "Active",
             "apiKey": {
                 "resend": "API key",
                 "postmark": "Server API token",
@@ -1090,5 +1124,29 @@
         "apiKeys": "API keys",
         "security": "Security",
         "done": "Done"
+    },
+    "onboarding": {
+        "title": "Getting started",
+        "progress": "{done} of {total} done",
+        "dismiss": "Dismiss",
+        "done": "Done",
+        "steps": {
+            "monitor": {
+                "title": "Add your first monitor",
+                "description": "Check a website, port, certificate or anything that can send a heartbeat."
+            },
+            "channel": {
+                "title": "Add a notification channel",
+                "description": "Choose where alerts go when a monitor goes down."
+            },
+            "mail": {
+                "title": "Set up email",
+                "description": "Needed for invitations, password resets and email alerts."
+            },
+            "backups": {
+                "title": "Schedule backups",
+                "description": "Back up the database to this server or to an S3 bucket."
+            }
+        }
     }
 }

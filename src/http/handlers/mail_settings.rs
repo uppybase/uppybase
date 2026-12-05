@@ -1,4 +1,4 @@
-use laravel::inertia::{self, Page, props};
+use laravel::inertia::{self, Page, Props, props};
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
@@ -35,6 +35,11 @@ pub struct MailForm {
 }
 
 pub async fn edit() -> laravel::Result<Page> {
+    Ok(inertia::render("settings/Mail", form_props().await?))
+}
+
+/// What the mail form starts from: the stored settings, or the sender `.env` names.
+pub async fn form_props() -> laravel::Result<Props> {
     let stored = MailSettings::current().await?;
     let mail = &laravel::config().mail;
 
@@ -48,14 +53,11 @@ pub async fn edit() -> laravel::Result<Page> {
         }),
     };
 
-    Ok(inertia::render(
-        "settings/Mail",
-        props! {
-            settings,
-            stored => stored.is_some(),
-            env_mailer => &mail.default,
-        },
-    ))
+    Ok(props! {
+        settings,
+        stored => stored.is_some(),
+        env_mailer => &mail.default,
+    })
 }
 
 pub async fn update(Valid(form): Valid<MailForm>) -> laravel::Result<Redirect> {
@@ -75,7 +77,7 @@ pub async fn destroy() -> laravel::Result<Redirect> {
 }
 
 impl MailForm {
-    fn choices(self) -> MailChoices {
+    pub fn choices(self) -> MailChoices {
         MailChoices {
             from_address: self.from_address,
             from_name: self.from_name,

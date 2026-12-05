@@ -103,6 +103,35 @@ impl Mailable for TestMail {
     }
 }
 
+/// Tells the admins a backup did not make it, since nobody watches the backups page every day.
+pub struct BackupFailed {
+    pub sender: Option<Address>,
+    /// Each destination that has no backup, with what went wrong there.
+    pub failures: Vec<(String, String)>,
+}
+
+impl Mailable for BackupFailed {
+    fn build(&self) -> laravel::Result<Message> {
+        let failures = self
+            .failures
+            .iter()
+            .map(|(destination, error)| format!("- {destination}: {error}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        Ok(from(&self.sender)
+            .subject(format!("A backup of uppybase at {} failed", installation()))
+            .text(format!(
+                "A database backup did not complete:\n\n\
+                 {failures}\n\n\
+                 Until one succeeds, the newest backup you can restore is the last one that completed. \
+                 See the list and try again here:\n\
+                 {}/settings/backups",
+                laravel::config().app.url.trim_end_matches('/'),
+            )))
+    }
+}
+
 fn from(sender: &Option<Address>) -> Message {
     match sender {
         Some(sender) => Message::new().from(sender.clone()),

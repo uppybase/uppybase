@@ -22,7 +22,9 @@ async fn setup_creates_the_first_admin_and_logs_them_in(app: Application) -> lar
 
     let admin = User::query().first_or_fail().await?;
     assert_eq!(admin.email, "taylor@example.com");
-    response.assert_redirect_to("/").assert_authenticated_as(&admin);
+    response
+        .assert_redirect_to("/setup/mail")
+        .assert_authenticated_as(&admin);
 
     Ok(())
 }

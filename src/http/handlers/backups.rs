@@ -4,15 +4,22 @@ use serde_json::{Value, json};
 
 use crate::actions::backups::{self as backup_actions, Refused};
 use crate::http::toast;
-use crate::models::{Backup, BackupSettings};
+use crate::models::{Backup, BackupSettings, User};
 
 const LISTED: u64 = 50;
 
-pub async fn index() -> laravel::Result<Page> {
+pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
     let settings = form_values(&BackupSettings::current().await?);
     let backups = latest(LISTED).await?;
 
-    Ok(inertia::render("settings/Backups", props! { settings, backups }))
+    Ok(inertia::render(
+        "settings/Backups",
+        props! {
+            settings,
+            backups,
+            confirms_with_code => user.has_two_factor(),
+        },
+    ))
 }
 
 pub async fn store() -> laravel::Result<Redirect> {
@@ -35,7 +42,7 @@ pub async fn latest(limit: u64) -> laravel::Result<Vec<Backup>> {
 }
 
 // The secret access key never goes back to the browser; the form only learns whether one is stored...
-fn form_values(settings: &BackupSettings) -> Value {
+pub fn form_values(settings: &BackupSettings) -> Value {
     let s3 = settings.s3.as_deref();
 
     json!({
