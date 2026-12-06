@@ -280,7 +280,9 @@
             "pushTimeout": "Grace period",
             "degradedAfter": "Slow above",
             "degradedAfterHint": "A passing check slower than this shows the monitor as degraded. Leave empty to never do that.",
-            "milliseconds": "ms"
+            "milliseconds": "ms",
+            "certificateWarning": "Warn before the certificate expires",
+            "certificateWarningHint": "Alerts once when an HTTPS certificate has fewer days left than this, and again when it is renewed. The monitor stays up. Leave empty to never warn."
         },
         "push": {
             "title": "Heartbeat URL",

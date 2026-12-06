@@ -83,6 +83,7 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
         retry_interval_seconds: '',
         reminder_minutes: '',
         degraded_after_ms: '',
+        certificate_warning_days: '',
         keyword: '',
         max_redirects: '',
         ignore_tls_errors: false,
@@ -559,6 +560,19 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
                         />
                     </Suffixed>
                 </div>
+                {data.kind === 'http' && (
+                    <div className="sm:max-w-[calc(50%-0.5rem)]">
+                        <Suffixed suffix={t('monitors.form.days')}>
+                            <Field
+                                {...number('certificate_warning_days')}
+                                label={t('monitors.form.certificateWarning')}
+                                hint={t('monitors.form.certificateWarningHint')}
+                                min={1}
+                                max={365}
+                            />
+                        </Suffixed>
+                    </div>
+                )}
                 <AlertChannelPicker
                     channels={channels}
                     all={data.alert_all_channels}

@@ -13,7 +13,7 @@ use crate::models::{ChannelConfig, Incident, Monitor, MonitorStatus, Notificatio
 /// What a channel is told, already worded so every channel says the same thing.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Alert {
-    /// `monitor.down`, `monitor.still_down`, `monitor.up` or `test`.
+    /// `monitor.down`, `monitor.still_down`, `monitor.up`, `certificate.expiring`, `certificate.renewed` or `test`.
     pub event: String,
     pub title: String,
     pub body: String,
@@ -29,6 +29,9 @@ pub struct Alert {
     /// Ties a down alert, its reminders and its recovery together for channels that track incidents themselves.
     #[serde(default)]
     pub incident_id: Option<Uuid>,
+    /// The monitor whose certificate this is about, which ties a warning and the renewal together the same way.
+    #[serde(default)]
+    pub certificate_of: Option<Uuid>,
 }
 
 impl Alert {
@@ -60,6 +63,57 @@ impl Alert {
             checks: Some(checks(&monitor.probe)),
             downtime,
             incident_id: Some(incident.id),
+            certificate_of: None,
+        })
+    }
+
+    /// Warns that a certificate runs out soon. The monitor itself is still up, so no incident is involved.
+    pub fn certificate_expiring(monitor: &Monitor, expires_at: Timestamp) -> laravel::Result<Self> {
+        let now = laravel::now().timestamp();
+        let days = (expires_at.as_second() - now.as_second()).div_euclid(86_400);
+        let date = expires_at.strftime("%-d %b %Y");
+
+        let (title, body) = match days {
+            ..0 => (
+                format!("The certificate of {} has expired", monitor.name),
+                format!("It expired on {date}. Visitors now get a security warning."),
+            ),
+            0 => (
+                format!("The certificate of {} expires today", monitor.name),
+                format!("It expires on {date}. Renew it before visitors get a security warning."),
+            ),
+            _ => (
+                format!("The certificate of {} expires in {days} days", monitor.name),
+                format!("It expires on {date}. Renew it before visitors get a security warning."),
+            ),
+        };
+
+        Ok(Self {
+            event: "certificate.expiring".into(),
+            title,
+            body,
+            url: Some(route!(monitors::show, monitor)?),
+            monitor: Some(monitor.name.clone()),
+            occurred_at: now,
+            checks: Some(checks(&monitor.probe)),
+            downtime: None,
+            incident_id: None,
+            certificate_of: Some(monitor.id),
+        })
+    }
+
+    pub fn certificate_renewed(monitor: &Monitor, expires_at: Timestamp) -> laravel::Result<Self> {
+        Ok(Self {
+            event: "certificate.renewed".into(),
+            title: format!("The certificate of {} was renewed", monitor.name),
+            body: format!("The new one is valid until {}.", expires_at.strftime("%-d %b %Y")),
+            url: Some(route!(monitors::show, monitor)?),
+            monitor: Some(monitor.name.clone()),
+            occurred_at: laravel::now().timestamp(),
+            checks: Some(checks(&monitor.probe)),
+            downtime: None,
+            incident_id: None,
+            certificate_of: Some(monitor.id),
         })
     }
 
@@ -78,6 +132,7 @@ impl Alert {
             checks: Some(checks(&monitor.probe)),
             downtime: None,
             incident_id: Some(incident.id),
+            certificate_of: None,
         })
     }
 
@@ -92,6 +147,7 @@ impl Alert {
             checks: None,
             downtime: None,
             incident_id: None,
+            certificate_of: None,
         }
     }
 
@@ -99,12 +155,21 @@ impl Alert {
         self.event == "monitor.down" || self.event == "monitor.still_down"
     }
 
+    /// Something to act on while the monitor is still up.
+    fn is_warning(&self) -> bool {
+        self.event == "certificate.expiring"
+    }
+
     fn is_recovery(&self) -> bool {
-        self.event == "monitor.up"
+        self.event == "monitor.up" || self.event == "certificate.renewed"
     }
 
     pub fn text(&self) -> String {
-        let icon = if self.is_down() { "🔴" } else { "🟢" };
+        let icon = match (self.is_down(), self.is_warning()) {
+            (true, _) => "🔴",
+            (_, true) => "🟠",
+            _ => "🟢",
+        };
         let link = self.url.as_deref().map(|url| format!("\n{url}")).unwrap_or_default();
 
         format!("{icon} {}\n{}{link}", self.title, self.body)
@@ -125,7 +190,11 @@ pub async fn deliver(channel: &NotificationChannel, alert: &Alert) -> laravel::R
             post(webhook_url, json!({ "text": alert.text() })).await?;
         }
         ChannelConfig::Discord { webhook_url } => {
-            let color = if alert.is_down() { 0xF8_71_71 } else { 0x34_D3_99 };
+            let color = match (alert.is_down(), alert.is_warning()) {
+                (true, _) => 0xF8_71_71,
+                (_, true) => 0xFB_BF_24,
+                _ => 0x34_D3_99,
+            };
 
             post(
                 webhook_url,
@@ -159,8 +228,16 @@ pub async fn deliver(channel: &NotificationChannel, alert: &Alert) -> laravel::R
                 "title": alert.title,
                 "message": alert.body,
                 "click": alert.url,
-                "priority": if alert.is_down() { 5 } else { 3 },
-                "tags": [if alert.is_down() { "red_circle" } else { "green_circle" }],
+                "priority": match (alert.is_down(), alert.is_warning()) {
+                    (true, _) => 5,
+                    (_, true) => 4,
+                    _ => 3,
+                },
+                "tags": [match (alert.is_down(), alert.is_warning()) {
+                    (true, _) => "red_circle",
+                    (_, true) => "warning",
+                    _ => "green_circle",
+                }],
             }));
             let request = match access_token {
                 Some(token) => request.token(token),
@@ -206,9 +283,10 @@ async fn post(url: &str, body: serde_json::Value) -> laravel::Result<()> {
 }
 
 fn teams_card(alert: &Alert) -> serde_json::Value {
-    let color = match (alert.is_down(), alert.is_recovery()) {
-        (true, _) => "attention",
-        (_, true) => "good",
+    let color = match (alert.is_down(), alert.is_warning(), alert.is_recovery()) {
+        (true, ..) => "attention",
+        (_, true, _) => "warning",
+        (.., true) => "good",
         _ => "default",
     };
     let actions: Vec<serde_json::Value> = alert
@@ -237,9 +315,10 @@ fn teams_card(alert: &Alert) -> serde_json::Value {
 
 // One dedup key per incident lets the recovery resolve the page the down alert opened, and reminders add to it...
 fn pagerduty_event(routing_key: &str, alert: &Alert) -> serde_json::Value {
-    let dedup_key = match alert.incident_id {
-        Some(id) => format!("uppybase-{id}"),
-        None => "uppybase-test".into(),
+    let dedup_key = match (alert.incident_id, alert.certificate_of) {
+        (Some(id), _) => format!("uppybase-{id}"),
+        (None, Some(monitor_id)) => format!("uppybase-certificate-{monitor_id}"),
+        (None, None) => "uppybase-test".into(),
     };
 
     if alert.is_recovery() {
@@ -259,7 +338,11 @@ fn pagerduty_event(routing_key: &str, alert: &Alert) -> serde_json::Value {
         "payload": {
             "summary": format!("{}: {}", alert.title, alert.body),
             "source": alert.monitor.as_deref().unwrap_or("uppybase"),
-            "severity": if alert.is_down() { "critical" } else { "info" },
+            "severity": match (alert.is_down(), alert.is_warning()) {
+                (true, _) => "critical",
+                (_, true) => "warning",
+                _ => "info",
+            },
             "timestamp": alert.occurred_at,
         },
         "links": links,

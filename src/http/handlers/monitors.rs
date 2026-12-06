@@ -27,6 +27,8 @@ const BUCKET_SECONDS: i64 = 30 * 60;
 const BUCKETS: i64 = 48;
 const RECENT_RESULTS: u64 = 50;
 const SELECTED_RESULTS: u64 = 200;
+/// Two weeks leaves time to act on a renewal that should have happened by itself.
+const DEFAULT_CERTIFICATE_WARNING_DAYS: i32 = 14;
 const RECENT_INCIDENTS: u64 = 8;
 
 /// How far back the detail page looks, and how finely it slices that window.
@@ -85,6 +87,7 @@ struct MonitorSummary {
     degraded: bool,
     degraded_after_ms: Option<i32>,
     certificate_expires_at: Option<Timestamp>,
+    certificate_warning_days: Option<i32>,
     last_checked_at: Option<Timestamp>,
     status_changed_at: Option<Timestamp>,
     interval_seconds: i32,
@@ -295,6 +298,8 @@ pub struct MonitorForm {
     reminder_minutes: Option<i32>,
     #[validate(between(1, 60000))]
     degraded_after_ms: Option<i32>,
+    #[validate(between(1, 365))]
+    certificate_warning_days: Option<i32>,
 
     #[validate(url, max_length(2048))]
     url: Option<String>,
@@ -414,6 +419,7 @@ fn new_monitor() -> Value {
                 "retry_interval_seconds": 15,
                 "reminder_minutes": null,
                 "degraded_after_ms": null,
+                "certificate_warning_days": DEFAULT_CERTIFICATE_WARNING_DAYS,
                 "inverted": false,
                 "tags": [],
                 "group": null,
@@ -663,6 +669,7 @@ impl MonitorForm {
             retry_interval_seconds: self.retry_interval_seconds,
             reminder_minutes: self.reminder_minutes,
             degraded_after_ms: self.degraded_after_ms,
+            certificate_warning_days: self.certificate_warning_days,
             // The form hides the choice for a push monitor, which has no check to turn around...
             inverted: self.kind != ProbeKind::Push && self.inverted.unwrap_or(false),
             tags: self.tags.clone(),
@@ -685,6 +692,7 @@ fn form_values(monitor: &Monitor) -> Value {
         "retry_interval_seconds": monitor.retry_interval_seconds,
         "reminder_minutes": monitor.reminder_minutes,
         "degraded_after_ms": monitor.degraded_after_ms,
+        "certificate_warning_days": monitor.certificate_warning_days,
         "inverted": monitor.inverted,
         "tags": Tag::sorted(&monitor.tags),
         "group": monitor.group.as_ref().map(|group| &group.name),
@@ -772,6 +780,7 @@ fn summarize(monitor: &Monitor, buckets: Vec<Bucket>, down_seconds: i64, is_unde
         degraded: monitor.degraded,
         degraded_after_ms: monitor.degraded_after_ms,
         certificate_expires_at: monitor.certificate_expires_at,
+        certificate_warning_days: monitor.certificate_warning_days,
         last_checked_at: monitor.last_checked_at,
         status_changed_at: monitor.status_changed_at,
         interval_seconds: monitor.interval_seconds,

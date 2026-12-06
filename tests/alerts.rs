@@ -1,7 +1,10 @@
 use app::actions::alerts::Alert;
-use app::events::{MonitorStatusChanged, MonitorStillDown};
+use app::actions::connections::Connection;
+use app::actions::monitors;
+use app::actions::probes::Outcome;
+use app::events::{CertificateExpiring, CertificateRenewed, MonitorStatusChanged, MonitorStillDown};
 use app::jobs::{CheckMonitor, SendAlert};
-use app::listeners::{alert_channels, remind_channels};
+use app::listeners::{alert_channels, remind_channels, warn_channels_of_an_expiring_certificate};
 use app::mail::AlertMail;
 use app::models::{ChannelConfig, Incident, Monitor, MonitorStatus, NotificationChannel, User};
 use laravel::http::client::{self, Request};
@@ -585,6 +588,195 @@ async fn a_recovery_resolves_the_pagerduty_incident_the_outage_opened(app: Appli
             && request.data()["dedup_key"] == format!("uppybase-{}", incident.id)
             && request.data().get("payload").is_none()
     });
+
+    Ok(())
+}
+
+/// Records a passing check that saw a certificate with this many days left.
+async fn see_certificate(monitor: &Monitor, days_left: i64) -> laravel::Result<Monitor> {
+    let outcome = Outcome {
+        connection: Connection {
+            certificate_expires_at: Some(laravel::now().timestamp().plus(days_left.days())),
+            ..Connection::default()
+        },
+        ..Outcome::up(Some(120), None)
+    };
+
+    monitors::record(Monitor::find_or_fail(monitor.id).await?, outcome).await
+}
+
+#[laravel::test]
+async fn an_expiring_certificate_warns_once_and_a_renewal_is_announced(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let events = event::fake();
+    let monitor = create!(Monitor::factory() { certificate_warning_days: 14 }).await?;
+
+    see_certificate(&monitor, 30).await?;
+    events.assert_not_dispatched::<CertificateExpiring>();
+
+    let seen = see_certificate(&monitor, 10).await?;
+    see_certificate(&monitor, 9).await?;
+    events.assert_dispatched_times::<CertificateExpiring>(1);
+    events.assert_dispatched_where::<CertificateExpiring>(|event| event.monitor_id == monitor.id);
+    // The site still answers, so the warning opens no incident.
+    assert_eq!(seen.status, MonitorStatus::Up);
+    app.assert_database_count("incidents", 0).await;
+    events.assert_not_dispatched::<MonitorStatusChanged>();
+    events.assert_not_dispatched::<CertificateRenewed>();
+
+    see_certificate(&monitor, 90).await?;
+    see_certificate(&monitor, 89).await?;
+    events.assert_dispatched_times::<CertificateRenewed>(1);
+
+    // The next certificate gets a warning of its own.
+    see_certificate(&monitor, 3).await?;
+    events.assert_dispatched_times::<CertificateExpiring>(2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_monitor_without_a_certificate_warning_stays_quiet(_app: Application) -> laravel::Result<()> {
+    let events = event::fake();
+    let monitor = Monitor::factory().create().await?;
+
+    see_certificate(&monitor, 2).await?;
+
+    events.assert_not_dispatched::<CertificateExpiring>();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_certificate_warning_reaches_the_channels(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let queue = queue::fake().only::<SendAlert>();
+    let monitor = create!(Monitor::factory() {
+        name: "Website",
+        status: MonitorStatus::Up,
+        certificate_expires_at: laravel::now().plus(9.days()),
+    })
+    .await?;
+    let channel = NotificationChannel::factory().create().await?;
+
+    app.listener(
+        warn_channels_of_an_expiring_certificate,
+        CertificateExpiring { monitor_id: monitor.id },
+    )
+    .await?;
+
+    queue.assert_pushed_times::<SendAlert>(1);
+    queue.assert_pushed_where::<SendAlert>(|job| {
+        job.channel_id == channel.id
+            && job.alert.event == "certificate.expiring"
+            && job.alert.title == "The certificate of Website expires in 9 days"
+            && job.alert.incident_id.is_none()
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn certificate_emails_say_the_monitor_is_still_up(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let mail = mail::fake();
+    let monitor = create!(Monitor::factory() { name: "Website", status: MonitorStatus::Up }).await?;
+    let channel = NotificationChannel::factory()
+        .sending_to(ChannelConfig::Email {
+            to: "ops@example.com".into(),
+        })
+        .create()
+        .await?;
+    let expires_at = laravel::now().timestamp().plus(9.days());
+
+    for alert in [
+        Alert::certificate_expiring(&monitor, expires_at)?,
+        Alert::certificate_renewed(&monitor, expires_at)?,
+    ] {
+        app.job(SendAlert {
+            channel_id: channel.id,
+            alert,
+        })
+        .await
+        .assert_succeeded();
+    }
+
+    mail.assert_sent_where::<AlertMail>(|sent| {
+        let html = sent.html().unwrap_or_default();
+
+        sent.subject() == "The certificate of Website expires in 9 days"
+            && html.contains("Website itself is still up")
+            && html.contains(&format!("/monitors/{}", monitor.id))
+    });
+    mail.assert_sent_where::<AlertMail>(|sent| {
+        sent.subject() == "The certificate of Website was renewed"
+            && sent.html().unwrap_or_default().contains("The new one is valid until")
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_renewal_resolves_the_pagerduty_warning_the_certificate_opened(app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    let monitor = create!(Monitor::factory() { status: MonitorStatus::Up }).await?;
+    let channel = NotificationChannel::factory()
+        .sending_to(ChannelConfig::Pagerduty {
+            routing_key: "R0UTING".into(),
+        })
+        .create()
+        .await?;
+    let expires_at = laravel::now().timestamp().plus(9.days());
+    let dedup_key = format!("uppybase-certificate-{}", monitor.id);
+
+    for alert in [
+        Alert::certificate_expiring(&monitor, expires_at)?,
+        Alert::certificate_renewed(&monitor, expires_at)?,
+    ] {
+        app.job(SendAlert {
+            channel_id: channel.id,
+            alert,
+        })
+        .await
+        .assert_succeeded();
+    }
+
+    http.assert_sent(|request: &Request| {
+        request.data()["event_action"] == "trigger"
+            && request.data()["dedup_key"] == dedup_key
+            && request.data()["payload"]["severity"] == "warning"
+    });
+    http.assert_sent(|request: &Request| {
+        request.data()["event_action"] == "resolve" && request.data()["dedup_key"] == dedup_key
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn changing_the_certificate_warning_is_not_mistaken_for_a_renewal(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let events = event::fake();
+    let user = User::factory().create().await?;
+    let monitor = create!(Monitor::factory() { certificate_warning_days: 30 }).await?;
+    see_certificate(&monitor, 20).await?;
+
+    app.put(format!("/monitors/{}", monitor.id))
+        .acting_as(&user)
+        .json(json!({
+            "name": "Website",
+            "kind": "http",
+            "interval_seconds": 60,
+            "timeout_seconds": 10,
+            "url": "https://example.com/health",
+            "certificate_warning_days": 7,
+        }))
+        .await
+        .assert_redirect();
+    see_certificate(&monitor, 20).await?;
+
+    events.assert_dispatched_times::<CertificateExpiring>(1);
+    events.assert_not_dispatched::<CertificateRenewed>();
 
     Ok(())
 }

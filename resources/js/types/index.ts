@@ -67,6 +67,8 @@ export interface MonitorSummary {
     degraded_after_ms: number | null;
     /** When the certificate of an HTTPS monitor's host runs out, as of the latest check. */
     certificate_expires_at: string | null;
+    /** Alerts once the certificate has fewer than this many days left. */
+    certificate_warning_days: number | null;
     last_checked_at: string | null;
     status_changed_at: string | null;
     interval_seconds: number;
@@ -104,6 +106,7 @@ export interface MonitorFormData {
     retry_interval_seconds?: number | '' | null;
     reminder_minutes?: number | '' | null;
     degraded_after_ms?: number | '' | null;
+    certificate_warning_days?: number | '' | null;
     /** Up while the check fails, for something that should stay unreachable. */
     inverted?: boolean | null;
     url?: string | null;

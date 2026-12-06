@@ -42,6 +42,11 @@ pub struct Monitor {
     pub degraded: bool,
     /// When the certificate an HTTPS monitor's host presents runs out, as of the latest check.
     pub certificate_expires_at: Option<Timestamp>,
+    /// Alerts once the certificate has fewer than this many days left; `None` never does.
+    pub certificate_warning_days: Option<i32>,
+    /// When the channels were warned about the certificate in use; cleared once it is renewed.
+    #[serde(skip)]
+    pub certificate_warned_at: Option<Timestamp>,
     #[default]
     pub consecutive_failures: i32,
     #[serde(skip)]

@@ -2,7 +2,7 @@ use laravel::event::{Event, listener};
 use laravel::model::{Created, Deleted, Updated};
 
 use crate::actions::alerts::Alert;
-use crate::events::{MonitorStatusChanged, MonitorStillDown};
+use crate::events::{CertificateExpiring, CertificateRenewed, MonitorStatusChanged, MonitorStillDown};
 use crate::jobs::SendAlert;
 use crate::models::{Incident, Monitor, NotificationChannel, StatusPage};
 
@@ -34,6 +34,30 @@ pub async fn remind_channels(event: Event<MonitorStillDown>) -> laravel::Result<
     }
 
     send(&monitor, Alert::reminder(&monitor, &incident)?).await
+}
+
+#[listener(queued)]
+pub async fn warn_channels_of_an_expiring_certificate(event: Event<CertificateExpiring>) -> laravel::Result<()> {
+    let Some(monitor) = Monitor::find(event.monitor_id).await? else {
+        return Ok(());
+    };
+    let Some(expires_at) = monitor.certificate_expires_at else {
+        return Ok(());
+    };
+
+    send(&monitor, Alert::certificate_expiring(&monitor, expires_at)?).await
+}
+
+#[listener(queued)]
+pub async fn tell_channels_of_a_renewed_certificate(event: Event<CertificateRenewed>) -> laravel::Result<()> {
+    let Some(monitor) = Monitor::find(event.monitor_id).await? else {
+        return Ok(());
+    };
+    let Some(expires_at) = monitor.certificate_expires_at else {
+        return Ok(());
+    };
+
+    send(&monitor, Alert::certificate_renewed(&monitor, expires_at)?).await
 }
 
 async fn send(monitor: &Monitor, alert: Alert) -> laravel::Result<()> {

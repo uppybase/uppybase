@@ -2,12 +2,12 @@ use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::time::Timestamp;
 
 use crate::actions::probes::Outcome;
 use crate::actions::tags::{self, TagChoice};
 use crate::actions::{domains, engine, environments, groups, maintenance, rollups};
-use crate::events::MonitorStatusChanged;
-use crate::events::MonitorStillDown;
+use crate::events::{CertificateExpiring, CertificateRenewed, MonitorStatusChanged, MonitorStillDown};
 use crate::jobs::CheckMonitor;
 use crate::models::{CheckResult, HttpAuth, HttpProbe, Incident, Monitor, MonitorStatus, NotificationChannel, Probe};
 
@@ -21,6 +21,7 @@ pub struct MonitorSettings {
     pub retry_interval_seconds: Option<i32>,
     pub reminder_minutes: Option<i32>,
     pub degraded_after_ms: Option<i32>,
+    pub certificate_warning_days: Option<i32>,
     pub inverted: bool,
     /// `None` leaves the monitor's tags as they are.
     pub tags: Option<Vec<TagChoice>>,
@@ -61,6 +62,13 @@ impl MonitorSettings {
             .is_some_and(|milliseconds| !(1..=60_000).contains(&milliseconds))
         {
             return Some("The slow response threshold must be between 1 and 60000 milliseconds.");
+        }
+
+        if self
+            .certificate_warning_days
+            .is_some_and(|days| !(1..=365).contains(&days))
+        {
+            return Some("The certificate warning must be between 1 and 365 days.");
         }
 
         if self
@@ -175,6 +183,7 @@ pub async fn create(settings: MonitorSettings) -> laravel::Result<Monitor> {
         retry_interval_seconds: settings.retry_interval_seconds,
         reminder_minutes: settings.reminder_minutes,
         degraded_after_ms: settings.degraded_after_ms,
+        certificate_warning_days: settings.certificate_warning_days,
         inverted: settings.inverted,
         push_token,
         next_check_at,
@@ -204,7 +213,13 @@ pub async fn update(mut monitor: Monitor, settings: MonitorSettings) -> laravel:
         None => monitor.environment_id,
     };
 
+    // A warning was about the old threshold; under a new one the next check decides afresh, without a renewal notice...
+    let certificate_warned_at = monitor
+        .certificate_warned_at
+        .filter(|_| settings.certificate_warning_days == monitor.certificate_warning_days);
+
     update!(monitor {
+        certificate_warned_at,
         name: settings.name,
         probe: settings.probe,
         interval_seconds: settings.interval_seconds,
@@ -213,6 +228,7 @@ pub async fn update(mut monitor: Monitor, settings: MonitorSettings) -> laravel:
         retry_interval_seconds: settings.retry_interval_seconds,
         reminder_minutes: settings.reminder_minutes,
         degraded_after_ms: settings.degraded_after_ms,
+        certificate_warning_days: settings.certificate_warning_days,
         inverted: settings.inverted,
         push_token,
         next_check_at,
@@ -353,6 +369,11 @@ pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<M
 
     update.await?;
 
+    // Only a date read during this check counts; an older one may be of a certificate since replaced...
+    if let Some(expires_at) = connection.certificate_expires_at {
+        watch_certificate(&mut monitor, expires_at).await?;
+    }
+
     if let Some(incident) = track_incident(&monitor, previous, outcome.message).await? {
         MonitorStatusChanged {
             monitor_id: monitor.id,
@@ -371,6 +392,38 @@ pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<M
     }
 
     Ok(monitor)
+}
+
+/// Warns once when the certificate gets too close to running out, and says so once when it has been replaced.
+async fn watch_certificate(monitor: &mut Monitor, expires_at: Timestamp) -> laravel::Result<()> {
+    let Some(days) = monitor.certificate_warning_days else {
+        return Ok(());
+    };
+
+    let now = laravel::now().timestamp();
+    let is_expiring = expires_at <= now.plus(i64::from(days).days());
+
+    match (is_expiring, monitor.certificate_warned_at) {
+        (true, None) => {
+            update!(monitor {
+                certificate_warned_at: now
+            })
+            .await?;
+
+            CertificateExpiring { monitor_id: monitor.id }.dispatch().await?;
+        }
+        (false, Some(_)) => {
+            update!(monitor {
+                certificate_warned_at: None
+            })
+            .await?;
+
+            CertificateRenewed { monitor_id: monitor.id }.dispatch().await?;
+        }
+        _ => {}
+    }
+
+    Ok(())
 }
 
 /// The open incident of a monitor that is still down, once its last alert is a full reminder period old.

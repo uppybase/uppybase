@@ -613,7 +613,10 @@ function Details({ monitor, settings }: { monitor: MonitorSummary; settings: Mon
                 )}
                 {monitor.certificate_expires_at && (
                     <Detail label={t('monitors.show.details.certificate')}>
-                        <Certificate expiresAt={monitor.certificate_expires_at} />
+                        <Certificate
+                            expiresAt={monitor.certificate_expires_at}
+                            warningDays={monitor.certificate_warning_days ?? CERTIFICATE_WARNING_DAYS}
+                        />
                     </Detail>
                 )}
                 {settings.inverted && (
@@ -636,16 +639,14 @@ function Details({ monitor, settings }: { monitor: MonitorSummary; settings: Mon
 /** Two weeks is when a renewal that should have happened by itself clearly has not. */
 const CERTIFICATE_WARNING_DAYS = 14;
 
-function Certificate({ expiresAt }: { expiresAt: string }) {
+function Certificate({ expiresAt, warningDays }: { expiresAt: string; warningDays: number }) {
     const daysLeft = (new Date(expiresAt).getTime() - Date.now()) / 86_400_000;
 
     return (
         <time
             dateTime={expiresAt}
             title={formatDateTime(expiresAt)}
-            className={cn(
-                daysLeft < 0 ? 'text-status-down' : daysLeft < CERTIFICATE_WARNING_DAYS && 'text-status-degraded',
-            )}
+            className={cn(daysLeft < 0 ? 'text-status-down' : daysLeft < warningDays && 'text-status-degraded')}
         >
             {t(daysLeft < 0 ? 'monitors.show.details.certificateExpired' : 'monitors.show.details.certificateValue', {
                 time: formatRelative(expiresAt),

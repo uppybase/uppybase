@@ -12,6 +12,18 @@ pub struct MonitorStatusChanged {
     pub incident_id: Uuid,
 }
 
+/// The certificate of an HTTPS monitor's host has fewer days left than the monitor allows.
+#[derive(Event, Queueable)]
+pub struct CertificateExpiring {
+    pub monitor_id: Uuid,
+}
+
+/// A certificate the channels were warned about has been replaced by one with enough days left.
+#[derive(Event, Queueable)]
+pub struct CertificateRenewed {
+    pub monitor_id: Uuid,
+}
+
 /// A monitor with reminders turned on has been down for another reminder period.
 #[derive(Event, Queueable)]
 pub struct MonitorStillDown {

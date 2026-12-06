@@ -806,3 +806,40 @@ async fn a_monitor_can_be_duplicated_into_the_create_form(app: Application) -> l
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_certificate_warning_is_suggested_saved_prefilled_and_validated(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mut form = http_form();
+    form["certificate_warning_days"] = json!(21);
+
+    app.get("/monitors/create")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("monitor.certificate_warning_days", 14);
+
+    app.post("/monitors")
+        .acting_as(&user)
+        .json(form.clone())
+        .await
+        .assert_redirect_to("/");
+
+    let monitor = Monitor::query().first_or_fail().await?;
+    assert_eq!(monitor.certificate_warning_days, Some(21));
+
+    app.get(format!("/monitors/{}/edit", monitor.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("monitor.certificate_warning_days", 21);
+
+    form["certificate_warning_days"] = json!(400);
+    app.post("/monitors")
+        .acting_as(&user)
+        .json(form)
+        .await
+        .assert_invalid(&["certificate_warning_days"]);
+
+    Ok(())
+}

@@ -1936,6 +1936,7 @@
                     "paused",
                     "degraded",
                     "certificate_expires_at",
+                    "certificate_warning_days",
                     "status",
                     "last_checked_at",
                     "status_changed_at",
@@ -2003,6 +2004,10 @@
                             }
                         ],
                         "description": "When the certificate an HTTPS monitor's host presents runs out, as of the latest check."
+                    },
+                    "certificate_warning_days": {
+                        "type": ["integer", "null"],
+                        "description": "Alerts once the certificate of an HTTPS monitor's host has fewer than this many days left; `null` never does."
                     },
                     "status": {
                         "$ref": "#/components/schemas/MonitorStatus"
@@ -2176,6 +2181,12 @@
                         "minimum": 1,
                         "maximum": 60000,
                         "description": "A passing check slower than this many milliseconds counts as degraded. Left out or `null` never does."
+                    },
+                    "certificate_warning_days": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "maximum": 365,
+                        "description": "For an HTTPS monitor: alerts once the certificate has fewer than this many days left, and again when it is renewed. Left out or `null` never does."
                     },
                     "inverted": {
                         "type": ["boolean", "null"],

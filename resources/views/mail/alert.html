@@ -25,6 +25,16 @@
 {{ ui.headline(alert.title) }}
 {% call ui.lead() %}{{ alert.monitor }} recovered after {{ alert.downtime }} of downtime.{% endcall %}
 {{ ui.facts([["Monitor", alert.monitor], ["Checks", alert.checks], ["Downtime", alert.downtime], ["Recovered at", time]]) }}
+{%- elif alert.event == "certificate.expiring" %}
+{{ ui.badge("warning", "Certificate") }}
+{{ ui.headline(alert.title) }}
+{% call ui.lead() %}{{ alert.body }} {{ alert.monitor }} itself is still up. You'll get another email once the certificate is renewed.{% endcall %}
+{{ ui.facts([["Monitor", alert.monitor], ["Checks", alert.checks], ["Sent at", time]]) }}
+{%- elif alert.event == "certificate.renewed" %}
+{{ ui.badge("up", "Certificate") }}
+{{ ui.headline(alert.title) }}
+{% call ui.lead() %}{{ alert.body }}{% endcall %}
+{{ ui.facts([["Monitor", alert.monitor], ["Checks", alert.checks], ["Seen at", time]]) }}
 {%- else %}
 {{ ui.badge("test", "Test") }}
 {{ ui.headline(alert.title) }}
