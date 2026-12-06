@@ -32,9 +32,11 @@ npm run types:check
 
 [AGENTS.md](AGENTS.md) describes the layout of the code and its conventions. One of them matters more than the rest: never edit a migration that is already on `main`. A schema change is always a new file in `database/migrations/`, because installed databases have run the existing files and will not run them again.
 
+That is all a pull request needs. Leave the version in `Cargo.toml` alone: the maintainers decide when a release goes out and what number it gets.
+
 ## Releasing
 
-Set the new version in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, commit, and push a tag with the same number:
+This part is for maintainers. Set the new version in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, commit, and push a tag with the same number:
 
 ```shell
 git tag v1.2.3
