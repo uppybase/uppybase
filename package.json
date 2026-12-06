@@ -43,10 +43,10 @@
         "vite-plus": "1.8.0"
     },
     "overrides": {
-        "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
         "nodemon": {
             "minimatch": "^11.0.8"
-        }
+        },
+        "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
     },
     "engines": {
         "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
