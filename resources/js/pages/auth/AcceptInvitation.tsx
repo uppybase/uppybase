@@ -27,6 +27,7 @@ export default function AcceptInvitation({ email, token }: { email: string; toke
                         />
                         <Field
                             name="password"
+                            passwordManager
                             type="password"
                             label={t('auth.invitation.password')}
                             hint={t('auth.invitation.passwordHint')}
@@ -36,6 +37,7 @@ export default function AcceptInvitation({ email, token }: { email: string; toke
                         />
                         <Field
                             name="password_confirmation"
+                            passwordManager
                             type="password"
                             label={t('auth.invitation.passwordConfirmation')}
                             error={errors.password_confirmation}

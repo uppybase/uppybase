@@ -114,6 +114,7 @@ function ChangePassword() {
             <Section title={t('security.changePassword.title')} description={t('security.changePassword.description')}>
                 <Field
                     name="current_password"
+                    passwordManager
                     type="password"
                     label={t('security.changePassword.current')}
                     value={form.data.current_password}
@@ -124,6 +125,7 @@ function ChangePassword() {
                 />
                 <Field
                     name="password"
+                    passwordManager
                     type="password"
                     label={t('security.changePassword.new')}
                     hint={t('security.changePassword.hint')}
@@ -135,6 +137,7 @@ function ChangePassword() {
                 />
                 <Field
                     name="password_confirmation"
+                    passwordManager
                     type="password"
                     label={t('security.changePassword.confirmation')}
                     value={form.data.password_confirmation}
@@ -299,6 +302,7 @@ function PasswordDialog({ kind, onCodes }: { kind: 'disable' | 'regenerate'; onC
                 <form onSubmit={submit} className="grid gap-5">
                     <Field
                         name="password"
+                        passwordManager
                         type="password"
                         label={t('security.password.label')}
                         value={form.data.password}

@@ -26,6 +26,7 @@ export default function Login() {
                     <>
                         <Field
                             name="email"
+                            passwordManager
                             type="email"
                             label={t('auth.login.email')}
                             error={errors.email}
@@ -35,6 +36,7 @@ export default function Login() {
                         />
                         <Field
                             name="password"
+                            passwordManager
                             type="password"
                             label={t('auth.login.password')}
                             error={errors.password}

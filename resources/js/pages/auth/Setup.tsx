@@ -27,6 +27,7 @@ export default function Setup() {
                         />
                         <Field
                             name="email"
+                            passwordManager
                             type="email"
                             label={t('auth.setup.email')}
                             error={errors.email}
@@ -35,6 +36,7 @@ export default function Setup() {
                         />
                         <Field
                             name="password"
+                            passwordManager
                             type="password"
                             label={t('auth.setup.password')}
                             hint={t('auth.setup.passwordHint')}
@@ -44,6 +46,7 @@ export default function Setup() {
                         />
                         <Field
                             name="password_confirmation"
+                            passwordManager
                             type="password"
                             label={t('auth.setup.passwordConfirmation')}
                             error={errors.password_confirmation}

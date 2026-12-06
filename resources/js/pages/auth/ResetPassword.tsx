@@ -45,6 +45,7 @@ export default function ResetPassword({ token, email, expired }: Props) {
                         <input type="hidden" name="token" value={token} />
                         <Field
                             name="email"
+                            passwordManager
                             type="email"
                             label={t('auth.reset.email')}
                             error={errors.email}
@@ -54,6 +55,7 @@ export default function ResetPassword({ token, email, expired }: Props) {
                         />
                         <Field
                             name="password"
+                            passwordManager
                             type="password"
                             label={t('auth.reset.password')}
                             hint={t('auth.reset.passwordHint')}
@@ -64,6 +66,7 @@ export default function ResetPassword({ token, email, expired }: Props) {
                         />
                         <Field
                             name="password_confirmation"
+                            passwordManager
                             type="password"
                             label={t('auth.reset.passwordConfirmation')}
                             error={errors.password_confirmation}

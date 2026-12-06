@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 
 import { Label } from '@/components/ui/label';
-import { cn } from '@/lib/utils';
+import { cn, noPasswordManager } from '@/lib/utils';
 
 interface Props extends ComponentProps<'textarea'> {
     name: string;
@@ -28,6 +28,7 @@ export function TextAreaField({ name, label, hint, error, className, ...textarea
                     'aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40',
                     className,
                 )}
+                {...noPasswordManager}
                 {...textarea}
             />
             {error ? (

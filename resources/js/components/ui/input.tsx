@@ -1,7 +1,12 @@
 import * as React from 'react';
-import { cn } from '@/lib/utils';
+import { cn, noPasswordManager } from '@/lib/utils';
 
-function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
+interface Props extends React.ComponentProps<'input'> {
+    /** Lets password managers offer to fill the field: for sign-in credentials only. */
+    passwordManager?: boolean;
+}
+
+function Input({ className, type, passwordManager = false, ...props }: Props) {
     return (
         <input
             type={type}
@@ -12,6 +17,7 @@ function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
                 'aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40',
                 className,
             )}
+            {...(passwordManager ? {} : noPasswordManager)}
             {...props}
         />
     );

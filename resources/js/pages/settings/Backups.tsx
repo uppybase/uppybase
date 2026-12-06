@@ -147,6 +147,7 @@ function RecoveryKey({ confirmsWithCode }: { confirmsWithCode: boolean }) {
                     <form onSubmit={submit} className="grid gap-5">
                         <Field
                             name="password"
+                            passwordManager
                             type="password"
                             label={t('backups.recoveryKey.password')}
                             value={password}
@@ -159,6 +160,7 @@ function RecoveryKey({ confirmsWithCode }: { confirmsWithCode: boolean }) {
                         {confirmsWithCode && (
                             <Field
                                 name="code"
+                                passwordManager
                                 label={t('backups.recoveryKey.code')}
                                 hint={t('backups.recoveryKey.codeHint')}
                                 value={code}

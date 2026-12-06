@@ -4,7 +4,7 @@ import { useState, type KeyboardEvent } from 'react';
 import { TagChip } from '@/components/tag-chip';
 import { Label } from '@/components/ui/label';
 import { t } from '@/lib/i18n';
-import { cn } from '@/lib/utils';
+import { cn, noPasswordManager } from '@/lib/utils';
 import { tagColors, type Tag, type TagChoice, type TagColor } from '@/types/tags';
 
 const MAX_LENGTH = 32;
@@ -118,6 +118,7 @@ export function TagInput({ id, value, options, error, onChange }: Props) {
                     onChange={(event) => type(event.target.value)}
                     onKeyDown={onKeyDown}
                     onBlur={() => add(draft)}
+                    {...noPasswordManager}
                     className="h-6 min-w-24 flex-1 bg-transparent px-1 text-base outline-none placeholder:text-muted-foreground md:text-sm"
                 />
                 <datalist id={`${id}-options`}>

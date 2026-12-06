@@ -8,6 +8,7 @@ export function CodeField(props: ComponentProps<typeof Field>) {
         <Field
             inputMode="numeric"
             autoComplete="one-time-code"
+            passwordManager
             pattern="[0-9 ]*"
             maxLength={7}
             className="h-11 text-center font-mono text-lg tracking-[0.4em]"

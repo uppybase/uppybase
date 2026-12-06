@@ -24,6 +24,7 @@ export default function ForgotPassword() {
                     <>
                         <Field
                             name="email"
+                            passwordManager
                             type="email"
                             label={t('auth.forgot.email')}
                             error={errors.email}
