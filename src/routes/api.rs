@@ -9,7 +9,7 @@ use crate::http::handlers::api::{
     monitor_uptime, monitors, notification_channel_tests, notification_channels, openapi, status_pages,
 };
 use crate::http::handlers::heartbeats;
-use crate::http::middleware::require_admin;
+use crate::http::middleware::require_write_access;
 
 pub fn routes(route: &mut Router) {
     route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
@@ -46,8 +46,8 @@ pub fn routes(route: &mut Router) {
             route.get("/maintenance-windows", maintenance_windows::index);
             route.get("/maintenance-windows/{maintenance_window}", maintenance_windows::show);
 
-            // A key acts as the person who made it, so a viewer's key can read but not change...
-            route.middleware(require_admin).group(|route| {
+            // Backups hold every secret in the database, so listing them needs write access too...
+            route.middleware(require_write_access).group(|route| {
                 route.get("/backups", backups::index);
                 route.post("/backups", backups::store);
                 route.post("/monitors", monitors::store);

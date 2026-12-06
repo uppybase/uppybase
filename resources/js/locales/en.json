@@ -778,14 +778,56 @@
     },
     "apiKeys": {
         "title": "API keys",
-        "description": "Keys let scripts and tools use the REST API as you. Send one as a bearer token.",
+        "description": "Keys let scripts and tools use the REST API. Send one as a bearer token.",
+        "team": {
+            "title": "Team keys",
+            "description": "For CI, Terraform and other automations. They belong to the team, so they keep working when the person who made them leaves.",
+            "empty": "No team keys yet."
+        },
+        "personal": {
+            "title": "Personal keys",
+            "description": "For your own scripts. They can never do more than your role allows and are deleted with your account.",
+            "empty": "You have no personal keys yet."
+        },
+        "owner": {
+            "label": "Owner",
+            "team": "Team",
+            "personal": "Personal"
+        },
+        "access": {
+            "label": "Access",
+            "read": "Read",
+            "write": "Read & write",
+            "viewerHint": "As a viewer you can only create read keys."
+        },
+        "lifetime": {
+            "label": "Expires",
+            "30_days": "30 days",
+            "90_days": "90 days",
+            "1_year": "1 year",
+            "never": "Never"
+        },
+        "expires": "Expires {time}",
+        "expired": "Expired {time}",
+        "neverExpires": "Never expires",
+        "createdBy": "Created by {name}",
+        "ownedBy": "Belongs to {name}",
+        "members": {
+            "title": "Personal keys of the team",
+            "description": "Keys your teammates made for themselves. You can revoke one, for example when it leaked, but only its owner can rotate it."
+        },
+        "rotate": {
+            "button": "Rotate",
+            "title": "Rotate {name}?",
+            "description": "The key gets a new token and keeps its name and access. The current token stops working immediately, so replace it wherever it is used.",
+            "submit": "Rotate key"
+        },
         "name": "Name",
         "namePlaceholder": "Terraform",
         "create": "Create key",
         "created": "Copy the key for {name} now. It will not be shown again.",
         "copy": "Copy",
         "copied": "Copied",
-        "empty": "You have no API keys yet.",
         "lastUsed": "Last used {time}",
         "neverUsed": "Never used",
         "createdAt": "Created {time}",

@@ -1,6 +1,7 @@
 pub mod accepted_invitations;
 pub mod announcements;
 pub mod api;
+pub mod api_key_rotations;
 pub mod api_keys;
 pub mod api_reference;
 pub mod backup_bucket_tests;

@@ -15,7 +15,7 @@ mod tag;
 mod user;
 
 pub use announcement::{Announcement, AnnouncementFactory, AnnouncementLevel};
-pub use api_key::ApiKey;
+pub use api_key::{ApiAccess, ApiKey, KeyLifetime};
 pub use backup::{Backup, BackupDestination, BackupFactory, BackupFrequency, BackupSettings, BackupStatus, S3Config};
 pub use check_result::{CheckResult, CheckResultFactory};
 pub use incident::Incident;

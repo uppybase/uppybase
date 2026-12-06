@@ -173,7 +173,7 @@ async fn the_document_describes_every_api_route_and_nothing_else(app: Applicatio
         let operation = &documented[key];
         let responses = &operation["responses"];
         let needs_key = middleware.iter().any(|name| name.contains("AuthenticateVia"));
-        let needs_admin = middleware.iter().any(|name| name.ends_with("require_admin"));
+        let needs_admin = middleware.iter().any(|name| name.ends_with("require_write_access"));
 
         assert_eq!(
             !is_public(operation),

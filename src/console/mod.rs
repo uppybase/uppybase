@@ -4,7 +4,7 @@ mod rebuild_rollups;
 use laravel::prelude::*;
 use laravel::schedule::{self, Schedule};
 
-use crate::actions::{backups as backup_actions, monitors, retention};
+use crate::actions::{api_keys, backups as backup_actions, monitors, retention};
 
 #[schedule::tasks]
 fn schedule(schedule: &mut Schedule) {
@@ -25,6 +25,13 @@ fn schedule(schedule: &mut Schedule) {
         .call(backup_actions::dispatch_due)
         .name("dispatch-due-backup")
         .every_minute()
+        .on_one_runner()
+        .without_overlapping_for(10.minutes());
+
+    schedule
+        .call(api_keys::remind_expiring)
+        .name("remind-expiring-api-keys")
+        .hourly()
         .on_one_runner()
         .without_overlapping_for(10.minutes());
 }

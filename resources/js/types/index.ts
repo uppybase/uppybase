@@ -243,10 +243,17 @@ export interface PublicStatus {
     generated_at: string;
 }
 
+export type ApiAccess = 'read' | 'write';
+
 export interface ApiKey {
     id: string;
+    user_id: string | null;
     name: string;
     token_prefix: string;
+    access: ApiAccess;
+    expires_at: string | null;
     last_used_at: string | null;
     created_at: string;
+    created_by?: { name: string } | null;
+    user?: { name: string } | null;
 }

@@ -4,13 +4,13 @@ use laravel::prelude::*;
 use laravel::session::StartSession;
 
 use crate::http::handlers::{
-    accepted_invitations, announcements, api_keys, api_reference, backup_bucket_tests, backup_downloads,
-    backup_recovery_keys, backup_settings, backups, command_palette, environments, group_pauses, groups,
-    invitation_resends, invitations, mail_settings, mail_settings_tests, maintenance_windows, monitor_pauses, monitors,
-    notification_channel_tests, notification_channels, onboarding_dismissals, password_reset_links, password_resets,
-    passwords, profile, public_status_pages, recovery_codes, security, sessions, settings, setup, setup_backups,
-    setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags, two_factor, two_factor_challenges,
-    two_factor_confirmations, user_two_factor, users,
+    accepted_invitations, announcements, api_key_rotations, api_keys, api_reference, backup_bucket_tests,
+    backup_downloads, backup_recovery_keys, backup_settings, backups, command_palette, environments, group_pauses,
+    groups, invitation_resends, invitations, mail_settings, mail_settings_tests, maintenance_windows, monitor_pauses,
+    monitors, notification_channel_tests, notification_channels, onboarding_dismissals, password_reset_links,
+    password_resets, passwords, profile, public_status_pages, recovery_codes, security, sessions, settings, setup,
+    setup_backups, setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags, two_factor,
+    two_factor_challenges, two_factor_confirmations, user_two_factor, users,
 };
 use crate::http::middleware::require_admin;
 
@@ -42,6 +42,7 @@ pub fn routes(route: &mut Router) {
         route.get("/settings/api-keys", api_keys::index);
         route.post("/settings/api-keys", api_keys::store);
         route.delete("/settings/api-keys/{api_key}", api_keys::destroy);
+        route.post("/settings/api-keys/{api_key}/rotation", api_key_rotations::store);
         route.get("/settings/api-reference", api_reference::show);
         route.get("/settings/security", security::show);
         route.put("/settings/security/password", passwords::update);

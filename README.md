@@ -56,7 +56,7 @@ The script asks for a port and your public URL, starts uppybase and waits until 
 ### Team and API
 
 - **A team** with admin and viewer roles, invitations and two-factor authentication.
-- **A REST API** for everything an admin can set up by hand, described in OpenAPI 3.1.
+- **A REST API** for everything an admin can set up by hand, described in OpenAPI 3.1, with team keys for automations and personal keys for your own scripts.
 - **Light and dark** interface.
 
 ## How it is built
@@ -188,7 +188,12 @@ The image includes PostgreSQL's client tools. When you [run the binary yourself]
 
 ### REST API
 
-Everything an admin sets up can also be scripted through the REST API at `/api/v1`, with a key from **Settings → API keys**. Its reference is linked from that page; the OpenAPI 3.1 document is [`resources/openapi.json`](resources/openapi.json), also served at `/api/v1/openapi.json`.
+Everything an admin sets up can also be scripted through the REST API at `/api/v1`, with a key from **Settings → API keys**:
+
+- A **team key** belongs to the team, not to a person, so CI, Terraform and other automations keep working when the person who made it leaves. Only admins create and revoke them.
+- A **personal key** belongs to you, is deleted with your account and can never do more than your role allows.
+
+Each key is either read-only or read & write, and expires after 30 days, 90 days, a year, or never. A week before a key expires, the admins (for a team key) or its owner get an email; rotating the key gives it a new token and keeps its name and access. Admins can also revoke a teammate's personal key, for example when it leaked. The API reference is linked from that page; the OpenAPI 3.1 document is [`resources/openapi.json`](resources/openapi.json), also served at `/api/v1/openapi.json`.
 
 ## Contributing
 

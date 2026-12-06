@@ -1,4 +1,5 @@
 use laravel::mail::{Address, Mailable, Message};
+use laravel::time::Timestamp;
 use laravel::view::{data, view};
 
 use crate::actions::alerts::Alert;
@@ -127,6 +128,38 @@ impl Mailable for BackupFailed {
                  Until one succeeds, the newest backup you can restore is the last one that completed. \
                  See the list and try again here:\n\
                  {}/settings/backups",
+                laravel::config().app.url.trim_end_matches('/'),
+            )))
+    }
+}
+
+/// Warns the people who rely on an API key that it stops working soon, while there is still time to rotate it.
+pub struct ApiKeyExpiring {
+    pub sender: Option<Address>,
+    pub name: String,
+    pub is_team: bool,
+    pub expires_at: Timestamp,
+}
+
+impl Mailable for ApiKeyExpiring {
+    fn build(&self) -> laravel::Result<Message> {
+        let kind = if self.is_team {
+            "team API key"
+        } else {
+            "personal API key"
+        };
+        let date = self.expires_at.strftime("%-d %b %Y, %H:%M UTC").to_string();
+
+        Ok(from(&self.sender)
+            .subject(format!("The {kind} {} expires soon", self.name))
+            .text(format!(
+                "The {kind} \"{}\" on uppybase at {} expires on {date}. \
+                 Anything still using it gets 401 from then on.\n\n\
+                 Rotate it to get a new token that keeps the key's name and access, \
+                 then replace the old token wherever it is used:\n\
+                 {}/settings/api-keys",
+                self.name,
+                installation(),
                 laravel::config().app.url.trim_end_matches('/'),
             )))
     }
