@@ -357,11 +357,6 @@ function MonitorRow({ monitor, isAdmin }: { monitor: MonitorSummary; isAdmin: bo
                                 {t('monitors.status.paused')}
                             </span>
                         )}
-                        {status === 'degraded' && (
-                            <span className="rounded-full border border-status-degraded/40 px-1.5 text-[11px] text-status-degraded">
-                                {t('monitors.status.degraded')}
-                            </span>
-                        )}
                         {status === 'maintenance' && (
                             <span className="rounded-full border border-status-maintenance/40 px-1.5 text-[11px] text-status-maintenance">
                                 {t('maintenance.status')}
@@ -407,7 +402,7 @@ function SortMenu({ sort, onChoose }: { sort: MonitorSort; onChoose: (sort: Moni
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm" aria-label={t('monitors.sort.label')}>
-                    <ArrowUpDown /> {t('monitors.sort.label')}
+                    <ArrowUpDown /> {sort === 'name' ? t('monitors.sort.label') : t(`monitors.sort.${sort}`)}
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-52">

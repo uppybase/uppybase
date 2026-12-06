@@ -597,7 +597,7 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
 
 function Suffixed({ suffix, children }: { suffix: string; children: ReactNode }) {
     return (
-        <div className="relative">
+        <div className="suffixed relative">
             {children}
             <span className="pointer-events-none absolute top-[2.05rem] right-3 text-sm text-subtle">{suffix}</span>
         </div>

@@ -116,7 +116,6 @@
     }
 }
 
-/* Page navigation: the header stays put while the content fades and rises into place. */
 /* The menu at the end of an overview row: out of sight until its row is hovered or focused. Touch screens always show it. */
 @media (hover: hover) and (min-width: 48rem) {
     .row-action {
@@ -145,6 +144,7 @@
     }
 }
 
+/* Page navigation: the header stays put while the content fades and rises into place. */
 ::view-transition-old(root) {
     animation: page-out 120ms ease-out both;
 }
@@ -176,4 +176,15 @@
     ::view-transition-new(*) {
         animation: none !important;
     }
+}
+
+/* The unit sits where the browser would draw its step arrows, so a field with a unit goes without them. */
+.suffixed input[type='number'] {
+    appearance: textfield;
+}
+
+.suffixed input[type='number']::-webkit-inner-spin-button,
+.suffixed input[type='number']::-webkit-outer-spin-button {
+    appearance: none;
+    margin: 0;
 }

@@ -418,7 +418,7 @@ function Selection({
                     {t(bucket.checks === 0 ? 'monitors.show.selection.none' : 'monitors.show.selection.pruned')}
                 </p>
             ) : (
-                <div className={cn('overflow-y-auto border-t', isStretch ? 'max-h-[36rem]' : 'max-h-72')}>
+                <div className={cn('isolate overflow-y-auto border-t', isStretch ? 'max-h-[36rem]' : 'max-h-72')}>
                     <CheckList results={results} isScrolling />
                     {results.length >= SELECTED_LIMIT && bucket.checks > results.length && (
                         <p className="border-t px-5 py-2.5 text-xs text-subtle">
