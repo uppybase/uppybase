@@ -16,6 +16,10 @@ updates:
       groups:
           npm:
               update-types: [minor, patch]
+      ignore:
+          # Keep the types at the oldest Node version in package.json engines.
+          - dependency-name: '@types/node'
+            update-types: ['version-update:semver-major']
     - package-ecosystem: github-actions
       directory: /
       schedule:
