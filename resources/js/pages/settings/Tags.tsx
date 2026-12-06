@@ -1,10 +1,11 @@
 import { Link, router, useForm } from '@inertiajs/react';
-import { Check, Pencil, Plus, Tags as TagsIcon, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Tags as TagsIcon, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 
+import { ColorPicker } from '@/components/color-picker';
 import { Field } from '@/components/field';
 import { RowActions } from '@/components/row-actions';
-import { TagChip, tagTextColors } from '@/components/tag-chip';
+import { TagChip } from '@/components/tag-chip';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -30,8 +31,7 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { AppLayout } from '@/layouts/app-layout';
 import { SettingsLayout } from '@/layouts/settings-layout';
 import { t } from '@/lib/i18n';
-import { cn } from '@/lib/utils';
-import { tagColors, type Tag, type TagColor } from '@/types/tags';
+import type { Tag, TagColor } from '@/types/tags';
 
 interface TagSummary extends Tag {
     monitors_count: number;
@@ -189,6 +189,7 @@ function TagDialog({
                         required
                     />
                     <ColorPicker
+                        label={t('tags.form.color')}
                         value={form.data.color}
                         error={form.errors.color}
                         onChange={(color) => form.setData('color', color)}
@@ -214,54 +215,6 @@ function TagDialog({
                 </form>
             </DialogContent>
         </Dialog>
-    );
-}
-
-/** Native radios underneath, so arrow keys move between swatches and Tab leaves the group. */
-function ColorPicker({
-    value,
-    error,
-    onChange,
-}: {
-    value: TagColor;
-    error?: string;
-    onChange: (color: TagColor) => void;
-}) {
-    return (
-        <fieldset className="min-w-0" aria-describedby={error ? 'color-error' : undefined}>
-            <legend className="mb-3 text-sm leading-none font-medium">{t('tags.form.color')}</legend>
-            <div className="flex flex-wrap gap-2.5">
-                {tagColors.map((color) => (
-                    <label key={color} className="cursor-pointer">
-                        <input
-                            type="radio"
-                            name="color"
-                            value={color}
-                            checked={value === color}
-                            onChange={() => onChange(color)}
-                            aria-label={t(`monitors.tags.color.${color}`)}
-                            className="peer sr-only"
-                        />
-                        <span
-                            aria-hidden
-                            className={cn(
-                                'flex size-8 items-center justify-center rounded-full bg-current ring-offset-2 ring-offset-background transition-shadow',
-                                'peer-checked:ring-2 peer-checked:ring-foreground',
-                                'peer-focus-visible:outline-2 peer-focus-visible:outline-offset-5 peer-focus-visible:outline-ring',
-                                tagTextColors[color],
-                            )}
-                        >
-                            {value === color && <Check className="size-4 text-background" strokeWidth={3} />}
-                        </span>
-                    </label>
-                ))}
-            </div>
-            {error && (
-                <p id="color-error" className="mt-2 text-sm text-destructive">
-                    {error}
-                </p>
-            )}
-        </fieldset>
     );
 }
 

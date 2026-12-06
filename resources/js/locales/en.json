@@ -9,7 +9,9 @@
         "apiKeys": "API keys",
         "team": "Team",
         "settings": "Settings",
-        "menu": "Menu"
+        "menu": "Menu",
+        "version": "Version {version}",
+        "incidents": "Incidents"
     },
     "theme": {
         "label": "Theme",
@@ -166,7 +168,8 @@
             "up": "Up",
             "down": "Down",
             "pending": "Pending",
-            "paused": "Paused"
+            "paused": "Paused",
+            "degraded": "Degraded"
         },
         "kind": {
             "http": "HTTP",
@@ -274,7 +277,10 @@
             "minutes": "minutes",
             "pushHint": "After saving you get a URL. Call it on every successful run; the monitor goes down when it stays silent for longer than the interval plus the timeout.",
             "pushInterval": "Expect a heartbeat every",
-            "pushTimeout": "Grace period"
+            "pushTimeout": "Grace period",
+            "degradedAfter": "Slow above",
+            "degradedAfterHint": "A passing check slower than this shows the monitor as degraded. Leave empty to never do that.",
+            "milliseconds": "ms"
         },
         "push": {
             "title": "Heartbeat URL",
@@ -317,11 +323,56 @@
             },
             "columns": {
                 "time": "Time",
-                "response": "Response",
-                "message": "Message"
+                "result": "Result",
+                "response": "Response"
             },
             "min": "Min: {duration}",
-            "max": "Max: {duration}"
+            "max": "Max: {duration}",
+            "delete": "Delete",
+            "selection": {
+                "hint": "Click a point in the chart to see the checks behind it. Click a second point to select everything in between.",
+                "title": "Selected period",
+                "clear": "Clear selection",
+                "checks": "Checks",
+                "failed": "Failed",
+                "average": "Average",
+                "fastest": "Fastest",
+                "slowest": "Slowest",
+                "none": "No checks ran in this period.",
+                "pruned": "The individual checks of this period are no longer kept.",
+                "capped": "Showing the latest {count} checks of this period.",
+                "extend": "Click another point to select everything in between."
+            },
+            "incidents": {
+                "title": "Incidents",
+                "none": "No downtime recorded.",
+                "ongoing": "Ongoing",
+                "lasted": "Lasted {duration}",
+                "unknown": "Check failed",
+                "all": "All incidents",
+                "open": "Open incident"
+            },
+            "details": {
+                "title": "Details",
+                "kind": "Type",
+                "target": "Target",
+                "interval": "Checked every",
+                "timeout": "Times out after",
+                "retries": "Retries",
+                "inverted": "Mode",
+                "invertedValue": "Up when the check fails",
+                "group": "Group",
+                "environment": "Environment",
+                "created": "Added",
+                "certificate": "Certificate",
+                "certificateValue": "Expires {time}",
+                "certificateExpired": "Expired {time}",
+                "degradedAfter": "Slow above"
+            },
+            "latest": "Latest {count}",
+            "checkNow": "Check now",
+            "duplicate": "Duplicate",
+            "p95": "P95 {duration}"
         },
         "tags": {
             "label": "Tags",
@@ -405,6 +456,40 @@
             "hintScheduler": "Start it with {command}, or bring the scheduler container back up. Its first round begins at the start of the next minute.",
             "hintWorker": "Start it with {command}, or bring the worker container back up.",
             "hintBoth": "Start them with {scheduler} and {worker}, or bring both containers back up."
+        },
+        "row": {
+            "actions": "Actions for {name}",
+            "open": "View details",
+            "visit": "Visit site",
+            "edit": "Edit",
+            "pause": "Pause",
+            "resume": "Resume",
+            "delete": "Delete",
+            "checkNow": "Check now",
+            "duplicate": "Duplicate"
+        },
+        "timing": {
+            "title": "Timing",
+            "dns": "DNS",
+            "connect": "Connect",
+            "tls": "TLS",
+            "request": "Request",
+            "dnsLong": "DNS lookup",
+            "connectLong": "TCP connect",
+            "tlsLong": "TLS handshake",
+            "requestLong": "Request and response",
+            "median": "Median",
+            "p95": "95th percentile",
+            "p99": "99th percentile",
+            "note": "The connection steps are timed on a separate connection opened alongside each check.",
+            "threshold": "Slow above {duration}"
+        },
+        "sort": {
+            "label": "Sort",
+            "name": "Name",
+            "status": "Needs attention first",
+            "response": "Slowest first",
+            "uptime": "Lowest uptime first"
         }
     },
     "palette": {
@@ -475,7 +560,8 @@
         "environment_updated": "{name} saved",
         "environment_deleted": "{name} deleted",
         "backup_bucket_reached": "The bucket accepts backups",
-        "backup_bucket_failed": "Could not use the bucket"
+        "backup_bucket_failed": "Could not use the bucket",
+        "monitor_check_started": "Checking {name}"
     },
     "notifications": {
         "title": "Notifications",
@@ -1049,7 +1135,7 @@
     "environments": {
         "title": "Environments",
         "description": "Environments say where a monitored service runs. One is added the first time a monitor uses it; renaming it changes it on every monitor.",
-        "edit": "Rename",
+        "edit": "Edit",
         "delete": "Delete",
         "cancel": "Cancel",
         "empty": {
@@ -1063,10 +1149,12 @@
             "show": "Show the monitors in {name}"
         },
         "form": {
-            "title": "Rename environment",
-            "description": "The new name shows for every monitor in this environment.",
+            "title": "Edit environment",
+            "description": "The name and color show for every monitor in this environment.",
             "save": "Save changes",
-            "name": "Name"
+            "name": "Name",
+            "color": "Color",
+            "preview": "Preview"
         },
         "confirm": {
             "title": "Delete {name}?",
@@ -1191,6 +1279,41 @@
                 "title": "Schedule backups",
                 "description": "Back up the database to this server or to an S3 bucket."
             }
+        }
+    },
+    "incidents": {
+        "title": "Incidents",
+        "description": "Every stretch of downtime, newest first.",
+        "all": "All",
+        "open": "Open",
+        "filter": "Show",
+        "empty": {
+            "title": "No incidents",
+            "description": "Downtime shows up here from the moment a monitor goes down.",
+            "open": "Nothing is down right now."
+        },
+        "columns": {
+            "monitor": "Monitor",
+            "cause": "Cause",
+            "started": "Started",
+            "duration": "Duration"
+        },
+        "ongoing": "Ongoing",
+        "unknown": "Check failed",
+        "back": "Incidents",
+        "latest": "Showing the latest {count}.",
+        "show": {
+            "status": "Status",
+            "resolved": "Resolved",
+            "started": "Started",
+            "ended": "Ended",
+            "duration": "Duration",
+            "failed": "Failed checks",
+            "checks": "Checks around the incident",
+            "checksHint": "From ten minutes before it started to ten minutes after it ended.",
+            "noChecks": "The checks of this incident are no longer kept.",
+            "monitor": "View monitor",
+            "stillDown": "Still down"
         }
     }
 }

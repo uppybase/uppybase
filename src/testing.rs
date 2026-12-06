@@ -18,6 +18,7 @@ pub fn configure() -> ApplicationBuilder {
             ("FEATURE_STORE", "memory"),
             ("INERTIA_SSR", "false"),
             ("MAIL_MAILER", "log"),
+            ("MEASURE_CONNECTIONS", "false"),
             ("OTEL_SDK_DISABLED", "true"),
             ("PG_BIN_DIR", ""),
             ("QUEUE_CONNECTION", "sync"),

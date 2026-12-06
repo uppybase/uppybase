@@ -462,3 +462,32 @@ async fn an_inverted_monitor_is_up_while_its_target_fails(app: Application) -> l
 
     Ok(())
 }
+
+#[laravel::test]
+async fn an_http_check_keeps_the_status_it_got_back(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("example.com/health", 503);
+    let monitor = Monitor::factory().create().await?;
+
+    let monitor = check(&app, &monitor).await?;
+
+    assert_eq!(latest_result(&monitor).await?.status_code, Some(503));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_check_within_the_slow_threshold_clears_the_degraded_state(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("example.com/health", "OK");
+    let monitor = create!(Monitor::factory() {
+        degraded_after_ms: 60_000,
+        degraded: true,
+    })
+    .await?;
+
+    let monitor = check(&app, &monitor).await?;
+
+    assert!(!monitor.degraded);
+    assert!(!latest_result(&monitor).await?.degraded);
+
+    Ok(())
+}

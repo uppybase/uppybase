@@ -20,9 +20,15 @@ pub struct MonitorResource {
     retries: i32,
     retry_interval_seconds: Option<i32>,
     reminder_minutes: Option<i32>,
+    /// A passing check slower than this many milliseconds counts as degraded.
+    degraded_after_ms: Option<i32>,
     inverted: bool,
     paused: bool,
     status: MonitorStatus,
+    /// Whether the latest check passed but was slower than `degraded_after_ms`.
+    degraded: bool,
+    /// When the certificate an HTTPS monitor's host presents runs out, as of the latest check.
+    certificate_expires_at: Option<Timestamp>,
     last_checked_at: Option<Timestamp>,
     status_changed_at: Option<Timestamp>,
     /// Where a push monitor's service reports in; absent for every other kind.
@@ -62,9 +68,12 @@ impl MonitorResource {
             retries: monitor.retries,
             retry_interval_seconds: monitor.retry_interval_seconds,
             reminder_minutes: monitor.reminder_minutes,
+            degraded_after_ms: monitor.degraded_after_ms,
             inverted: monitor.inverted,
             paused: monitor.paused,
             status: monitor.status,
+            degraded: monitor.degraded,
+            certificate_expires_at: monitor.certificate_expires_at,
             last_checked_at: monitor.last_checked_at,
             status_changed_at: monitor.status_changed_at,
             push_url,
@@ -90,6 +99,7 @@ pub struct MonitorInput {
     retries: Option<i32>,
     retry_interval_seconds: Option<i32>,
     reminder_minutes: Option<i32>,
+    degraded_after_ms: Option<i32>,
     inverted: Option<bool>,
     /// Omitted keeps the monitor's tags; a list replaces them.
     #[validate(max_items(20))]
@@ -165,6 +175,7 @@ impl MonitorInput {
             retries: self.retries.unwrap_or(0),
             retry_interval_seconds: self.retry_interval_seconds,
             reminder_minutes: self.reminder_minutes,
+            degraded_after_ms: self.degraded_after_ms,
             inverted: self.inverted.unwrap_or(false),
             tags: self.tags,
             group: self.group.present().cloned(),

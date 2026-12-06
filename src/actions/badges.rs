@@ -29,7 +29,8 @@ impl Badge {
 
     pub fn for_monitor(label: String, status: DisplayStatus) -> Self {
         let (message, color) = match status {
-            DisplayStatus::Up => ("up", GREEN),
+            // Slow is something the team watches; to visitors the service is up, as on the status page itself.
+            DisplayStatus::Up | DisplayStatus::Degraded => ("up", GREEN),
             DisplayStatus::Down => ("down", RED),
             DisplayStatus::Maintenance => ("maintenance", BLUE),
             DisplayStatus::Paused => ("paused", GREY),

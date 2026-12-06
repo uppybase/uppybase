@@ -20,6 +20,7 @@ pub struct MonitorSettings {
     pub retries: i32,
     pub retry_interval_seconds: Option<i32>,
     pub reminder_minutes: Option<i32>,
+    pub degraded_after_ms: Option<i32>,
     pub inverted: bool,
     /// `None` leaves the monitor's tags as they are.
     pub tags: Option<Vec<TagChoice>>,
@@ -53,6 +54,13 @@ impl MonitorSettings {
             .is_some_and(|seconds| !(10..=3600).contains(&seconds))
         {
             return Some("The retry interval must be between 10 and 3600 seconds.");
+        }
+
+        if self
+            .degraded_after_ms
+            .is_some_and(|milliseconds| !(1..=60_000).contains(&milliseconds))
+        {
+            return Some("The slow response threshold must be between 1 and 60000 milliseconds.");
         }
 
         if self
@@ -166,6 +174,7 @@ pub async fn create(settings: MonitorSettings) -> laravel::Result<Monitor> {
         retries: settings.retries,
         retry_interval_seconds: settings.retry_interval_seconds,
         reminder_minutes: settings.reminder_minutes,
+        degraded_after_ms: settings.degraded_after_ms,
         inverted: settings.inverted,
         push_token,
         next_check_at,
@@ -203,6 +212,7 @@ pub async fn update(mut monitor: Monitor, settings: MonitorSettings) -> laravel:
         retries: settings.retries,
         retry_interval_seconds: settings.retry_interval_seconds,
         reminder_minutes: settings.reminder_minutes,
+        degraded_after_ms: settings.degraded_after_ms,
         inverted: settings.inverted,
         push_token,
         next_check_at,
@@ -273,6 +283,12 @@ pub async fn dispatch_due() -> laravel::Result<()> {
 pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<Monitor> {
     let now = laravel::now();
     let previous = monitor.status;
+    let is_degraded = outcome.up
+        && outcome
+            .response_time_ms
+            .zip(monitor.degraded_after_ms)
+            .is_some_and(|(taken, threshold)| taken > threshold);
+    let connection = outcome.connection.clone();
 
     db::transaction(async |_| {
         create!(CheckResult {
@@ -281,6 +297,11 @@ pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<M
             response_time_ms: outcome.response_time_ms,
             message: outcome.message.clone(),
             response: outcome.response.clone(),
+            status_code: outcome.status_code,
+            dns_ms: connection.dns_ms,
+            connect_ms: connection.connect_ms,
+            tls_ms: connection.tls_ms,
+            degraded: is_degraded,
             checked_at: now.clone(),
         })
         .await?;
@@ -314,7 +335,13 @@ pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<M
         .update()
         .consecutive_failures(failures)
         .last_checked_at(now.clone())
-        .status(status);
+        .status(status)
+        .degraded(is_degraded);
+
+    // A check that could not read the certificate, such as one that never connected, keeps the last known date...
+    if let Some(expires_at) = connection.certificate_expires_at {
+        update = update.certificate_expires_at(expires_at);
+    }
 
     if has_changed {
         update = update.status_changed_at(now.clone());

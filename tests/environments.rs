@@ -1,4 +1,4 @@
-use app::models::{Monitor, MonitorEnvironment, MonitorGroup, Tag, User};
+use app::models::{Monitor, MonitorEnvironment, MonitorGroup, Tag, TagColor, User};
 use laravel::model::create;
 use laravel::str::Uuid;
 use laravel::testing::prelude::*;
@@ -223,19 +223,21 @@ async fn an_environment_can_be_renamed_but_not_to_a_taken_name(app: Application)
 
     app.put(&url)
         .acting_as(&admin)
-        .json(json!({ "name": " Staging " }))
+        .json(json!({ "name": " Staging ", "color": "orange" }))
         .await
         .assert_redirect_to("/settings/environments");
-    assert_eq!(MonitorEnvironment::find_or_fail(staging.id).await?.name, "Staging");
+    let renamed = MonitorEnvironment::find_or_fail(staging.id).await?;
+    assert_eq!(renamed.name, "Staging");
+    assert_eq!(renamed.color, TagColor::Orange);
 
     app.put(&url)
         .acting_as(&admin)
-        .json(json!({ "name": "PRODUCTION" }))
+        .json(json!({ "name": "PRODUCTION", "color": "orange" }))
         .await
         .assert_invalid(&["name"]);
     app.put(&url)
         .acting_as(&admin)
-        .json(json!({ "name": "x".repeat(33) }))
+        .json(json!({ "name": "x".repeat(33), "color": "orange" }))
         .await
         .assert_invalid(&["name"]);
 
@@ -280,6 +282,42 @@ async fn viewers_cannot_manage_environments(app: Application) -> laravel::Result
     app.delete(&url).acting_as(&viewer).await.assert_forbidden();
 
     assert_eq!(MonitorEnvironment::find_or_fail(staging.id).await?.name, "Staging");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_new_environment_gets_the_color_of_its_usual_name(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+
+    for name in ["production", "Edge"] {
+        app.post("/monitors")
+            .acting_as(&admin)
+            .json(ping_form(json!(name)))
+            .await
+            .assert_redirect_to("/");
+    }
+
+    let colors: Vec<(String, TagColor)> = MonitorEnvironment::query()
+        .order_by(MonitorEnvironment::name.asc())
+        .get()
+        .await?
+        .into_iter()
+        .map(|environment| (environment.name, environment.color))
+        .collect();
+    assert_eq!(
+        colors,
+        [
+            ("Edge".to_string(), TagColor::Slate),
+            ("production".to_string(), TagColor::Indigo)
+        ]
+    );
+
+    app.get("/")
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("monitors.0.environment.color", "indigo");
 
     Ok(())
 }

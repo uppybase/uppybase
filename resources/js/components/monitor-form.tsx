@@ -82,6 +82,7 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
         accepted_statuses: '',
         retry_interval_seconds: '',
         reminder_minutes: '',
+        degraded_after_ms: '',
         keyword: '',
         max_redirects: '',
         ignore_tls_errors: false,
@@ -520,6 +521,18 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
                                 label={t('monitors.form.retryInterval')}
                                 hint={t('monitors.form.retryIntervalHint')}
                                 min={10}
+                            />
+                        </Suffixed>
+                    </div>
+                )}
+                {!isPush && (
+                    <div className="sm:max-w-[calc(50%-0.5rem)]">
+                        <Suffixed suffix={t('monitors.form.milliseconds')}>
+                            <Field
+                                {...number('degraded_after_ms')}
+                                label={t('monitors.form.degradedAfter')}
+                                hint={t('monitors.form.degradedAfterHint')}
+                                min={1}
                             />
                         </Suffixed>
                     </div>

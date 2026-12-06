@@ -40,7 +40,10 @@ const banners: Record<OverallStatus, { icon: LucideIcon; className: string }> = 
     unknown: { icon: CircleHelp, className: 'bg-card text-muted-foreground' },
 };
 
-const tones: Record<DisplayStatus, string> = {
+/** Visitors never see a monitor as degraded: answering slowly is something the team watches, and to them it is up. */
+type PublicState = Exclude<DisplayStatus, 'degraded'>;
+
+const tones: Record<PublicState, string> = {
     up: 'text-status-up',
     down: 'text-status-down',
     pending: 'text-muted-foreground',
@@ -217,7 +220,7 @@ function groupRuns(monitors: PublicMonitor[]): { group: string | null; monitors:
 }
 
 function PublicMonitorRow({ monitor }: { monitor: PublicMonitor }) {
-    const state = displayStatus(monitor);
+    const state = displayStatus(monitor) as PublicState;
     const uptime = formatUptime(monitor.uptime);
 
     return (

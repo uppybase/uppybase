@@ -1,6 +1,8 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
     Activity,
+    ArrowUpDown,
+    Check,
     ChevronRight,
     Circle,
     CircleCheck,
@@ -14,6 +16,7 @@ import {
 import type { ReactNode } from 'react';
 
 import { EnvironmentLabel } from '@/components/environment-label';
+import { MonitorRowActions } from '@/components/monitor-actions';
 import { MonitorFilters, filterHref, inPlace } from '@/components/monitor-filters';
 import { StatusDot, displayStatus, statusLabel, type DisplayStatus } from '@/components/status-dot';
 import { TagList } from '@/components/tag-chip';
@@ -26,9 +29,11 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { UptimeBar } from '@/components/uptime-bar';
+import { useChangeCount } from '@/hooks/use-change-count';
 import { useCollapsedSections } from '@/hooks/use-collapsed-sections';
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useLive } from '@/hooks/use-live';
+import { monitorSorts, useMonitorSort, type MonitorSort } from '@/hooks/use-monitor-sort';
 import { AppLayout } from '@/layouts/app-layout';
 import { formatDuration, formatRelative, formatUptime } from '@/lib/format';
 import { t } from '@/lib/i18n';
@@ -64,7 +69,9 @@ interface Onboarding {
     backups: boolean;
 }
 
-const columns = 'grid items-center gap-x-6 md:grid-cols-[minmax(0,1.3fr)_minmax(0,2fr)_4.5rem_4.5rem_5.5rem]';
+// The last column holds each row's menu and lines up with the menu of a group heading.
+const columns =
+    'grid items-center gap-x-6 md:grid-cols-[minmax(0,1.3fr)_minmax(0,2fr)_4.5rem_4.5rem_5.5rem_2rem] md:pr-3';
 
 export default function Index({
     monitors,
@@ -81,6 +88,8 @@ export default function Index({
     useLive(['monitors', 'sections', 'engine', 'onboarding']);
     const isAdmin = useIsAdmin();
     const isGrouped = sections.some((section) => section.group !== null);
+    const { sort, choose, sorted } = useMonitorSort();
+    const ordered = sorted(monitors);
 
     return (
         <>
@@ -90,6 +99,7 @@ export default function Index({
                 <h1 className="text-2xl font-semibold tracking-tight">{t('monitors.title')}</h1>
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
                     {monitors.length > 0 && <StatusCounts monitors={monitors} />}
+                    {monitors.length > 1 && <SortMenu sort={sort} onChoose={choose} />}
                     {isAdmin && <NewMonitorButton />}
                 </div>
             </div>
@@ -118,6 +128,7 @@ export default function Index({
                         <span className="text-right">{t('monitors.columns.uptime')}</span>
                         <span className="text-right">{t('monitors.columns.response')}</span>
                         <span className="text-right">{t('monitors.columns.lastCheck')}</span>
+                        <span />
                     </div>
                     {/* A new filter swaps the rows in place with a short fade; polling keeps the key and stays still. */}
                     <div
@@ -125,11 +136,11 @@ export default function Index({
                         className="animate-in duration-200 fade-in motion-reduce:animate-none"
                     >
                         {isGrouped ? (
-                            <Sections sections={sections} monitors={monitors} isAdmin={isAdmin} />
+                            <Sections sections={sections} monitors={ordered} sort={sort} isAdmin={isAdmin} />
                         ) : (
                             <ul className="divide-y">
-                                {monitors.map((monitor) => (
-                                    <MonitorRow key={monitor.id} monitor={monitor} />
+                                {ordered.map((monitor) => (
+                                    <MonitorRow key={monitor.id} monitor={monitor} isAdmin={isAdmin} />
                                 ))}
                             </ul>
                         )}
@@ -145,18 +156,27 @@ Index.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
 function Sections({
     sections,
     monitors,
+    sort,
     isAdmin,
 }: {
     sections: Section[];
     monitors: MonitorSummary[];
+    sort: MonitorSort;
     isAdmin: boolean;
 }) {
     const { isCollapsed, toggle } = useCollapsedSections();
-    const byId = new Map(monitors.map((monitor) => [monitor.id, monitor]));
+    // A group goes where its first monitor goes, so the one with the outage is not below the fold. By name the
+    // groups keep their own order.
+    const position = (section: Section) => {
+        const first = monitors.findIndex((monitor) => section.monitor_ids.includes(monitor.id));
+
+        return first === -1 ? monitors.length : first;
+    };
+    const arranged = sort === 'name' ? sections : sections.toSorted((a, b) => position(a) - position(b));
 
     return (
         <div className="divide-y">
-            {sections.map((section) => {
+            {arranged.map((section) => {
                 const key = section.group?.id ?? 'ungrouped';
 
                 return (
@@ -164,7 +184,8 @@ function Sections({
                         key={key}
                         id={key}
                         section={section}
-                        members={section.monitor_ids.flatMap((id) => byId.get(id) ?? [])}
+                        // The monitors arrive in the order the viewer chose; a section keeps that order.
+                        members={monitors.filter((monitor) => section.monitor_ids.includes(monitor.id))}
                         isAdmin={isAdmin}
                         isCollapsed={isCollapsed(key)}
                         onToggle={() => toggle(key)}
@@ -229,7 +250,7 @@ function GroupSection({
             </div>
             <ul id={listId} hidden={isCollapsed} className="divide-y border-t">
                 {members.map((monitor) => (
-                    <MonitorRow key={monitor.id} monitor={monitor} />
+                    <MonitorRow key={monitor.id} monitor={monitor} isAdmin={isAdmin} />
                 ))}
             </ul>
         </section>
@@ -281,13 +302,38 @@ function GroupActions({
     );
 }
 
-function MonitorRow({ monitor }: { monitor: MonitorSummary }) {
+const flashColors: Record<DisplayStatus, string> = {
+    up: 'bg-status-up/15',
+    down: 'bg-status-down/15',
+    pending: 'bg-surface-raised',
+    paused: 'bg-surface-raised',
+    maintenance: 'bg-status-maintenance/15',
+    degraded: 'bg-status-degraded/15',
+};
+
+function MonitorRow({ monitor, isAdmin }: { monitor: MonitorSummary; isAdmin: boolean }) {
     const status = displayStatus(monitor);
     const uptime = formatUptime(monitor.uptime);
+    const statusChanges = useChangeCount(status);
+    const checks = useChangeCount(monitor.last_checked_at);
+    const ticking = checks > 0 && 'motion-safe:animate-tick';
 
     return (
-        <li className={`${columns} gap-y-3 px-5 py-4`}>
-            <div className="flex min-w-0 items-center gap-3">
+        <li
+            className={`${columns} group/row relative gap-y-3 px-5 py-4 transition-colors duration-200 hover:bg-surface-raised/50 has-[[data-state=open]]:bg-surface-raised/50`}
+        >
+            {statusChanges > 0 && (
+                <span
+                    key={statusChanges}
+                    aria-hidden
+                    className={cn(
+                        'pointer-events-none absolute inset-0 opacity-0 motion-safe:animate-flash',
+                        flashColors[status],
+                    )}
+                />
+            )}
+
+            <div className="flex min-w-0 items-center gap-3 max-md:pr-9">
                 <StatusDot status={status} />
                 <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -300,11 +346,20 @@ function MonitorRow({ monitor }: { monitor: MonitorSummary }) {
                         </Link>
                         <span className="sr-only">{statusLabel(status)}</span>
                         {monitor.environment && (
-                            <EnvironmentLabel name={monitor.environment.name} className="min-w-10 shrink-[99]" />
+                            <EnvironmentLabel
+                                name={monitor.environment.name}
+                                color={monitor.environment.color}
+                                className="min-w-10 shrink-[99]"
+                            />
                         )}
                         {status === 'paused' && (
                             <span className="rounded-full border px-1.5 text-[11px] text-muted-foreground">
                                 {t('monitors.status.paused')}
+                            </span>
+                        )}
+                        {status === 'degraded' && (
+                            <span className="rounded-full border border-status-degraded/40 px-1.5 text-[11px] text-status-degraded">
+                                {t('monitors.status.degraded')}
                             </span>
                         )}
                         {status === 'maintenance' && (
@@ -315,7 +370,10 @@ function MonitorRow({ monitor }: { monitor: MonitorSummary }) {
                         <TagList tags={monitor.tags} className="min-w-0 shrink-[999] flex-nowrap overflow-hidden" />
                     </div>
                     <div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
-                        <span className="text-subtle">{t(`monitors.kind.${monitor.kind}`)}</span>
+                        {/* A URL already says it is checked over HTTP; every other kind needs naming. */}
+                        {(monitor.kind !== 'http' || !monitor.target) && (
+                            <span className="text-subtle">{t(`monitors.kind.${monitor.kind}`)}</span>
+                        )}
                         {monitor.target && <span className="truncate">{monitor.target}</span>}
                     </div>
                 </div>
@@ -324,18 +382,47 @@ function MonitorRow({ monitor }: { monitor: MonitorSummary }) {
             <UptimeBar buckets={monitor.buckets} label={t('monitors.bar.label', { uptime })} />
 
             <span className="text-right font-mono text-sm tabular-nums max-md:hidden">{uptime}</span>
-            <span className="text-right font-mono text-sm text-muted-foreground tabular-nums max-md:hidden">
+            <span
+                key={`response-${checks}`}
+                className={cn('text-right font-mono text-sm text-muted-foreground tabular-nums max-md:hidden', ticking)}
+            >
                 {formatDuration(monitor.avg_response_ms)}
             </span>
-            <span className="text-right text-sm text-muted-foreground max-md:hidden">
+            <span
+                key={`checked-${checks}`}
+                className={cn('text-right text-sm text-muted-foreground max-md:hidden', ticking)}
+            >
                 {monitor.last_checked_at ? formatRelative(monitor.last_checked_at) : t('monitors.never')}
             </span>
+
+            <div className="flex justify-end max-md:absolute max-md:top-3 max-md:right-3">
+                <MonitorRowActions monitor={monitor} isAdmin={isAdmin} className="row-action" />
+            </div>
         </li>
     );
 }
 
+function SortMenu({ sort, onChoose }: { sort: MonitorSort; onChoose: (sort: MonitorSort) => void }) {
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="sm" aria-label={t('monitors.sort.label')}>
+                    <ArrowUpDown /> {t('monitors.sort.label')}
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-52">
+                {monitorSorts.map((option) => (
+                    <DropdownMenuItem key={option} onSelect={() => onChoose(option)}>
+                        <Check className={cn(option !== sort && 'invisible')} /> {t(`monitors.sort.${option}`)}
+                    </DropdownMenuItem>
+                ))}
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
+}
+
 function StatusCounts({ monitors }: { monitors: MonitorSummary[] }) {
-    const order: DisplayStatus[] = ['up', 'down', 'maintenance', 'pending', 'paused'];
+    const order: DisplayStatus[] = ['up', 'degraded', 'down', 'maintenance', 'pending', 'paused'];
 
     return (
         <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">

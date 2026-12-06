@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Instant;
 
 use hickory_resolver::Resolver;
@@ -8,13 +7,12 @@ use laravel::http::client::reqwest::redirect::Policy;
 use laravel::http::client::{PendingRequest, Response};
 use laravel::task;
 use laravel::time::Span;
-use rustls::pki_types::ServerName;
-use rustls::{ClientConfig, RootCertStore};
 use serde_json::Value;
 use tokio::net::{TcpStream, lookup_host};
-use tokio_rustls::TlsConnector;
 
+use crate::actions::connections::{self, Connection};
 use crate::actions::domains;
+use crate::config::monitoring::Monitoring;
 use crate::models::{DnsRecordType, HttpAuth, HttpMethod, HttpProbe, Probe};
 
 const SAVED_BODY_CHARS: usize = 4000;
@@ -25,6 +23,10 @@ pub struct Outcome {
     pub message: Option<String>,
     /// What a failed HTTP check got back, kept so the failure can be read afterwards.
     pub response: Option<String>,
+    /// The HTTP status the check got back, whether or not the monitor accepts it.
+    pub status_code: Option<i32>,
+    /// How reaching the host went, for an HTTP check.
+    pub connection: Connection,
 }
 
 impl Outcome {
@@ -34,6 +36,8 @@ impl Outcome {
             response_time_ms,
             message,
             response: None,
+            status_code: None,
+            connection: Connection::default(),
         }
     }
 
@@ -43,19 +47,28 @@ impl Outcome {
             response_time_ms: None,
             message: Some(message.into()),
             response: None,
+            status_code: None,
+            connection: Connection::default(),
         }
     }
 
     /// The outcome for a monitor that expects its target to be unreachable.
     pub fn inverted(self) -> Self {
-        if !self.up {
-            return Self::up(None, self.message);
-        }
+        let (status_code, connection) = (self.status_code, self.connection);
+        let inverted = if self.up {
+            Self::down(match self.message {
+                Some(message) => format!("Expected the check to fail, but it passed: {message}"),
+                None => "Expected the check to fail, but it passed".into(),
+            })
+        } else {
+            Self::up(None, self.message)
+        };
 
-        Self::down(match self.message {
-            Some(message) => format!("Expected the check to fail, but it passed: {message}"),
-            None => "Expected the check to fail, but it passed".into(),
-        })
+        Self {
+            status_code,
+            connection,
+            ..inverted
+        }
     }
 }
 
@@ -75,26 +88,46 @@ impl<T: Into<String>> From<T> for Failure {
 
 type Verdict = Result<Option<String>, Failure>;
 
+/// What an HTTP check learned besides its verdict.
+#[derive(Default)]
+struct HttpDetails {
+    status_code: Option<i32>,
+    /// The request alone, without the connection measured next to it.
+    response_time_ms: Option<i32>,
+    connection: Connection,
+}
+
 pub async fn run(probe: &Probe, timeout: Span) -> Outcome {
     let started = Instant::now();
 
-    let verdict = match task::timeout(timeout, attempt(probe)).await {
-        Ok(verdict) => verdict,
-        Err(_) => Err("Timed out".into()),
+    let (verdict, details) = match task::timeout(timeout, attempt(probe)).await {
+        Ok(attempt) => attempt,
+        Err(_) => (Err("Timed out".into()), HttpDetails::default()),
     };
+    let response_time_ms = details.response_time_ms.or_else(|| elapsed_ms(started));
 
-    match verdict {
-        Ok(message) => Outcome::up(i32::try_from(started.elapsed().as_millis()).ok(), message),
+    let outcome = match verdict {
+        Ok(message) => Outcome::up(response_time_ms, message),
         Err(failure) => Outcome {
             response: failure.response,
             ..Outcome::down(failure.message)
         },
+    };
+
+    Outcome {
+        status_code: details.status_code,
+        connection: details.connection,
+        ..outcome
     }
 }
 
-async fn attempt(probe: &Probe) -> Verdict {
-    match probe {
-        Probe::Http(probe) => http(probe).await,
+fn elapsed_ms(started: Instant) -> Option<i32> {
+    i32::try_from(started.elapsed().as_millis()).ok()
+}
+
+async fn attempt(probe: &Probe) -> (Verdict, HttpDetails) {
+    let verdict = match probe {
+        Probe::Http(probe) => return http(probe).await,
         Probe::Tcp { host, port } => tcp(host, *port).await,
         Probe::Ping { host } => ping(host).await,
         Probe::Dns {
@@ -112,19 +145,53 @@ async fn attempt(probe: &Probe) -> Verdict {
             min_days_remaining,
         } => domain_registration(domain, *min_days_remaining).await,
         Probe::Push => Err("No heartbeat received".into()),
-    }
+    };
+
+    (verdict, HttpDetails::default())
 }
 
-async fn http(probe: &HttpProbe) -> Verdict {
-    let response = request(probe).await.map_err(|error| error.to_string())?;
+async fn http(probe: &HttpProbe) -> (Verdict, HttpDetails) {
+    let timed_request = async {
+        let started = Instant::now();
+        let response = request(probe).await;
 
-    match assert(probe, &response) {
+        (response, elapsed_ms(started))
+    };
+    let measures_connection = laravel::config().section::<Monitoring>().measure_connections;
+    let connection = async {
+        match measures_connection {
+            true => connections::measure(&probe.url).await,
+            false => Connection::default(),
+        }
+    };
+    let ((response, response_time_ms), connection) = tokio::join!(timed_request, connection);
+
+    let response = match response {
+        Ok(response) => response,
+        Err(error) => {
+            let details = HttpDetails {
+                connection,
+                ..HttpDetails::default()
+            };
+
+            return (Err(error.to_string().into()), details);
+        }
+    };
+    let details = HttpDetails {
+        status_code: Some(response.status().as_u16().into()),
+        response_time_ms,
+        connection,
+    };
+
+    let verdict = match assert(probe, &response) {
         Ok(()) => Ok(Some(response.status().to_string())),
         Err(message) => Err(Failure {
             message,
             response: Some(snapshot(&response)),
         }),
-    }
+    };
+
+    (verdict, details)
 }
 
 fn assert(probe: &HttpProbe, response: &Response) -> Result<(), String> {
@@ -290,7 +357,7 @@ async fn dns(hostname: &str, record_type: DnsRecordType, expected: Option<&str>)
 }
 
 async fn certificate(host: &str, port: u16, min_days_remaining: i64) -> Verdict {
-    let expires_at = certificate_expiry(host, port).await?;
+    let expires_at = connections::certificate_expiry(host, port).await?;
     let days_remaining = (expires_at - laravel::now().timestamp().as_second()) / 86_400;
 
     if days_remaining < min_days_remaining {
@@ -313,34 +380,4 @@ async fn domain_registration(domain: &str, min_days_remaining: i64) -> Verdict {
     }
 
     Ok(Some(format!("Domain registered for {days_remaining} more days")))
-}
-
-async fn certificate_expiry(host: &str, port: u16) -> Result<i64, String> {
-    let mut roots = RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-
-    let config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .with_safe_default_protocol_versions()
-        .map_err(|error| error.to_string())?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-
-    let server_name = ServerName::try_from(host.to_owned()).map_err(|error| error.to_string())?;
-    let stream = TcpStream::connect((host, port))
-        .await
-        .map_err(|error| error.to_string())?;
-    let stream = TlsConnector::from(Arc::new(config))
-        .connect(server_name, stream)
-        .await
-        .map_err(|error| error.to_string())?;
-
-    let (_, session) = stream.get_ref();
-    let leaf = session
-        .peer_certificates()
-        .and_then(|chain| chain.first())
-        .ok_or("No certificate presented")?;
-
-    let (_, certificate) = x509_parser::parse_x509_certificate(leaf.as_ref()).map_err(|error| error.to_string())?;
-
-    Ok(certificate.validity().not_after.timestamp())
 }

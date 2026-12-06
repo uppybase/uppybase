@@ -1,9 +1,10 @@
-import type { PointerEvent } from 'react';
+import type { MouseEvent, PointerEvent } from 'react';
 
 import { BucketSummary, bucketLength } from '@/components/bucket-summary';
 import { useElementWidth } from '@/hooks/use-element-width';
 import { formatAxisTime, formatDuration } from '@/lib/format';
 import { t } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import type { Bucket } from '@/types';
 
 interface Props {
@@ -11,6 +12,11 @@ interface Props {
     label: string;
     hovered: number | null;
     onHover: (index: number | null) => void;
+    /** The first and last bucket pinned by clicking; they stay marked while the pointer is elsewhere. */
+    selected?: [number, number] | null;
+    onSelect?: (index: number) => void;
+    /** Responses slower than this many milliseconds count as slow; drawn as a line when it fits the scale. */
+    threshold?: number | null;
 }
 
 const height = 240;
@@ -18,7 +24,15 @@ const top = 16;
 const bottom = 28;
 const plot = height - top - bottom;
 
-export function ResponseChart({ buckets, label, hovered, onHover }: Props) {
+export function ResponseChart({
+    buckets,
+    label,
+    hovered,
+    onHover,
+    selected = null,
+    onSelect,
+    threshold = null,
+}: Props) {
     const [ref, width] = useElementWidth<HTMLDivElement>();
     const length = bucketLength(buckets);
     const step = buckets.length > 0 ? width / buckets.length : 0;
@@ -31,11 +45,11 @@ export function ResponseChart({ buckets, label, hovered, onHover }: Props) {
     const hasTimings = runs.length > 0;
     const active = hovered === null ? null : buckets[hovered];
 
-    function track(event: PointerEvent<SVGSVGElement>) {
+    function bucketAt(event: PointerEvent<SVGSVGElement> | MouseEvent<SVGSVGElement>) {
         const bounds = event.currentTarget.getBoundingClientRect();
         const index = Math.floor(((event.clientX - bounds.left) / bounds.width) * buckets.length);
 
-        onHover(Math.min(buckets.length - 1, Math.max(0, index)));
+        return Math.min(buckets.length - 1, Math.max(0, index));
     }
 
     return (
@@ -46,10 +60,23 @@ export function ResponseChart({ buckets, label, hovered, onHover }: Props) {
                     height={height}
                     role="img"
                     aria-label={label}
-                    className="block touch-none"
-                    onPointerMove={track}
+                    className={cn('block touch-none', onSelect && 'cursor-pointer')}
+                    onPointerMove={(event) => onHover(bucketAt(event))}
                     onPointerLeave={() => onHover(null)}
+                    onClick={(event) => onSelect?.(bucketAt(event))}
                 >
+                    {selected !== null && (
+                        <rect
+                            x={selected[0] * step}
+                            y={top}
+                            width={(selected[1] - selected[0] + 1) * step}
+                            height={plot}
+                            fill="var(--brand)"
+                            opacity={0.16}
+                            className="transition-[x,width] duration-200 motion-reduce:transition-none"
+                        />
+                    )}
+
                     {buckets.map(
                         (bucket, index) =>
                             bucket.failures > 0 && (
@@ -96,6 +123,32 @@ export function ResponseChart({ buckets, label, hovered, onHover }: Props) {
                         </g>
                     ))}
 
+                    {hasTimings && threshold !== null && threshold <= ceiling && (
+                        <g pointerEvents="none">
+                            <line
+                                x1={0}
+                                x2={width}
+                                y1={y(threshold)}
+                                y2={y(threshold)}
+                                stroke="var(--status-degraded)"
+                                strokeDasharray="6 4"
+                                opacity={0.8}
+                            />
+                            <text
+                                x={width - 4}
+                                y={y(threshold) - 5}
+                                textAnchor="end"
+                                fill="var(--status-degraded)"
+                                stroke="var(--surface)"
+                                strokeWidth={4}
+                                paintOrder="stroke"
+                                className="font-mono text-[10px]"
+                            >
+                                {t('monitors.timing.threshold', { duration: formatDuration(threshold) })}
+                            </text>
+                        </g>
+                    )}
+
                     {hasTimings &&
                         [1, 0.5].map((fraction) => (
                             <text
@@ -124,6 +177,20 @@ export function ResponseChart({ buckets, label, hovered, onHover }: Props) {
                             {formatAxisTime(buckets[index].starts_at, length)}
                         </text>
                     ))}
+
+                    {selected !== null &&
+                        [selected[0] * step, (selected[1] + 1) * step].map((edge) => (
+                            <line
+                                key={edge}
+                                x1={edge}
+                                x2={edge}
+                                y1={top}
+                                y2={top + plot}
+                                stroke="var(--brand)"
+                                strokeWidth={1.5}
+                                pointerEvents="none"
+                            />
+                        ))}
 
                     {hovered !== null && active && (
                         <g pointerEvents="none">

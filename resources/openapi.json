@@ -1931,8 +1931,11 @@
                     "retries",
                     "retry_interval_seconds",
                     "reminder_minutes",
+                    "degraded_after_ms",
                     "inverted",
                     "paused",
+                    "degraded",
+                    "certificate_expires_at",
                     "status",
                     "last_checked_at",
                     "status_changed_at",
@@ -1975,12 +1978,31 @@
                         "type": ["integer", "null"],
                         "description": "How often the alert is repeated while the monitor stays down; `null` alerts once."
                     },
+                    "degraded_after_ms": {
+                        "type": ["integer", "null"],
+                        "description": "A passing check slower than this many milliseconds counts as degraded; `null` never does."
+                    },
                     "inverted": {
                         "type": "boolean",
                         "description": "When true the monitor is up while its check fails, for something that should stay unreachable."
                     },
                     "paused": {
                         "type": "boolean"
+                    },
+                    "degraded": {
+                        "type": "boolean",
+                        "description": "Whether the latest check passed but was slower than `degraded_after_ms`."
+                    },
+                    "certificate_expires_at": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Timestamp"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "When the certificate an HTTPS monitor's host presents runs out, as of the latest check."
                     },
                     "status": {
                         "$ref": "#/components/schemas/MonitorStatus"
@@ -2149,6 +2171,12 @@
                         "maximum": 10080,
                         "description": "Repeats the alert this often while the monitor stays down. Left out or `null` alerts once."
                     },
+                    "degraded_after_ms": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "maximum": 60000,
+                        "description": "A passing check slower than this many milliseconds counts as degraded. Left out or `null` never does."
+                    },
                     "inverted": {
                         "type": ["boolean", "null"],
                         "default": false,
@@ -2215,13 +2243,16 @@
             },
             "Environment": {
                 "type": "object",
-                "required": ["id", "name"],
+                "required": ["id", "name", "color"],
                 "properties": {
                     "id": {
                         "$ref": "#/components/schemas/Id"
                     },
                     "name": {
                         "type": "string"
+                    },
+                    "color": {
+                        "$ref": "#/components/schemas/TagColor"
                     }
                 }
             },
@@ -2567,7 +2598,20 @@
             },
             "CheckResult": {
                 "type": "object",
-                "required": ["id", "monitor_id", "up", "response_time_ms", "message", "response", "checked_at"],
+                "required": [
+                    "id",
+                    "monitor_id",
+                    "up",
+                    "response_time_ms",
+                    "message",
+                    "response",
+                    "status_code",
+                    "dns_ms",
+                    "connect_ms",
+                    "tls_ms",
+                    "degraded",
+                    "checked_at"
+                ],
                 "properties": {
                     "id": {
                         "$ref": "#/components/schemas/Id"
@@ -2588,6 +2632,26 @@
                     "response": {
                         "type": ["string", "null"],
                         "description": "What a failed HTTP check got back: the status line and the first 4000 characters of the body. `null` for a passing check and for a failure without a response, such as a timeout."
+                    },
+                    "status_code": {
+                        "type": ["integer", "null"],
+                        "description": "The HTTP status the check got back, whether or not the monitor accepts it. `null` for other kinds of monitor and when no response came."
+                    },
+                    "dns_ms": {
+                        "type": ["integer", "null"],
+                        "description": "How long looking the host up took for an HTTP check. The connection steps are measured on a connection of their own, alongside the request, so they come on top of `response_time_ms`."
+                    },
+                    "connect_ms": {
+                        "type": ["integer", "null"],
+                        "description": "How long opening the TCP connection took."
+                    },
+                    "tls_ms": {
+                        "type": ["integer", "null"],
+                        "description": "How long the TLS handshake took. `null` over plain HTTP and when the handshake failed."
+                    },
+                    "degraded": {
+                        "type": "boolean",
+                        "description": "The check passed, but was slower than the monitor's `degraded_after_ms` at the time."
                     },
                     "checked_at": {
                         "$ref": "#/components/schemas/Timestamp"

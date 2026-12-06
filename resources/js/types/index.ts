@@ -20,6 +20,8 @@ export interface Invitation {
 
 export interface SharedProps {
     name: string;
+    /** The running release, such as 0.2.0. */
+    version: string;
     auth: { user: AuthUser | null };
     status: string | null;
     [key: string]: unknown;
@@ -37,6 +39,7 @@ export interface MonitorGroup {
 export interface MonitorEnvironment {
     id: string;
     name: string;
+    color: import('@/types/tags').TagColor;
 }
 
 export type MonitorKind = 'http' | 'tcp' | 'ping' | 'dns' | 'certificate' | 'domain' | 'push';
@@ -59,6 +62,11 @@ export interface MonitorSummary {
     status: MonitorStatus;
     paused: boolean;
     maintenance: boolean;
+    /** Up, but the latest check was slower than `degraded_after_ms`. */
+    degraded: boolean;
+    degraded_after_ms: number | null;
+    /** When the certificate of an HTTPS monitor's host runs out, as of the latest check. */
+    certificate_expires_at: string | null;
     last_checked_at: string | null;
     status_changed_at: string | null;
     interval_seconds: number;
@@ -95,6 +103,7 @@ export interface MonitorFormData {
     retries: number | '';
     retry_interval_seconds?: number | '' | null;
     reminder_minutes?: number | '' | null;
+    degraded_after_ms?: number | '' | null;
     /** Up while the check fails, for something that should stay unreachable. */
     inverted?: boolean | null;
     url?: string | null;
@@ -138,7 +147,54 @@ export interface CheckResult {
     message: string | null;
     /** What a failed HTTP check got back: the status line and the start of the body. */
     response: string | null;
+    status_code: number | null;
+    /** Looking the host up, connecting and the TLS handshake of an HTTP check, measured next to the request. */
+    dns_ms: number | null;
+    connect_ms: number | null;
+    tls_ms: number | null;
+    /** Passed, but slower than the monitor's threshold. */
+    degraded: boolean;
     checked_at: string;
+}
+
+/** How a monitor's passing checks were spread over a period, and where their time went on average. */
+export interface Timings {
+    p50_ms: number | null;
+    p95_ms: number | null;
+    p99_ms: number | null;
+    dns_ms: number | null;
+    connect_ms: number | null;
+    tls_ms: number | null;
+    request_ms: number | null;
+}
+
+/** The checks that fell in the bucket, or the stretch of buckets, picked in the chart. */
+export interface SelectedBucket {
+    /** Unix seconds at which the first bucket starts. */
+    starts_at: number;
+    /** Unix seconds at which the last bucket ends. */
+    ends_at: number;
+    results: CheckResult[];
+}
+
+/** One stretch of downtime; still going on while `resolved_at` is null. */
+export interface Incident {
+    id: string;
+    cause: string | null;
+    started_at: string;
+    resolved_at: string | null;
+}
+
+/** An incident together with the monitor it happened on. */
+export interface IncidentSummary extends Incident {
+    monitor: Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target'>;
+}
+
+export interface MonitorSettings {
+    timeout_seconds: number;
+    retries: number;
+    inverted: boolean;
+    created_at: string;
 }
 
 export type ChannelKind = 'email' | 'slack' | 'discord' | 'telegram' | 'teams' | 'ntfy' | 'pagerduty' | 'webhook';

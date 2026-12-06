@@ -107,6 +107,41 @@ pub async fn daily_history(monitor_ids: &[Uuid], days: i64) -> laravel::Result<H
     Ok(into_history(monitor_ids, rows, oldest, days, DAY))
 }
 
+/// How a monitor's passing checks were spread, and where their time went.
+#[derive(Clone, Debug, Default, Serialize, db::FromRow)]
+pub struct Timings {
+    pub p50_ms: Option<i64>,
+    pub p95_ms: Option<i64>,
+    pub p99_ms: Option<i64>,
+    /// Averages of the connection steps, over the checks that measured them.
+    pub dns_ms: Option<i64>,
+    pub connect_ms: Option<i64>,
+    pub tls_ms: Option<i64>,
+    /// The average request of those same checks, so the steps and the request compare like for like.
+    pub request_ms: Option<i64>,
+}
+
+/// The timings of every passing check since the given Unix second.
+pub async fn timings(monitor_id: Uuid, since: i64) -> laravel::Result<Timings> {
+    let since = Timestamp::from_second(since)?;
+
+    let rows = db::query!(
+        "SELECT (percentile_cont(0.5) WITHIN GROUP (ORDER BY response_time_ms))::bigint AS p50_ms,
+                (percentile_cont(0.95) WITHIN GROUP (ORDER BY response_time_ms))::bigint AS p95_ms,
+                (percentile_cont(0.99) WITHIN GROUP (ORDER BY response_time_ms))::bigint AS p99_ms,
+                avg(dns_ms)::bigint AS dns_ms,
+                avg(connect_ms)::bigint AS connect_ms,
+                avg(tls_ms)::bigint AS tls_ms,
+                (avg(response_time_ms) FILTER (WHERE dns_ms IS NOT NULL))::bigint AS request_ms
+         FROM check_results
+         WHERE monitor_id = {monitor_id} AND checked_at >= {since} AND up AND response_time_ms IS NOT NULL"
+    )
+    .select_as::<Timings>()
+    .await?;
+
+    Ok(rows.into_iter().next().unwrap_or_default())
+}
+
 /// What a run of buckets adds up to.
 pub struct Totals {
     pub checks: i64,

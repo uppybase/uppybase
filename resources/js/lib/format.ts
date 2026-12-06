@@ -63,6 +63,17 @@ export function formatTimeRange(startSeconds: number, lengthSeconds: number): st
     return format.formatRange(new Date(startSeconds * 1000), new Date((startSeconds + lengthSeconds) * 1000));
 }
 
+/** A stretch of time between two moments; past an hour it names the days as well, since it may cross midnight. */
+export function formatPeriod(startSeconds: number, endSeconds: number): string {
+    const format = new Intl.DateTimeFormat(locale(), {
+        ...(endSeconds - startSeconds > 3600 ? { month: 'short', day: 'numeric' } : {}),
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+
+    return format.formatRange(new Date(startSeconds * 1000), new Date(endSeconds * 1000));
+}
+
 export function formatAxisTime(seconds: number, lengthSeconds: number): string {
     const options: Intl.DateTimeFormatOptions =
         lengthSeconds > 3600 ? { month: 'short', day: 'numeric' } : { hour: '2-digit', minute: '2-digit' };
@@ -82,6 +93,18 @@ export function formatDateTime(timestamp: string): string {
 
 export function formatCount(count: number): string {
     return new Intl.NumberFormat(locale()).format(count);
+}
+
+/** A length of time set in seconds, in the largest unit that keeps it whole: 90 seconds, 5 minutes, 2 hours. */
+export function formatInterval(seconds: number): string {
+    const [value, unit] =
+        seconds % 3600 === 0
+            ? [seconds / 3600, 'hour']
+            : seconds % 60 === 0
+              ? [seconds / 60, 'minute']
+              : [seconds, 'second'];
+
+    return new Intl.NumberFormat(locale(), { style: 'unit', unit, unitDisplay: 'long' }).format(value);
 }
 
 export function formatSpan(fromTimestamp: string, toTimestamp: string): string {

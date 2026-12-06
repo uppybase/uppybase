@@ -18,7 +18,7 @@ use crate::actions::uptime::{self, Bucket};
 use crate::http::handlers::heartbeats;
 use crate::http::toast;
 use crate::models::{
-    CheckResult, DisplayStatus, DnsRecordType, HttpAuth, HttpHeader, HttpMethod, HttpProbe, JsonAssertion,
+    CheckResult, DisplayStatus, DnsRecordType, HttpAuth, HttpHeader, HttpMethod, HttpProbe, Incident, JsonAssertion,
     JsonOperator, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus, NotificationChannel,
     Occurrence, Probe, ProbeKind, StatusRange, Tag, User,
 };
@@ -26,6 +26,8 @@ use crate::models::{
 const BUCKET_SECONDS: i64 = 30 * 60;
 const BUCKETS: i64 = 48;
 const RECENT_RESULTS: u64 = 50;
+const SELECTED_RESULTS: u64 = 200;
+const RECENT_INCIDENTS: u64 = 8;
 
 /// How far back the detail page looks, and how finely it slices that window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Enum)]
@@ -57,8 +59,18 @@ pub struct IndexQuery {
 }
 
 #[laravel::query]
+pub struct CreateQuery {
+    /// The monitor to start from, when duplicating one.
+    from: Option<Uuid>,
+}
+
+#[laravel::query]
 pub struct ShowQuery {
     range: Option<Range>,
+    /// The start of the bucket picked in the chart, in Unix seconds.
+    at: Option<i64>,
+    /// The start of the last bucket when a stretch of them is picked; `at` alone picks one.
+    to: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -70,6 +82,9 @@ struct MonitorSummary {
     status: MonitorStatus,
     paused: bool,
     maintenance: bool,
+    degraded: bool,
+    degraded_after_ms: Option<i32>,
+    certificate_expires_at: Option<Timestamp>,
     last_checked_at: Option<Timestamp>,
     status_changed_at: Option<Timestamp>,
     interval_seconds: i32,
@@ -181,6 +196,10 @@ pub async fn show(mut monitor: Monitor, Query(query): Query<ShowQuery>) -> larav
         .remove(&monitor.id)
         .unwrap_or_default();
     let down_seconds = uptime::downtime_of(&monitor, &buckets).await?;
+    let timings = match buckets.first() {
+        Some(first) => uptime::timings(monitor.id, first.starts_at).await?,
+        None => uptime::Timings::default(),
+    };
     let results = monitor
         .check_results()
         .order_by(CheckResult::checked_at.desc())
@@ -188,6 +207,39 @@ pub async fn show(mut monitor: Monitor, Query(query): Query<ShowQuery>) -> larav
         .limit(RECENT_RESULTS)
         .get()
         .await?;
+    // A moment that is no bucket of this range, such as one kept from another range, selects nothing...
+    let is_bucket = |moment: &i64| buckets.iter().any(|bucket| bucket.starts_at == *moment);
+    let selected = match query.at.filter(is_bucket) {
+        Some(at) => {
+            let ends_at = query.to.filter(is_bucket).map_or(at, |to| to.max(at)) + bucket_seconds;
+            let results = monitor
+                .check_results()
+                .filter(
+                    CheckResult::checked_at.ge(Timestamp::from_second(at)?)
+                        & CheckResult::checked_at.lt(Timestamp::from_second(ends_at)?),
+                )
+                .order_by(CheckResult::checked_at.desc())
+                .order_by(CheckResult::id.desc())
+                .limit(SELECTED_RESULTS)
+                .get()
+                .await?;
+
+            Some(json!({ "starts_at": at, "ends_at": ends_at, "results": results }))
+        }
+        None => None,
+    };
+    let incidents = monitor
+        .incidents()
+        .order_by(Incident::started_at.desc())
+        .limit(RECENT_INCIDENTS)
+        .get()
+        .await?;
+    let settings = json!({
+        "timeout_seconds": monitor.timeout_seconds,
+        "retries": monitor.retries,
+        "inverted": monitor.inverted,
+        "created_at": monitor.created_at,
+    });
     let now = laravel::now().timestamp();
     let windows: Vec<(MaintenanceWindow, Occurrence)> = maintenance::ahead()
         .await?
@@ -215,6 +267,10 @@ pub async fn show(mut monitor: Monitor, Query(query): Query<ShowQuery>) -> larav
             monitor => summarize(&monitor, buckets, down_seconds, is_under_maintenance),
             range,
             results,
+            selected,
+            timings,
+            incidents,
+            settings,
             maintenance,
         },
     ))
@@ -237,6 +293,8 @@ pub struct MonitorForm {
     retry_interval_seconds: Option<i32>,
     #[validate(between(1, 10080))]
     reminder_minutes: Option<i32>,
+    #[validate(between(1, 60000))]
+    degraded_after_ms: Option<i32>,
 
     #[validate(url, max_length(2048))]
     url: Option<String>,
@@ -304,11 +362,50 @@ pub enum AuthKind {
     Bearer,
 }
 
-pub async fn create() -> laravel::Result<Page> {
+pub async fn create(Query(query): Query<CreateQuery>) -> laravel::Result<Page> {
+    let original = match query.from {
+        Some(id) => Monitor::find(id).await?,
+        None => None,
+    };
+    let monitor = match original {
+        Some(original) => copy_of(original).await?,
+        None => new_monitor(),
+    };
+
     Ok(inertia::render(
         "monitors/Create",
         props! {
-            monitor => json!({
+            monitor,
+            tagOptions => Tag::query().order_by(Tag::name.asc()).get().await?,
+            groupOptions => group_options().await?,
+            environmentOptions => environment_options().await?,
+            channels => channel_options().await?,
+        },
+    ))
+}
+
+/// The form filled in like the original, as a monitor of its own: no id, and a name that tells the two apart.
+async fn copy_of(mut original: Monitor) -> laravel::Result<Value> {
+    original
+        .load((
+            Monitor::tags,
+            Monitor::notification_channels,
+            Monitor::group,
+            Monitor::environment,
+        ))
+        .await?;
+    let mut values = form_values(&original);
+
+    if let Some(values) = values.as_object_mut() {
+        values.remove("id");
+        values.insert("name".into(), json!(format!("{} (copy)", original.name)));
+    }
+
+    Ok(values)
+}
+
+fn new_monitor() -> Value {
+    json!({
                 "name": "",
                 "kind": "http",
                 "interval_seconds": 60,
@@ -316,19 +413,14 @@ pub async fn create() -> laravel::Result<Page> {
                 "retries": 2,
                 "retry_interval_seconds": 15,
                 "reminder_minutes": null,
+                "degraded_after_ms": null,
                 "inverted": false,
                 "tags": [],
                 "group": null,
                 "environment": null,
                 "alert_all_channels": true,
-                "notification_channel_ids": [],
-            }),
-            tagOptions => Tag::query().order_by(Tag::name.asc()).get().await?,
-            groupOptions => group_options().await?,
-            environmentOptions => environment_options().await?,
-            channels => channel_options().await?,
-        },
-    ))
+        "notification_channel_ids": [],
+    })
 }
 
 pub async fn store(Valid(form): Valid<MonitorForm>) -> laravel::Result<Redirect> {
@@ -570,6 +662,7 @@ impl MonitorForm {
             retries: self.retries,
             retry_interval_seconds: self.retry_interval_seconds,
             reminder_minutes: self.reminder_minutes,
+            degraded_after_ms: self.degraded_after_ms,
             // The form hides the choice for a push monitor, which has no check to turn around...
             inverted: self.kind != ProbeKind::Push && self.inverted.unwrap_or(false),
             tags: self.tags.clone(),
@@ -591,6 +684,7 @@ fn form_values(monitor: &Monitor) -> Value {
         "retries": monitor.retries,
         "retry_interval_seconds": monitor.retry_interval_seconds,
         "reminder_minutes": monitor.reminder_minutes,
+        "degraded_after_ms": monitor.degraded_after_ms,
         "inverted": monitor.inverted,
         "tags": Tag::sorted(&monitor.tags),
         "group": monitor.group.as_ref().map(|group| &group.name),
@@ -675,6 +769,9 @@ fn summarize(monitor: &Monitor, buckets: Vec<Bucket>, down_seconds: i64, is_unde
         status: monitor.status,
         paused: monitor.paused,
         maintenance: is_under_maintenance,
+        degraded: monitor.degraded,
+        degraded_after_ms: monitor.degraded_after_ms,
+        certificate_expires_at: monitor.certificate_expires_at,
         last_checked_at: monitor.last_checked_at,
         status_changed_at: monitor.status_changed_at,
         interval_seconds: monitor.interval_seconds,

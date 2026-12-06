@@ -2,6 +2,8 @@ import { Link, router, useForm } from '@inertiajs/react';
 import { Layers, Pencil, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 
+import { ColorPicker } from '@/components/color-picker';
+import { EnvironmentLabel } from '@/components/environment-label';
 import { Field } from '@/components/field';
 import { filterHref } from '@/components/monitor-filters';
 import { RowActions } from '@/components/row-actions';
@@ -30,6 +32,7 @@ import { AppLayout } from '@/layouts/app-layout';
 import { SettingsLayout } from '@/layouts/settings-layout';
 import { t } from '@/lib/i18n';
 import type { MonitorEnvironment } from '@/types';
+import type { TagColor } from '@/types/tags';
 
 interface EnvironmentSummary extends MonitorEnvironment {
     monitors_count: number;
@@ -37,7 +40,7 @@ interface EnvironmentSummary extends MonitorEnvironment {
 
 const MAX_LENGTH = 32;
 
-/** Environments are added by picking one for a monitor, so this page only renames and removes them. */
+/** Environments are added by picking one for a monitor, so this page only edits and removes them. */
 export default function Environments({ environments }: { environments: EnvironmentSummary[] }) {
     return (
         <SettingsLayout title={t('environments.title')} description={t('environments.description')}>
@@ -70,25 +73,24 @@ interface DialogControl {
 }
 
 function EnvironmentRow({ environment }: { environment: EnvironmentSummary }) {
-    const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null);
+    const [dialog, setDialog] = useState<'edit' | 'delete' | null>(null);
     const close = (open: boolean) => !open && setDialog(null);
 
     return (
         <li className="flex items-center gap-4 px-5 py-3">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                <Layers className="size-4 shrink-0 text-muted-foreground" />
-                <span className="truncate text-sm font-medium">{environment.name}</span>
+                <EnvironmentLabel name={environment.name} color={environment.color} className="max-w-full" />
             </div>
             <MonitorCount environment={environment} />
             <RowActions label={t('environments.actions', { name: environment.name })}>
-                <DropdownMenuItem onSelect={() => setDialog('rename')}>
+                <DropdownMenuItem onSelect={() => setDialog('edit')}>
                     <Pencil /> {t('environments.edit')}
                 </DropdownMenuItem>
                 <DropdownMenuItem variant="destructive" onSelect={() => setDialog('delete')}>
                     <Trash2 /> {t('environments.delete')}
                 </DropdownMenuItem>
             </RowActions>
-            <RenameDialog environment={environment} open={dialog === 'rename'} onOpenChange={close} />
+            <EditDialog environment={environment} open={dialog === 'edit'} onOpenChange={close} />
             <DeleteEnvironment environment={environment} open={dialog === 'delete'} onOpenChange={close} />
         </li>
     );
@@ -112,18 +114,18 @@ function MonitorCount({ environment }: { environment: EnvironmentSummary }) {
     );
 }
 
-function RenameDialog({ environment, open, onOpenChange }: { environment: EnvironmentSummary } & DialogControl) {
-    const form = useForm<{ name: string }>({ name: environment.name });
+function EditDialog({ environment, open, onOpenChange }: { environment: EnvironmentSummary } & DialogControl) {
+    const form = useForm<{ name: string; color: TagColor }>({ name: environment.name, color: environment.color });
     const { setData, clearErrors } = form;
-    const name = environment.name;
+    const { name, color } = environment;
 
-    // A rename starts from the environment as it is now, which may have changed since the page first loaded...
+    // An edit starts from the environment as it is now, which may have changed since the page first loaded...
     useEffect(() => {
         if (open) {
             clearErrors();
-            setData({ name });
+            setData({ name, color });
         }
-    }, [open, name, setData, clearErrors]);
+    }, [open, name, color, setData, clearErrors]);
 
     function submit(event: FormEvent) {
         event.preventDefault();
@@ -153,6 +155,18 @@ function RenameDialog({ environment, open, onOpenChange }: { environment: Enviro
                         autoFocus
                         required
                     />
+                    <ColorPicker
+                        label={t('environments.form.color')}
+                        value={form.data.color}
+                        error={form.errors.color}
+                        onChange={(next) => form.setData('color', next)}
+                    />
+                    <div className="flex items-center gap-3 rounded-lg border border-dashed px-3 py-2.5">
+                        <span className="text-xs font-medium tracking-wide text-subtle uppercase">
+                            {t('environments.form.preview')}
+                        </span>
+                        <EnvironmentLabel name={form.data.name.trim() || name} color={form.data.color} />
+                    </div>
                     <DialogFooter>
                         <DialogClose asChild>
                             <Button type="button" variant="ghost">

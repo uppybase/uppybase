@@ -199,17 +199,29 @@ async fn seed_incident(monitor: &Monitor, outage: Outage) -> laravel::Result<()>
 async fn seed_history(monitor: &Monitor, seed: i64, base_ms: i32, outage: Outage) -> laravel::Result<()> {
     let now = laravel::now();
     let minutes: Vec<i64> = (0..HISTORY_DAYS * 24 * 60).step_by(5).collect();
+    let is_http = matches!(&*monitor.probe, Probe::Http(_));
 
     for chunk in minutes.chunks(500) {
         let rows = chunk.iter().map(|&minutes_ago| {
             let up = !outage.is_down(minutes_ago);
             let jitter = ((minutes_ago * 7919 + seed * 31) % 40) as i32;
 
+            // Only an HTTP check knows its status and how reaching the host went.
+            let http = (is_http && up).then_some(jitter);
+
             row!(CheckResult {
                 monitor_id: monitor.id,
                 up,
                 response_time_ms: up.then_some(base_ms + jitter),
-                message: (!up).then(|| "Connection timed out".to_string()),
+                message: match (up, is_http) {
+                    (false, _) => Some("Connection timed out".to_string()),
+                    (true, true) => Some("200 OK".to_string()),
+                    (true, false) => None,
+                },
+                status_code: http.map(|_| 200),
+                dns_ms: http.map(|jitter| 4 + jitter % 9),
+                connect_ms: http.map(|jitter| 18 + jitter % 14),
+                tls_ms: http.map(|jitter| 32 + jitter % 21),
                 checked_at: now.minus(minutes_ago.minutes()),
             })
         });

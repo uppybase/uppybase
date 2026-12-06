@@ -31,10 +31,17 @@ pub struct Monitor {
     /// Expects the target to be unreachable: a check that fails counts as up.
     #[default]
     pub inverted: bool,
+    /// A passing check slower than this many milliseconds counts as degraded; `None` never does.
+    pub degraded_after_ms: Option<i32>,
     #[default]
     pub paused: bool,
     #[default]
     pub status: MonitorStatus,
+    /// Whether the latest check passed but was slower than `degraded_after_ms`.
+    #[default]
+    pub degraded: bool,
+    /// When the certificate an HTTPS monitor's host presents runs out, as of the latest check.
+    pub certificate_expires_at: Option<Timestamp>,
     #[default]
     pub consecutive_failures: i32,
     #[serde(skip)]
@@ -80,6 +87,7 @@ pub enum DisplayStatus {
     Pending,
     Up,
     Maintenance,
+    Degraded,
     Down,
 }
 
@@ -96,6 +104,7 @@ impl Monitor {
 
         match self.status {
             MonitorStatus::Pending => DisplayStatus::Pending,
+            MonitorStatus::Up if self.degraded => DisplayStatus::Degraded,
             MonitorStatus::Up => DisplayStatus::Up,
             MonitorStatus::Down => DisplayStatus::Down,
         }

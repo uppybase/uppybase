@@ -6,11 +6,11 @@ use laravel::session::StartSession;
 use crate::http::handlers::{
     accepted_invitations, announcements, api_key_rotations, api_keys, api_reference, backup_bucket_tests,
     backup_downloads, backup_recovery_keys, backup_settings, backups, command_palette, environments, group_pauses,
-    groups, invitation_resends, invitations, mail_settings, mail_settings_tests, maintenance_windows, monitor_pauses,
-    monitors, notification_channel_tests, notification_channels, onboarding_dismissals, password_reset_links,
-    password_resets, passwords, profile, public_status_pages, recovery_codes, security, sessions, settings, setup,
-    setup_backups, setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags, two_factor,
-    two_factor_challenges, two_factor_confirmations, user_two_factor, users,
+    groups, incidents, invitation_resends, invitations, mail_settings, mail_settings_tests, maintenance_windows,
+    monitor_checks, monitor_pauses, monitors, notification_channel_tests, notification_channels, onboarding_dismissals,
+    password_reset_links, password_resets, passwords, profile, public_status_pages, recovery_codes, security, sessions,
+    settings, setup, setup_backups, setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags,
+    two_factor, two_factor_challenges, two_factor_confirmations, user_two_factor, users,
 };
 use crate::http::middleware::require_admin;
 
@@ -35,6 +35,8 @@ pub fn routes(route: &mut Router) {
     route.middleware(Authenticate).group(|route| {
         route.get("/", monitors::index);
         route.get("/monitors/{monitor}", monitors::show);
+        route.get("/incidents", incidents::index);
+        route.get("/incidents/{incident}", incidents::show);
         route.get("/maintenance", maintenance_windows::index);
         route.get("/settings", settings::show);
         route.get("/settings/profile", profile::edit);
@@ -85,6 +87,7 @@ fn admin_routes(route: &mut Router) {
     route.get("/monitors/{monitor}/edit", monitors::edit);
     route.put("/monitors/{monitor}", monitors::update);
     route.delete("/monitors/{monitor}", monitors::destroy);
+    route.post("/monitors/{monitor}/checks", monitor_checks::store);
     route.post("/monitors/{monitor}/pause", monitor_pauses::store);
     route.delete("/monitors/{monitor}/pause", monitor_pauses::destroy);
     route.post("/groups/{monitor_group}/pause", group_pauses::store);

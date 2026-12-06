@@ -13,6 +13,16 @@ pub struct CheckResult {
     pub message: Option<String>,
     /// What a failed HTTP check got back: the status line and the start of the body.
     pub response: Option<String>,
+    /// The HTTP status the check got back, whether or not the monitor accepts it.
+    pub status_code: Option<i32>,
+    /// How long looking the host up, connecting to it and the TLS handshake took for an HTTP check. They are
+    /// measured on a connection of their own, so they come on top of `response_time_ms` rather than out of it.
+    pub dns_ms: Option<i32>,
+    pub connect_ms: Option<i32>,
+    pub tls_ms: Option<i32>,
+    /// Passed, but slower than the monitor's threshold at the time.
+    #[default]
+    pub degraded: bool,
     pub checked_at: Timestamp,
 
     #[belongs_to]

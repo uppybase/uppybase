@@ -11,9 +11,12 @@ interface Props {
     /** Pass both to link the bar to another chart; the bar then leaves the readout to that chart. */
     hovered?: number | null;
     onHover?: (index: number | null) => void;
+    /** The first and last bucket pinned by clicking, and what a click on a bucket does. */
+    selected?: [number, number] | null;
+    onSelect?: (index: number) => void;
 }
 
-export function UptimeBar({ buckets, label, className, hovered: linked, onHover }: Props) {
+export function UptimeBar({ buckets, label, className, hovered: linked, onHover, selected = null, onSelect }: Props) {
     const [own, setOwn] = useState<number | null>(null);
     const isLinked = onHover !== undefined;
     const hovered = isLinked ? (linked ?? null) : own;
@@ -26,11 +29,17 @@ export function UptimeBar({ buckets, label, className, hovered: linked, onHover 
                     <span
                         key={bucket.starts_at}
                         onPointerEnter={() => setHovered(index)}
+                        onClick={onSelect && (() => onSelect(index))}
                         className={cn(
                             'flex-1 rounded-[2px] transition-[opacity,transform] duration-150 motion-reduce:transition-none',
                             color(bucket),
                             hovered !== null && hovered !== index && 'opacity-40',
                             hovered === index && 'scale-y-115',
+                            onSelect && 'cursor-pointer',
+                            selected !== null &&
+                                index >= selected[0] &&
+                                index <= selected[1] &&
+                                'opacity-100 ring-2 ring-brand ring-offset-1 ring-offset-card',
                         )}
                     />
                 ))}

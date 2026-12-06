@@ -55,6 +55,48 @@
     --color-ring: var(--brand);
 
     --animate-status-pulse: status-pulse 2s ease-out infinite;
+    --animate-arrive: arrive 1400ms ease-out;
+    --animate-flash: flash 1600ms ease-out;
+    --animate-tick: tick 700ms ease-out;
+
+    /* A row that a live update added: it drops in, lit up, then settles. */
+    @keyframes arrive {
+        0% {
+            opacity: 0;
+            transform: translateY(-8px);
+            background-color: var(--brand-soft);
+        }
+        25% {
+            opacity: 1;
+            transform: none;
+            background-color: var(--brand-soft);
+        }
+        100% {
+            background-color: transparent;
+        }
+    }
+
+    @keyframes flash {
+        0%,
+        20% {
+            opacity: 1;
+        }
+        100% {
+            opacity: 0;
+        }
+    }
+
+    /* A value that a live update changed. */
+    @keyframes tick {
+        0% {
+            opacity: 0.25;
+            transform: translateY(-2px);
+        }
+        100% {
+            opacity: 1;
+            transform: none;
+        }
+    }
 
     @keyframes status-pulse {
         0% {
@@ -75,6 +117,34 @@
 }
 
 /* Page navigation: the header stays put while the content fades and rises into place. */
+/* The menu at the end of an overview row: out of sight until its row is hovered or focused. Touch screens always show it. */
+@media (hover: hover) and (min-width: 48rem) {
+    .row-action {
+        opacity: 0;
+        scale: 0.75;
+        translate: -6px 0;
+        transition:
+            opacity 180ms ease-out,
+            scale 180ms ease-out,
+            translate 180ms ease-out,
+            background-color 150ms;
+    }
+
+    .group\/row:hover .row-action,
+    .row-action:focus-visible,
+    .row-action[data-state='open'] {
+        opacity: 1;
+        scale: 1;
+        translate: 0 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .row-action {
+        transition: none;
+    }
+}
+
 ::view-transition-old(root) {
     animation: page-out 120ms ease-out both;
 }

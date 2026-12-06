@@ -6,13 +6,14 @@ use serde_json::{Value, json};
 
 use crate::actions::environments;
 use crate::http::toast;
-use crate::models::MonitorEnvironment;
+use crate::models::{MonitorEnvironment, TagColor};
 
 #[laravel::input]
 #[validate(authenticated)]
 pub struct EnvironmentForm {
     #[validate(required, max_length(32))]
     name: String,
+    color: TagColor,
 }
 
 pub async fn index() -> laravel::Result<Page> {
@@ -29,6 +30,7 @@ pub async fn index() -> laravel::Result<Page> {
             json!({
                 "id": environment.id,
                 "name": environment.name,
+                "color": environment.color,
                 "monitors_count": environment.monitors.count(),
             })
         })
@@ -50,7 +52,11 @@ pub async fn update(
         invalid!(name => "Another environment already has this name.");
     }
 
-    update!(monitor_environment { name }).await?;
+    update!(monitor_environment {
+        name,
+        color: form.color
+    })
+    .await?;
 
     toast::success("environment_updated", &monitor_environment.name)?;
 

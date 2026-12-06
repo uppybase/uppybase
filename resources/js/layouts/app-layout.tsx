@@ -24,6 +24,7 @@ import type { SharedProps } from '@/types';
 const navigation = [
     { href: '/', label: t('nav.monitors'), section: '/monitors', adminOnly: false },
     { href: '/status-pages', label: t('nav.statusPages'), section: '/status-pages', adminOnly: true },
+    { href: '/incidents', label: t('nav.incidents'), section: '/incidents', adminOnly: false },
     { href: '/maintenance', label: t('nav.maintenance'), section: '/maintenance', adminOnly: false },
     { href: '/notifications', label: t('nav.notifications'), section: '/notifications', adminOnly: true },
     { href: '/settings', label: t('nav.settings'), section: '/settings', adminOnly: false },
@@ -100,7 +101,8 @@ function isCurrent(url: string, item: { href: string; section: string }) {
 }
 
 function AccountMenu() {
-    const { user } = usePage<SharedProps>().props.auth;
+    const { auth, version } = usePage<SharedProps>().props;
+    const { user } = auth;
 
     if (!user) {
         return null;
@@ -127,6 +129,8 @@ function AccountMenu() {
                 <DropdownMenuItem onSelect={() => router.post('/logout')}>
                     <LogOut /> {t('nav.logout')}
                 </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <p className="px-2 py-1 font-mono text-[11px] text-subtle">{t('nav.version', { version })}</p>
             </DropdownMenuContent>
         </DropdownMenu>
     );

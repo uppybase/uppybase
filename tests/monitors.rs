@@ -1,8 +1,10 @@
+use app::jobs::CheckMonitor;
 use app::models::{
     CheckResult, DnsRecordType, HttpAuth, HttpHeader, HttpMethod, HttpProbe, Incident, JsonAssertion, JsonOperator,
     Monitor, MonitorStatus, Probe, User,
 };
 use laravel::model::create;
+use laravel::queue;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -428,6 +430,94 @@ async fn the_detail_page_shows_history_and_recent_results(app: Application) -> l
 }
 
 #[laravel::test]
+async fn the_detail_page_lists_the_checks_of_a_selected_bucket(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let user = User::factory().viewer().create().await?;
+    let monitor = Monitor::factory().create().await?;
+    let url = format!("/monitors/{}", monitor.id);
+    // The 24-hour range cuts the day into quarters of an hour.
+    let bucket = laravel::now().timestamp().as_second().div_euclid(900) * 900 - 4 * 900;
+
+    for (offset, response_time_ms) in [(60, 80), (120, 90), (1000, 300)] {
+        create!(CheckResult::factory() {
+            monitor: &monitor,
+            response_time_ms,
+            checked_at: laravel::time::Timestamp::from_second(bucket + offset)?,
+        })
+        .await?;
+    }
+
+    app.get(&url)
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("selected", json!(null));
+
+    app.get(format!("{url}?at={bucket}"))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("selected.starts_at", bucket)
+        .equals("selected.ends_at", bucket + 900)
+        .has_count("selected.results", 2)
+        .equals("selected.results.0.response_time_ms", 90)
+        .equals("selected.results.1.response_time_ms", 80);
+
+    // A second moment stretches the selection up to and including its bucket.
+    app.get(format!("{url}?at={bucket}&to={}", bucket + 900))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("selected.starts_at", bucket)
+        .equals("selected.ends_at", bucket + 1800)
+        .has_count("selected.results", 3)
+        .equals("selected.results.0.response_time_ms", 300);
+
+    // A moment between two buckets, such as one kept from another range, selects nothing.
+    app.get(format!("{url}?at={}", bucket + 7))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("selected", json!(null));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_detail_page_shows_incidents_and_settings(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let user = User::factory().create().await?;
+    let monitor = create!(Monitor::factory() { timeout_seconds: 7, retries: 3 }).await?;
+    create!(Incident {
+        monitor_id: monitor.id,
+        cause: "Unexpected status 503",
+        started_at: laravel::now().minus(2.hours()),
+        resolved_at: laravel::now().minus(1.hour()),
+    })
+    .await?;
+    create!(Incident {
+        monitor_id: monitor.id,
+        cause: "Timed out",
+        started_at: laravel::now().minus(5.minutes()),
+    })
+    .await?;
+
+    app.get(format!("/monitors/{}", monitor.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .has_count("incidents", 2)
+        .equals("incidents.0.cause", "Timed out")
+        .equals("incidents.0.resolved_at", json!(null))
+        .equals("incidents.1.cause", "Unexpected status 503")
+        .equals("settings.timeout_seconds", 7)
+        .equals("settings.retries", 3)
+        .equals("version", env!("CARGO_PKG_VERSION"));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn guests_cannot_see_a_monitor(app: Application) -> laravel::Result<()> {
     let monitor = Monitor::factory().create().await?;
 
@@ -595,6 +685,124 @@ async fn a_push_monitor_is_never_inverted(app: Application) -> laravel::Result<(
         .assert_redirect();
 
     assert!(!Monitor::query().first_or_fail().await?.inverted);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_detail_page_shows_where_the_time_of_a_check_goes(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let monitor = Monitor::factory().create().await?;
+
+    for response_time_ms in [100, 200, 300] {
+        create!(CheckResult::factory() {
+            monitor: &monitor,
+            response_time_ms,
+            dns_ms: 10,
+            connect_ms: 20,
+            tls_ms: 30,
+        })
+        .await?;
+    }
+    // A failed check says nothing about how fast the monitor answers.
+    create!(CheckResult::factory() { monitor: &monitor, up: false, response_time_ms: 9000 }).await?;
+
+    app.get(format!("/monitors/{}", monitor.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("timings.p50_ms", 200)
+        .equals("timings.p95_ms", 290)
+        .equals("timings.dns_ms", 10)
+        .equals("timings.connect_ms", 20)
+        .equals("timings.tls_ms", 30)
+        .equals("timings.request_ms", 200);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_slow_threshold_is_saved_prefilled_and_validated(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mut form = http_form();
+    form["degraded_after_ms"] = json!(800);
+
+    app.post("/monitors")
+        .acting_as(&user)
+        .json(form.clone())
+        .await
+        .assert_redirect_to("/");
+
+    let monitor = Monitor::query().first_or_fail().await?;
+    assert_eq!(monitor.degraded_after_ms, Some(800));
+
+    app.get(format!("/monitors/{}/edit", monitor.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("monitor.degraded_after_ms", 800);
+
+    form["degraded_after_ms"] = json!(0);
+    app.post("/monitors")
+        .acting_as(&user)
+        .json(form)
+        .await
+        .assert_invalid(&["degraded_after_ms"]);
+    app.assert_database_count("monitors", 1).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_slow_monitor_shows_as_degraded_on_the_overview(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    create!(Monitor::factory() {
+        status: MonitorStatus::Up,
+        degraded_after_ms: 500,
+        degraded: true,
+    })
+    .await?;
+
+    app.get("/")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("monitors.0.degraded", true)
+        .equals("monitors.0.degraded_after_ms", 500);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_monitor_can_be_checked_right_away(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let user = User::factory().create().await?;
+    let viewer = User::factory().viewer().create().await?;
+    let monitor = Monitor::factory().create().await?;
+    let url = format!("/monitors/{}/checks", monitor.id);
+
+    app.post(&url).acting_as(&viewer).await.assert_forbidden();
+    queue.assert_pushed_times::<CheckMonitor>(0);
+
+    app.post(&url).acting_as(&user).await.assert_redirect();
+    queue.assert_pushed_where::<CheckMonitor>(|job| job.monitor_id == monitor.id);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_monitor_can_be_duplicated_into_the_create_form(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let monitor = create!(Monitor::factory() { name: "Website", interval_seconds: 300 }).await?;
+
+    app.get(format!("/monitors/create?from={}", monitor.id))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .component("monitors/Create")
+        .equals("monitor.name", "Website (copy)")
+        .equals("monitor.interval_seconds", 300)
+        .missing("monitor.id");
 
     Ok(())
 }
