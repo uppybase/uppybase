@@ -161,12 +161,13 @@ pub async fn run(flow_run_id: Uuid, driver: &Driver<'_>) -> laravel::Result<()> 
     };
 
     let graph = &plan.graph;
-    let mut pending = vec![plan.trigger.as_str()];
+    // Each node waits with what its own path has been through: a branch drawn next to a wait is not
+    // past the resolve that wait saw...
+    let mut pending = vec![(plan.trigger.as_str(), false, false)];
     let mut visited = HashSet::new();
     let mut steps = 0;
-    let (mut past_resolve, mut escalated) = (false, false);
 
-    while let Some(id) = pending.pop() {
+    while let Some((id, past_resolve, escalated)) = pending.pop() {
         let Some(node) = graph.node(id) else {
             continue;
         };
@@ -188,15 +189,15 @@ pub async fn run(flow_run_id: Uuid, driver: &Driver<'_>) -> laravel::Result<()> 
             return Ok(());
         };
 
-        past_resolve |= handle == "resolved";
-        escalated |= handle == "timeout";
+        let past_resolve = past_resolve || handle == "resolved";
+        let escalated = escalated || handle == "timeout";
 
         pending.extend(
             graph
                 .targets(id, &handle)
                 .into_iter()
                 .rev()
-                .map(|target| target.id.as_str()),
+                .map(|target| (target.id.as_str(), past_resolve, escalated)),
         );
     }
 

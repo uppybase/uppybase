@@ -666,3 +666,37 @@ async fn a_resumed_signal_reaches_a_wait_that_is_not_there_yet(app: Application)
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_branch_beside_a_wait_is_not_past_the_resolve_the_wait_saw(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let mut chain = alert_wait_and_follow_up();
+    chain.back_to("notify", "next");
+    chain.add(
+        "remind",
+        NodeKind::Remind,
+        config(
+            r#"{ "targets": { "kind": "monitor_channels" }, "interval_seconds": 600, "max_times": null, "message": null }"#,
+        ),
+    );
+    let flow = flow(chain.into_graph()).await?;
+    NotificationChannel::factory().create().await?;
+    let (mut monitor, mut incident, event) = outage("API").await?;
+
+    let (run, workflow) = start(&app, &flow, &event).await?;
+    resolve(&mut monitor, &mut incident).await?;
+    matching::settle(incident.id).await?;
+
+    // The wait's own branch tells of the recovery; the reminders drawn below it have nothing left to say.
+    let run = FlowRun::find_or_fail(run.id).await?;
+    assert_eq!(run.status, RunStatus::Cancelled);
+    assert_eq!(run.reason.as_deref(), Some("resolved"));
+
+    app.travel(10.minutes());
+    workflow.advance().await;
+    queue.assert_pushed_times::<SendAlert>(2);
+    queue.assert_pushed_where::<SendAlert>(|job| job.alert.event == "monitor.up");
+    queue.assert_not_pushed_where::<SendAlert>(|job| job.alert.event == "monitor.still_down");
+
+    Ok(())
+}
