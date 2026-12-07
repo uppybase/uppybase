@@ -273,7 +273,7 @@ async fn settle_run(id: Uuid) -> laravel::Result<Settlement> {
         return Ok(Settlement::Leave);
     };
 
-    let (Some(flow), Some(version)) = (
+    let (Some(_), Some(version)) = (
         Flow::find(run.flow_id).await?,
         FlowVersion::find(run.flow_version_id).await?,
     ) else {
@@ -297,11 +297,11 @@ async fn settle_run(id: Uuid) -> laravel::Result<Settlement> {
     let continues_on_resolve = kind == Some(NodeKind::WaitForResolve) && graph.is_connected(&node.id, "resolved");
     let hears_signals = matches!(kind, Some(NodeKind::WaitForResolve | NodeKind::Remind));
 
-    if continues_on_resolve || (!flow.stop_on_resolve && hears_signals) {
+    if continues_on_resolve || (!version.stop_on_resolve && hears_signals) {
         return Ok(Settlement::Resume(node.id.clone()));
     }
 
-    if !flow.stop_on_resolve {
+    if !version.stop_on_resolve {
         return Ok(Settlement::Leave);
     }
 

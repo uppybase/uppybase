@@ -17,9 +17,6 @@ pub struct Flow {
     pub description: Option<String>,
     #[default]
     pub enabled: bool,
-    /// Stops runs when their incident resolves, unless they wait in a node whose `resolved` handle leads on.
-    #[default]
-    pub stop_on_resolve: bool,
     #[default]
     pub origin: FlowOrigin,
     pub template_key: Option<String>,
@@ -64,6 +61,10 @@ pub struct FlowVersion {
     pub graph: Graph,
     #[default]
     pub graph_schema: i16,
+    /// Stops runs when their incident resolves, unless they wait in a node whose `resolved` handle
+    /// leads on. Versioned with the graph, so a run keeps what it started with.
+    #[default]
+    pub stop_on_resolve: bool,
     pub published_at: Option<Timestamp>,
     pub published_by: Option<Uuid>,
     pub created_by: Option<Uuid>,

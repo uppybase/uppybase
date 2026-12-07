@@ -228,12 +228,12 @@ async fn the_editor_gets_the_draft_with_everything_to_edit_it(app: Application) 
             "description": null,
             "enabled": true,
             "origin": "custom",
-            "stop_on_resolve": true,
             "max_alerts_per_run": 50,
             "max_runs_per_hour": 200,
         })
     );
     assert_eq!(props["draft"]["number"], 2);
+    assert_eq!(props["draft"]["stop_on_resolve"], true);
     assert_eq!(props["draft"]["published_at"], Value::Null);
     assert_eq!(props["draft"]["graph"], json!(alert_the_monitors_channels()));
     assert_eq!(props["published"]["number"], 1);
@@ -283,8 +283,9 @@ async fn saving_keeps_a_draft_with_problems_and_publishing_refuses_it(app: Appli
     flow = Flow::find_or_fail(flow.id).await?;
     assert_eq!(flow.name, "Escalate faster");
     assert_eq!(flow.description.as_deref(), Some("Pages whoever is on call."));
-    assert!(!flow.stop_on_resolve);
-    assert_eq!(flows::draft(&flow, None).await?.graph, broken);
+    let draft = flows::draft(&flow, None).await?;
+    assert!(!draft.stop_on_resolve);
+    assert_eq!(draft.graph, broken);
 
     let page = page(&app, &admin, &edit).await;
     assert_eq!(
@@ -707,8 +708,8 @@ async fn a_quick_rule_saves_as_a_live_automation_and_opens_as_the_form_again(app
         .await?;
     assert_eq!(flow.origin, FlowOrigin::Rule);
     assert!(flow.enabled);
-    assert!(!flow.stop_on_resolve);
     let version = flows::published(&flow).await?.expect("a published version");
+    assert!(!version.stop_on_resolve);
     assert_eq!(flows::issues(&version.graph).await?, []);
 
     let edit = format!("/automations/{}/rule/edit", flow.id);
@@ -732,8 +733,8 @@ async fn a_quick_rule_saves_as_a_live_automation_and_opens_as_the_form_again(app
 
     let flow = Flow::find_or_fail(flow.id).await?;
     assert_eq!(flow.name, "Page on-call sooner");
-    assert!(flow.stop_on_resolve);
     let version = flows::published(&flow).await?.expect("a published version");
+    assert!(version.stop_on_resolve);
     assert_eq!(version.number, 2);
     assert!(version.graph.node("escalate").is_none());
     assert_eq!(page(&app, &admin, &edit).await["props"]["rule"], changed);
@@ -813,6 +814,53 @@ async fn an_automations_limits_can_be_changed_and_taken_off(app: Application) ->
             .await
             .assert_invalid(&[field]);
     }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn stopping_on_a_resolve_is_drafted_and_takes_effect_when_published(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let flow = published("Escalate", alert_the_monitors_channels()).await?;
+    let edit = format!("/automations/{}/edit", flow.id);
+
+    app.put(format!("/automations/{}", flow.id))
+        .acting_as(&admin)
+        .from(&edit)
+        .json(json!({
+            "name": "Escalate",
+            "description": null,
+            "stop_on_resolve": false,
+            "graph": alert_the_monitors_channels(),
+        }))
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .equals("draft.stop_on_resolve", false)
+        .equals("published.stop_on_resolve", true);
+
+    // The graph is the same, and still there is something to publish.
+    let overview = page(&app, &admin, "/automations").await;
+    let listed = overview["props"]["automations"]
+        .as_array()
+        .and_then(|automations| automations.iter().find(|automation| automation["id"] == json!(flow.id)))
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(listed["has_unpublished_changes"], true);
+    let live = flows::published(&Flow::find_or_fail(flow.id).await?)
+        .await?
+        .expect("a published version");
+    assert!(live.stop_on_resolve);
+
+    app.post(format!("/automations/{}/publication", flow.id))
+        .acting_as(&admin)
+        .from(&edit)
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash("toast.key", "automation_published")
+        .equals("published.number", 2)
+        .equals("published.stop_on_resolve", false);
 
     Ok(())
 }

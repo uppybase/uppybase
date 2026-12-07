@@ -205,8 +205,6 @@ export interface Automation {
     description: string | null;
     enabled: boolean;
     origin: FlowOrigin;
-    /** Stop runs when their incident resolves, unless a node waits with a connected `resolved` handle. */
-    stop_on_resolve: boolean;
     /** Alerts one run may send before further ones are held; null = no limit. */
     max_alerts_per_run: number | null;
     /** Runs this flow may start per hour; events beyond it are recorded as runs cancelled with reason `flow_limit`. null = no limit. */
@@ -217,6 +215,12 @@ export interface FlowVersion {
     id: string;
     number: number;
     graph: Graph;
+    /**
+     * Stop runs when their incident resolves, unless a node waits with a connected `resolved` handle.
+     * Versioned like the graph: saved with the draft, live once published, and a run keeps the value
+     * of the version it started on.
+     */
+    stop_on_resolve: boolean;
     published_at: string | null;
     published_by: string | null;
 }

@@ -73,6 +73,7 @@ pub struct VersionView {
     pub id: Uuid,
     pub number: i32,
     pub graph: Graph,
+    pub stop_on_resolve: bool,
     pub published_at: Option<Timestamp>,
     pub published_by: Option<String>,
 }
@@ -92,7 +93,6 @@ pub fn automation(flow: &Flow) -> Value {
         "description": flow.description,
         "enabled": flow.enabled,
         "origin": flow.origin,
-        "stop_on_resolve": flow.stop_on_resolve,
         "max_alerts_per_run": flow.max_alerts_per_run,
         "max_runs_per_hour": flow.max_runs_per_hour,
     })
@@ -120,7 +120,9 @@ pub async fn automations() -> laravel::Result<Vec<AutomationSummary>> {
             .first()
             .await?;
         let has_unpublished_changes = match (&draft, &published) {
-            (Some(draft), Some(published)) => draft.graph != published.graph,
+            (Some(draft), Some(published)) => {
+                draft.graph != published.graph || draft.stop_on_resolve != published.stop_on_resolve
+            }
             (Some(_), None) => true,
             (None, _) => false,
         };
@@ -206,6 +208,7 @@ pub async fn version(version: FlowVersion) -> laravel::Result<VersionView> {
         id: version.id,
         number: version.number,
         graph: version.graph,
+        stop_on_resolve: version.stop_on_resolve,
         published_at: version.published_at,
         published_by,
     })

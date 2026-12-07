@@ -109,7 +109,7 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
     const [name, setName] = useState(automation.name);
     const [settings, setSettings] = useState<FlowSettings>({
         description: automation.description ?? '',
-        stopOnResolve: automation.stop_on_resolve,
+        stopOnResolve: draft.stop_on_resolve,
         // Servers from before the limits send neither field; a flow then starts with the defaults.
         maxAlertsPerRun:
             automation.max_alerts_per_run === undefined
@@ -151,7 +151,8 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
 
     const nodeIds = new Set(graph.nodes.map((node) => node.id));
     const liveIssues = issues.filter((issue) => issue.node_id === null || nodeIds.has(issue.node_id));
-    const hasChanges = !published || !sameGraph(graph, published.graph);
+    const hasChanges =
+        !published || !sameGraph(graph, published.graph) || settings.stopOnResolve !== published.stop_on_resolve;
     const trigger = triggerOf(graph);
     const variables = variablesFor(graph, catalog);
     const selectedNode =
@@ -562,10 +563,15 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
                 preserveState: true,
                 preserveScroll: true,
                 onSuccess: (page) => {
-                    const restored = (page.props as unknown as EditProps).draft.graph;
+                    const restored = (page.props as unknown as EditProps).draft;
 
-                    history.reset(restored);
-                    autosave.adopt({ ...payload, graph: restored });
+                    history.reset(restored.graph);
+                    setSettings((current) => ({ ...current, stopOnResolve: restored.stop_on_resolve }));
+                    autosave.adopt({
+                        ...payload,
+                        graph: restored.graph,
+                        stop_on_resolve: restored.stop_on_resolve,
+                    });
                     select([]);
                     requestAnimationFrame(() => void flow.fitView({ padding: '10%', maxZoom: 1, duration: 300 }));
                 },

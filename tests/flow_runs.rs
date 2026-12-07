@@ -438,8 +438,9 @@ async fn a_flow_that_does_not_stop_on_resolve_ends_its_reminders_and_carries_on(
     );
     chain.branch("resolved");
     chain.add("recovered", NodeKind::NotifyAlerted, None);
-    let mut flow = flow(chain.into_graph()).await?;
-    update!(flow { stop_on_resolve: false }).await?;
+    let flow = flow(chain.into_graph()).await?;
+    let mut version = flows::published(&flow).await?.expect("a published version");
+    update!(version { stop_on_resolve: false }).await?;
     NotificationChannel::factory().create().await?;
     let (mut monitor, mut incident, event) = outage("API").await?;
 
@@ -982,6 +983,45 @@ async fn deleting_a_monitor_stops_the_runs_that_wait_on_it(app: Application) -> 
 
     app.travel(15.minutes());
     workflow.advance().await;
+    queue.assert_pushed_times::<SendAlert>(1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_run_stops_on_a_resolve_as_the_version_it_started_on_says(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let mut chain = down_then_notify();
+    chain.add("delay", NodeKind::Delay, config(r#"{ "seconds": 300 }"#));
+    chain.add("again", NodeKind::Notify, config(MONITOR_CHANNELS));
+    let graph = chain.into_graph();
+    let mut flow = flow(graph.clone()).await?;
+    NotificationChannel::factory().create().await?;
+    let (mut monitor, mut incident, event) = outage("API").await?;
+    let (run, _workflow) = start(&app, &flow, &event).await?;
+
+    // What is published while the run waits is for the runs that start after it.
+    flows::save_draft(
+        &mut flow,
+        flows::DraftChanges {
+            name: "Test flow".into(),
+            description: None,
+            stop_on_resolve: false,
+            graph,
+            max_alerts_per_run: None,
+            max_runs_per_hour: None,
+        },
+        None,
+    )
+    .await?;
+    assert!(flows::publish(&mut flow, None).await?.is_ok());
+
+    resolve(&mut monitor, &mut incident).await?;
+    matching::settle(incident.id).await?;
+
+    let run = FlowRun::find_or_fail(run.id).await?;
+    assert_eq!(run.status, RunStatus::Cancelled);
+    assert_eq!(run.reason.as_deref(), Some("resolved"));
     queue.assert_pushed_times::<SendAlert>(1);
 
     Ok(())

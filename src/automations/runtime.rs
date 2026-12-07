@@ -336,7 +336,7 @@ async fn load(flow_run_id: Uuid, workflow_run_id: Option<RunId>) -> laravel::Res
         return Ok(None);
     }
 
-    let (Some(flow), Some(version)) = (
+    let (Some(_), Some(version)) = (
         Flow::find(run.flow_id).await?,
         FlowVersion::find(run.flow_version_id).await?,
     ) else {
@@ -367,7 +367,7 @@ async fn load(flow_run_id: Uuid, workflow_run_id: Option<RunId>) -> laravel::Res
         trigger,
         event,
         mode: run.mode,
-        stop_on_resolve: flow.stop_on_resolve,
+        stop_on_resolve: version.stop_on_resolve,
     }))
 }
 

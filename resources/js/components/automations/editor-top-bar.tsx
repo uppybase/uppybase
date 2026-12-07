@@ -374,6 +374,9 @@ export function SettingsPopover({
                         <span className="text-xs text-muted-foreground">
                             {t('automations.settings.stopOnResolveHint')}
                         </span>
+                        <span className="text-xs text-muted-foreground">
+                            {t('automations.settings.stopOnResolvePublish')}
+                        </span>
                     </span>
                 </label>
                 <div className="grid gap-4 border-t pt-4">

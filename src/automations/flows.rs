@@ -66,12 +66,10 @@ pub async fn draft(flow: &Flow, user: Option<Uuid>) -> laravel::Result<FlowVersi
         return Ok(draft);
     }
 
-    let graph = published(flow).await?.map(|version| version.graph).unwrap_or_default();
-
-    new_draft(flow, graph, user).await
-}
-
-async fn new_draft(flow: &Flow, graph: Graph, user: Option<Uuid>) -> laravel::Result<FlowVersion> {
+    let (graph, stop_on_resolve) = published(flow).await?.map_or_else(
+        || (Graph::default(), true),
+        |version| (version.graph, version.stop_on_resolve),
+    );
     let latest = flow.versions().max(FlowVersion::number).await?.unwrap_or(0);
 
     create!(FlowVersion {
@@ -79,13 +77,15 @@ async fn new_draft(flow: &Flow, graph: Graph, user: Option<Uuid>) -> laravel::Re
         number: latest + 1,
         graph,
         graph_schema: GRAPH_SCHEMA,
+        stop_on_resolve,
         created_by: user,
         created_at: laravel::now(),
     })
     .await
 }
 
-/// What the editor saves, as often as it likes.
+/// What the editor saves, as often as it likes. The graph and whether runs stop on a resolve wait
+/// in the draft to be published; the rest, the limits included, holds from the moment it is saved.
 pub struct DraftChanges {
     pub name: String,
     pub description: Option<String>,
@@ -100,15 +100,18 @@ pub struct DraftChanges {
 pub async fn save_draft(flow: &mut Flow, changes: DraftChanges, user: Option<Uuid>) -> laravel::Result<FlowVersion> {
     let mut draft = draft(flow, user).await?;
 
-    if draft.graph != changes.graph {
-        update!(draft { graph: changes.graph }).await?;
+    if draft.graph != changes.graph || draft.stop_on_resolve != changes.stop_on_resolve {
+        update!(draft {
+            graph: changes.graph,
+            stop_on_resolve: changes.stop_on_resolve,
+        })
+        .await?;
     }
 
     let max_alerts_per_run = changes.max_alerts_per_run.unwrap_or(flow.max_alerts_per_run);
     let max_runs_per_hour = changes.max_runs_per_hour.unwrap_or(flow.max_runs_per_hour);
     let is_changed = flow.name != changes.name
         || flow.description != changes.description
-        || flow.stop_on_resolve != changes.stop_on_resolve
         || flow.max_alerts_per_run != max_alerts_per_run
         || flow.max_runs_per_hour != max_runs_per_hour;
 
@@ -116,7 +119,6 @@ pub async fn save_draft(flow: &mut Flow, changes: DraftChanges, user: Option<Uui
         update!(flow {
             name: changes.name,
             description: changes.description,
-            stop_on_resolve: changes.stop_on_resolve,
             max_alerts_per_run,
             max_runs_per_hour,
             updated_by: user,
@@ -152,7 +154,7 @@ pub async fn publish(flow: &mut Flow, user: Option<Uuid>) -> laravel::Result<Res
 
     if published(flow)
         .await?
-        .is_some_and(|published| published.graph == draft.graph)
+        .is_some_and(|published| published.graph == draft.graph && published.stop_on_resolve == draft.stop_on_resolve)
     {
         return Ok(Err(Unpublishable::NothingToPublish));
     }
@@ -276,7 +278,8 @@ pub async fn restore(flow: &Flow, version: &FlowVersion, user: Option<Uuid>) -> 
     let mut draft = draft(flow, user).await?;
 
     update!(draft {
-        graph: version.graph.clone()
+        graph: version.graph.clone(),
+        stop_on_resolve: version.stop_on_resolve,
     })
     .await?;
 
@@ -300,11 +303,12 @@ pub async fn create_rule(rule: RuleForm, user: Option<Uuid>) -> laravel::Result<
         })
         .await?;
 
-        update!(flow {
-            stop_on_resolve: rule.stops_on_resolve(),
-            rule: Some(rule),
+        let mut draft = draft(&flow, user).await?;
+        update!(draft {
+            stop_on_resolve: rule.stops_on_resolve()
         })
         .await?;
+        update!(flow { rule: Some(rule) }).await?;
 
         publish_checked(&mut flow, user).await?;
 
@@ -328,10 +332,13 @@ pub async fn update_rule(
     db::transaction(async |_| {
         let mut draft = draft(flow, user).await?;
 
-        update!(draft { graph: rule.graph() }).await?;
+        update!(draft {
+            graph: rule.graph(),
+            stop_on_resolve: rule.stops_on_resolve(),
+        })
+        .await?;
         update!(flow {
             name: rule.name.clone(),
-            stop_on_resolve: rule.stops_on_resolve(),
             rule: Some(rule),
             updated_by: user,
         })
