@@ -8,7 +8,7 @@ use crate::actions::probes::Outcome;
 use crate::actions::tags::{self, TagChoice};
 use crate::actions::{domains, engine, environments, groups, maintenance, rollups};
 use crate::automations::events::{self, EventType};
-use crate::events::{CertificateExpiring, CertificateRenewed, MonitorStatusChanged, MonitorStillDown};
+use crate::events::{CertificateExpiring, CertificateRenewed, MonitorStatusChanged};
 use crate::jobs::CheckMonitor;
 use crate::models::{CheckResult, HttpAuth, HttpProbe, Incident, Monitor, MonitorStatus, NotificationChannel, Probe};
 
@@ -385,13 +385,6 @@ pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<M
             }
             .dispatch()
             .await?;
-        } else if let Some(incident) = incident_due_a_reminder(&monitor).await? {
-            MonitorStillDown {
-                monitor_id: monitor.id,
-                incident_id: incident.id,
-            }
-            .dispatch()
-            .await?;
         }
 
         Ok(())
@@ -433,41 +426,6 @@ async fn watch_certificate(monitor: &mut Monitor, expires_at: Timestamp) -> lara
     }
 
     Ok(())
-}
-
-/// The open incident of a monitor that is still down, once its last alert is a full reminder period old.
-async fn incident_due_a_reminder(monitor: &Monitor) -> laravel::Result<Option<Incident>> {
-    let Some(minutes) = monitor
-        .reminder_minutes
-        .filter(|_| monitor.status == MonitorStatus::Down)
-    else {
-        return Ok(None);
-    };
-
-    let now = laravel::now().timestamp();
-    let open = monitor
-        .incidents()
-        .filter(Incident::resolved_at.is_null())
-        .order_by(Incident::started_at.desc())
-        .first()
-        .await?;
-
-    let Some(mut incident) = open else {
-        return Ok(None);
-    };
-
-    if incident
-        .reminded_at
-        .unwrap_or(incident.started_at)
-        .plus(minutes.minutes())
-        > now
-    {
-        return Ok(None);
-    }
-
-    update!(incident { reminded_at: now }).await?;
-
-    Ok(Some(incident))
 }
 
 pub async fn record_heartbeat(mut monitor: Monitor) -> laravel::Result<Monitor> {

@@ -34,4 +34,8 @@ fn schedule(schedule: &mut Schedule) {
         .hourly()
         .on_one_runner()
         .without_overlapping_for(10.minutes());
+
+    // A flow run whose wake-up job was lost would wait forever, and with it its reminders...
+    schedule.command("workflow:recover").every_five_minutes();
+    schedule.command("workflow:prune").daily();
 }

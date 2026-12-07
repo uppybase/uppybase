@@ -1,12 +1,8 @@
 use app::actions::connections::Connection;
 use app::actions::monitors;
 use app::actions::probes::Outcome;
-use app::events::{CertificateExpiring, CertificateRenewed, MonitorStatusChanged, MonitorStillDown};
 use app::jobs::SendAlert;
-use app::listeners::{
-    alert_channels, remind_channels, tell_channels_of_a_renewed_certificate, warn_channels_of_an_expiring_certificate,
-};
-use app::models::{Flow, FlowOrigin, Incident, Monitor, MonitorStatus, NotificationChannel};
+use app::models::{Flow, FlowOrigin, Monitor, MonitorStatus, NotificationChannel};
 use laravel::model::create;
 use laravel::queue::Pushed;
 use laravel::testing::prelude::*;
@@ -81,12 +77,10 @@ async fn an_installation_starts_with_the_alerting_monitors_always_had(_app: Appl
     Ok(())
 }
 
-// The listeners are what alerted before automations. As long as they exist, each test below runs the
-// same outage through them and through the default flows and holds both to the same alerts...
+// Listeners alerted before automations. These tests held the listeners and the default flows to the
+// same alerts while both existed, and hold the flows to them since...
 #[laravel::test]
-async fn an_outage_alerts_reminds_and_announces_the_recovery_like_the_listeners_did(
-    app: Application,
-) -> laravel::Result<()> {
+async fn an_outage_alerts_reminds_and_announces_the_recovery(app: Application) -> laravel::Result<()> {
     app.freeze_time();
     let _events = event::fake();
     let enabled = NotificationChannel::factory().create().await?;
@@ -122,7 +116,6 @@ async fn an_outage_alerts_reminds_and_announces_the_recovery_like_the_listeners_
             && job.alert.body == "Recovered after 1h 5m."
     };
 
-    // Through the flows.
     let queue = queue::fake().only::<SendAlert>();
     fail(&monitor).await?;
     queue.assert_pushed_times::<SendAlert>(1);
@@ -154,49 +147,6 @@ async fn an_outage_alerts_reminds_and_announces_the_recovery_like_the_listeners_
     app.travel(2.hours());
     wake(&app).await;
     queue.assert_pushed_times::<SendAlert>(4);
-    queue.assert_not_pushed_where::<SendAlert>(|job| job.channel_id == disabled.id);
-    drop(queue);
-
-    // Through the listeners.
-    let queue = queue::fake().only::<SendAlert>();
-    app.travel_back();
-    app.freeze_time();
-    let mut incident = create!(Incident {
-        monitor: &monitor,
-        cause: "Unexpected status 503",
-        started_at: laravel::now(),
-    })
-    .await?;
-    let incident_id = incident.id;
-    let changed = |status| MonitorStatusChanged {
-        monitor_id: monitor.id,
-        status,
-        incident_id,
-    };
-    let still_down = || MonitorStillDown {
-        monitor_id: monitor.id,
-        incident_id,
-    };
-
-    app.listener(alert_channels, changed(MonitorStatus::Down)).await?;
-    queue.assert_pushed_times::<SendAlert>(1);
-    queue.assert_pushed_where::<SendAlert>(down);
-
-    app.travel(30.minutes());
-    app.listener(remind_channels, still_down()).await?;
-    queue.assert_pushed_where::<SendAlert>(reminder);
-    app.travel(30.minutes());
-    app.listener(remind_channels, still_down()).await?;
-    queue.assert_pushed_where::<SendAlert>(second_reminder);
-
-    app.travel(5.minutes());
-    laravel::model::update!(incident {
-        resolved_at: laravel::now()
-    })
-    .await?;
-    app.listener(alert_channels, changed(MonitorStatus::Up)).await?;
-    queue.assert_pushed_times::<SendAlert>(4);
-    queue.assert_pushed_where::<SendAlert>(recovery);
     queue.assert_not_pushed_where::<SendAlert>(|job| job.channel_id == disabled.id);
 
     Ok(())
@@ -255,9 +205,7 @@ async fn a_monitor_without_reminders_or_one_left_alone_is_not_reminded(app: Appl
 }
 
 #[laravel::test]
-async fn certificate_warnings_and_renewals_reach_the_channels_like_the_listeners_did(
-    app: Application,
-) -> laravel::Result<()> {
+async fn certificate_warnings_and_renewals_reach_the_channels(app: Application) -> laravel::Result<()> {
     app.freeze_time();
     let _events = event::fake();
     let channel = NotificationChannel::factory().create().await?;
@@ -292,33 +240,6 @@ async fn certificate_warnings_and_renewals_reach_the_channels_like_the_listeners
     queue.assert_pushed_times::<SendAlert>(2);
     queue.assert_pushed_where::<SendAlert>(renewed);
     app.assert_database_count("incidents", 0).await;
-    drop(queue);
-
-    let queue = queue::fake().only::<SendAlert>();
-    let mut monitor = Monitor::find_or_fail(monitor.id).await?;
-    laravel::model::update!(monitor {
-        certificate_expires_at: laravel::now().timestamp().plus(9.days())
-    })
-    .await?;
-    app.listener(
-        warn_channels_of_an_expiring_certificate,
-        CertificateExpiring { monitor_id: monitor.id },
-    )
-    .await?;
-    queue.assert_pushed_times::<SendAlert>(1);
-    queue.assert_pushed_where::<SendAlert>(expiring);
-
-    laravel::model::update!(monitor {
-        certificate_expires_at: laravel::now().timestamp().plus(90.days())
-    })
-    .await?;
-    app.listener(
-        tell_channels_of_a_renewed_certificate,
-        CertificateRenewed { monitor_id: monitor.id },
-    )
-    .await?;
-    queue.assert_pushed_times::<SendAlert>(2);
-    queue.assert_pushed_where::<SendAlert>(renewed);
 
     Ok(())
 }
