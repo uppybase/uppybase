@@ -9,6 +9,7 @@ use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::time::Timestamp;
 use laravel::workflow::{Inbox, Run, RunId, Token};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -216,7 +217,7 @@ enum Work<'a> {
     Release,
     AwaitResolve,
     StopWaiting(Option<Signal>),
-    Announce(&'a Notify),
+    Announce(&'a Notify, u32),
     FollowUp(&'a NotifyAlerted),
     StartReminding(&'a Remind),
     RemindAgain(&'a Remind, u32),
@@ -234,7 +235,7 @@ fn work<'a>(at: &'a At<'a>, work: Work<'a>) -> BoxFuture<'a, laravel::Result<Out
         Work::Release => Box::pin(release(at)),
         Work::AwaitResolve => Box::pin(await_resolve(at)),
         Work::StopWaiting(signal) => Box::pin(stop_waiting(at, signal)),
-        Work::Announce(notify) => Box::pin(announce(at, notify)),
+        Work::Announce(notify, round) => Box::pin(announce(at, notify, round)),
         Work::FollowUp(notify) => Box::pin(follow_up(at, notify)),
         Work::StartReminding(remind) => Box::pin(start_reminding(at, remind)),
         Work::RemindAgain(remind, round) => Box::pin(remind_again(at, remind, round)),
@@ -284,7 +285,22 @@ async fn visit(driver: &Driver<'_>, at: &At<'_>, steps: &mut usize) -> laravel::
                 .step(format!("{id}:left"), work(at, Work::StopWaiting(signal)))
                 .await
         }
-        Ok(Config::Notify(notify)) => driver.step(id.to_owned(), work(at, Work::Announce(notify))).await,
+        Ok(Config::Notify(notify)) => {
+            let mut outcome = driver.step(id.to_owned(), work(at, Work::Announce(notify, 0))).await?;
+            let mut round = 0;
+
+            // Postponed while the monitor is left alone: it looks again when that should be over...
+            while let Outcome::Parked { seconds } = outcome {
+                round += 1;
+                driver.sleep(&format!("{id}#{round}"), seconds).await?;
+
+                outcome = driver
+                    .step(format!("{id}#{round}"), work(at, Work::Announce(notify, round)))
+                    .await?;
+            }
+
+            Ok(outcome)
+        }
         Ok(Config::NotifyAlerted(notify)) => driver.step(id.to_owned(), work(at, Work::FollowUp(notify))).await,
         Ok(Config::Remind(remind)) => {
             let mut outcome = driver
@@ -617,7 +633,8 @@ async fn stop_waiting(at: &At<'_>, signal: Option<Signal>) -> laravel::Result<Ou
     .await
 }
 
-async fn announce(at: &At<'_>, notify: &Notify) -> laravel::Result<Outcome> {
+/// Sends what a notify node has to say. `round` counts how often it was postponed before.
+async fn announce(at: &At<'_>, notify: &Notify, round: u32) -> laravel::Result<Outcome> {
     db::transaction(async |_| {
         let Some(mut scene) = Scene::open(at, false).await? else {
             return Ok(Outcome::Ended);
@@ -625,6 +642,10 @@ async fn announce(at: &At<'_>, notify: &Notify) -> laravel::Result<Outcome> {
 
         if let Some(recorded) = recorded(&scene.run, &at.node.id).await? {
             return Ok(recorded);
+        }
+
+        if round > 0 {
+            unpark(&mut scene.run).await?;
         }
 
         if scene.is_resolved {
@@ -638,16 +659,45 @@ async fn announce(at: &At<'_>, notify: &Notify) -> laravel::Result<Outcome> {
             .await;
         }
 
-        // An outage is not brought up again, by an alert held back or an escalation, while its monitor is left alone...
-        if at.plan.follows_incident() && !at.past_resolve && is_left_alone(&scene.monitor).await? {
-            return leave(
+        // An outage is not brought up, by an alert that was delayed or an escalation, while its monitor
+        // is left alone. It is once that is over, if the monitor is still down then...
+        let quiet = match at.plan.follows_incident() && !at.past_resolve {
+            true => Quiet::of(&scene.monitor).await?,
+            false => None,
+        };
+
+        if let Some(quiet) = quiet {
+            if round >= MAX_POSTPONEMENTS {
+                return leave(
+                    &scene.run,
+                    at,
+                    StepStatus::Skipped,
+                    "next",
+                    Some(json!({ "reason": "quiet" })),
+                )
+                .await;
+            }
+
+            let output = json!({ "postponed_until": quiet.until, "reason": quiet.reason });
+            write_step(
                 &scene.run,
-                at,
-                StepStatus::Skipped,
-                "next",
-                Some(json!({ "reason": "quiet" })),
+                &at.node.id,
+                &at.node.id,
+                StepStatus::Waiting,
+                None,
+                Some(output),
+                None,
             )
-            .await;
+            .await?;
+            update!(scene.run {
+                status: RunStatus::Waiting,
+                waiting_for: Some(at.node.id.clone()),
+            })
+            .await?;
+
+            return Ok(Outcome::Parked {
+                seconds: quiet.seconds(),
+            });
         }
 
         let channels = effects::channels(&notify.targets, &scene.monitor).await?;
@@ -669,7 +719,11 @@ async fn announce(at: &At<'_>, notify: &Notify) -> laravel::Result<Outcome> {
         };
 
         let kind = subject.delivery_kind(Purpose::Announce);
-        let output = effects::send(&scene.run, &at.node.id, kind, &alert, channels).await?;
+        let mut output = effects::send(&scene.run, &at.node.id, kind, &alert, channels).await?;
+
+        if round > 0 {
+            output["postponed_until"] = json!(laravel::now().timestamp());
+        }
 
         leave(&scene.run, at, StepStatus::Succeeded, "next", Some(output)).await
     })
@@ -751,7 +805,10 @@ async fn remind_again(at: &At<'_>, remind: &Remind, round: u32) -> laravel::Resu
 
         let is_spent = !scene.is_resolved && !is_sent && send_reminder(&scene, at, remind, &step).await?;
 
-        let is_last = remind.max_times.is_some_and(|max| round >= max)
+        // A round that kept quiet for a pause or maintenance is not one of the reminders asked for:
+        // an outage that outlasts the window is still reminded about as often as the node says...
+        let reminded = reminded(&scene.run, &at.node.id).await?;
+        let is_last = remind.max_times.is_some_and(|max| reminded >= max)
             || round >= MAX_REMINDER_ROUNDS
             || is_spent
             || scene.run.mode == RunMode::Test;
@@ -762,24 +819,37 @@ async fn remind_again(at: &At<'_>, remind: &Remind, round: u32) -> laravel::Resu
             None => {
                 unpark(&mut scene.run).await?;
 
-                let sent = if scene.is_resolved || is_spent {
-                    round - 1
-                } else {
-                    round
-                };
-
                 leave(
                     &scene.run,
                     at,
                     StepStatus::Succeeded,
                     "done",
-                    Some(json!({ "times": sent })),
+                    Some(json!({ "times": reminded })),
                 )
                 .await
             }
         }
     })
     .await
+}
+
+/// How many reminders a remind node has sent: its rounds, without the quiet ones and the last word.
+async fn reminded(run: &FlowRun, node_id: &str) -> laravel::Result<u32> {
+    let rounds = FlowRunStep::query()
+        .filter(
+            FlowRunStep::flow_run_id.eq(run.id)
+                & FlowRunStep::node_id.eq(node_id)
+                & FlowRunStep::step.ne(node_id)
+                & FlowRunStep::status.eq(StepStatus::Succeeded),
+        )
+        .pluck(FlowRunStep::output)
+        .await?;
+    let reminders = rounds
+        .iter()
+        .filter(|output| output.as_ref().is_none_or(|output| output["final"] != json!(true)))
+        .count();
+
+    Ok(u32::try_from(reminders).unwrap_or(u32::MAX))
 }
 
 /// Sends one reminder. A run that has sent as many alerts as it may says so instead, once, and
@@ -842,9 +912,53 @@ async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) 
     Ok(spent.is_some())
 }
 
-/// Alerts used to come from checks, which a paused monitor or one under maintenance does not get.
+/// Why a monitor is being left alone, and until when if that is known.
+struct Quiet {
+    reason: &'static str,
+    until: Option<Timestamp>,
+}
+
+impl Quiet {
+    /// Alerts used to come from checks, which a paused monitor or one under maintenance does not get.
+    async fn of(monitor: &Monitor) -> laravel::Result<Option<Quiet>> {
+        if monitor.paused {
+            return Ok(Some(Quiet {
+                reason: "paused",
+                until: None,
+            }));
+        }
+
+        let ends_at = maintenance::current().await?.ends_for(monitor.id);
+
+        Ok(ends_at.map(|until| Quiet {
+            reason: "maintenance",
+            until: Some(until),
+        }))
+    }
+
+    /// How long to wait before looking again: until the window ends, or a while when nothing says
+    /// when a pause does.
+    fn seconds(&self) -> u32 {
+        let now = laravel::now().timestamp().as_second();
+
+        match self.until {
+            Some(until) => u32::try_from(until.as_second() - now)
+                .unwrap_or(0)
+                .clamp(SHORTEST_POSTPONEMENT, LONGEST_POSTPONEMENT),
+            None => PAUSE_POLL,
+        }
+    }
+}
+
+/// How often a postponed alert looks whether its monitor is still paused: every five minutes.
+const PAUSE_POLL: u32 = 5 * 60;
+const SHORTEST_POSTPONEMENT: u32 = 30;
+const LONGEST_POSTPONEMENT: u32 = 24 * 60 * 60;
+/// A postponed alert gives up after this many looks, which is about a week of a paused monitor.
+const MAX_POSTPONEMENTS: u32 = 2_000;
+
 async fn is_left_alone(monitor: &Monitor) -> laravel::Result<bool> {
-    Ok(monitor.paused || maintenance::current().await?.covers(monitor.id))
+    Ok(Quiet::of(monitor).await?.is_some())
 }
 
 /// How long a remind node waits between rounds, or `None` when it follows a monitor that has no reminders set.

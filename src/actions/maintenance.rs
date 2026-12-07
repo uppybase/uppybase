@@ -50,6 +50,18 @@ impl Maintenance {
         self.windows.iter().any(|window| window.covers(monitor_id))
     }
 
+    /// When the last of the windows over a monitor ends, if any is.
+    pub fn ends_for(&self, monitor_id: Uuid) -> Option<Timestamp> {
+        let now = laravel::now().timestamp();
+
+        self.windows
+            .iter()
+            .filter(|window| window.covers(monitor_id))
+            .filter_map(|window| window.next_occurrence(now))
+            .map(|occurrence| occurrence.ends_at)
+            .max()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.windows.is_empty()
     }

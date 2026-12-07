@@ -759,7 +759,7 @@ async fn a_notify_after_the_resolve_says_the_monitor_is_up_again(app: Applicatio
 }
 
 #[laravel::test]
-async fn an_escalation_is_not_sent_while_the_monitor_is_paused_or_under_maintenance(
+async fn an_escalation_waits_for_a_pause_or_maintenance_to_end_and_goes_out_then(
     app: Application,
 ) -> laravel::Result<()> {
     let queue = queue::fake().only::<SendAlert>();
@@ -768,29 +768,145 @@ async fn an_escalation_is_not_sent_while_the_monitor_is_paused_or_under_maintena
     chain.add("escalate", NodeKind::Notify, config(MONITOR_CHANNELS));
     let flow = flow(chain.into_graph()).await?;
     NotificationChannel::factory().create().await?;
+    let escalation = async |run: &FlowRun| {
+        FlowRunStep::query()
+            .filter(FlowRunStep::flow_run_id.eq(run.id) & FlowRunStep::node_id.eq("escalate"))
+            .first_or_fail()
+            .await
+    };
 
     let (mut paused, _, event) = outage("API").await?;
     let (first, first_workflow) = start(&app, &flow, &event).await?;
     update!(paused { paused: true }).await?;
 
-    let (_, _, event) = outage("Shop").await?;
+    let (maintained, _, event) = outage("Shop").await?;
     let (second, second_workflow) = start(&app, &flow, &event).await?;
-    create!(MaintenanceWindow::factory() { all_monitors: true }).await?;
+    let window = create!(MaintenanceWindow::factory() {
+        starts_at: laravel::now(),
+        ends_at: laravel::now().plus(1.hour()),
+    })
+    .await?;
+    window.monitors().sync(&[maintained.id]).await?;
     queue.assert_pushed_times::<SendAlert>(2);
 
     app.travel(15.minutes());
-    first_workflow.advance().await.assert_completed();
-    second_workflow.advance().await.assert_completed();
+    first_workflow.advance().await;
+    second_workflow.advance().await;
 
     queue.assert_pushed_times::<SendAlert>(2);
-    for run in [first, second] {
-        let escalate = FlowRunStep::query()
-            .filter(FlowRunStep::flow_run_id.eq(run.id) & FlowRunStep::node_id.eq("escalate"))
-            .first_or_fail()
-            .await?;
-        assert_eq!(escalate.status, StepStatus::Skipped);
-        assert_eq!(escalate.output, Some(json!({ "reason": "quiet" })));
+    assert_eq!(status(&first).await?, RunStatus::Waiting);
+    let waiting = escalation(&first).await?;
+    assert_eq!(waiting.status, StepStatus::Waiting);
+    assert_eq!(
+        waiting.output,
+        Some(json!({ "postponed_until": null, "reason": "paused" }))
+    );
+    assert_eq!(
+        escalation(&second).await?.output,
+        Some(json!({ "postponed_until": window.ends_at, "reason": "maintenance" }))
+    );
+
+    // A pause has no end to wait for, so the run looks again every five minutes.
+    app.travel(5.minutes());
+    first_workflow.advance().await;
+    queue.assert_pushed_times::<SendAlert>(2);
+
+    update!(paused { paused: false }).await?;
+    app.travel(5.minutes());
+    first_workflow.advance().await.assert_completed();
+    queue.assert_pushed_times::<SendAlert>(3);
+
+    let sent = escalation(&first).await?;
+    assert_eq!(sent.status, StepStatus::Succeeded);
+    assert!(sent.output.is_some_and(
+        |output| output["sent_to"].as_array().map(Vec::len) == Some(1) && output["postponed_until"].is_string()
+    ));
+
+    // The window is over an hour after it began, which is when the other run looks again.
+    second_workflow.advance().await;
+    queue.assert_pushed_times::<SendAlert>(3);
+    app.travel(35.minutes());
+    second_workflow.advance().await.assert_completed();
+    queue.assert_pushed_times::<SendAlert>(4);
+    assert_eq!(
+        AlertDelivery::query()
+            .filter(AlertDelivery::kind.eq(DeliveryKind::Escalation))
+            .count()
+            .await?,
+        2
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_postponed_escalation_lapses_when_the_incident_resolves_meanwhile(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let mut chain = alert_wait_and_follow_up();
+    chain.back_to("wait", "timeout");
+    chain.add("escalate", NodeKind::Notify, config(MONITOR_CHANNELS));
+    let flow = flow(chain.into_graph()).await?;
+    NotificationChannel::factory().create().await?;
+    let (mut monitor, mut incident, event) = outage("API").await?;
+    let (run, workflow) = start(&app, &flow, &event).await?;
+    update!(monitor { paused: true }).await?;
+
+    app.travel(15.minutes());
+    workflow.advance().await;
+    assert_eq!(status(&run).await?, RunStatus::Waiting);
+
+    update!(monitor { paused: false }).await?;
+    resolve(&mut monitor, &mut incident).await?;
+    matching::settle(incident.id).await?;
+
+    let run = FlowRun::find_or_fail(run.id).await?;
+    assert_eq!(run.status, RunStatus::Cancelled);
+    assert_eq!(run.reason.as_deref(), Some("resolved"));
+
+    app.travel(5.minutes());
+    workflow.advance().await;
+    queue.assert_pushed_times::<SendAlert>(1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn reminders_that_kept_quiet_for_a_pause_do_not_use_up_the_ones_asked_for(
+    app: Application,
+) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let flow = flow(
+        alert_and_remind(
+            r#"{ "targets": { "kind": "monitor_channels" }, "interval_seconds": 600, "max_times": 2, "message": null }"#,
+        )
+        .into_graph(),
+    )
+    .await?;
+    NotificationChannel::factory().create().await?;
+    let (mut monitor, _, event) = outage("API").await?;
+    let (run, workflow) = start(&app, &flow, &event).await?;
+
+    update!(monitor { paused: true }).await?;
+    for _ in 0..3 {
+        app.travel(10.minutes());
+        workflow.advance().await;
     }
+    queue.assert_pushed_times::<SendAlert>(1);
+    assert_eq!(status(&run).await?, RunStatus::Waiting);
+
+    update!(monitor { paused: false }).await?;
+    for _ in 0..2 {
+        app.travel(10.minutes());
+        workflow.advance().await;
+    }
+
+    queue.assert_pushed_times::<SendAlert>(3);
+    assert_eq!(status(&run).await?, RunStatus::Completed);
+    let remind = FlowRunStep::query()
+        .filter(FlowRunStep::node_id.eq("remind") & FlowRunStep::handle.eq("done"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(remind.output, Some(json!({ "times": 2 })));
 
     Ok(())
 }
