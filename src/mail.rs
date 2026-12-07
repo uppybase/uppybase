@@ -214,6 +214,57 @@ impl Mailable for AlertsPaused {
     }
 }
 
+/// Tells the admins a channel gave up on an alert after every attempt, and where the alert went instead.
+pub struct ChannelFailed {
+    pub sender: Option<Address>,
+    pub channel: String,
+    pub error: String,
+    pub fallback: Fallback,
+}
+
+/// What became of an alert its channel could not deliver.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fallback {
+    /// Passed to the channel's backup, by name.
+    SentTo(String),
+    /// The backup's limits held it back; it is counted in the backup's next summary.
+    HeldAt(String),
+    /// The channel has no backup that is turned on.
+    Missing,
+    /// The alert was itself a backup's, which is not passed on again.
+    AlreadyBackup,
+}
+
+impl Mailable for ChannelFailed {
+    fn build(&self) -> laravel::Result<Message> {
+        let outcome = match &self.fallback {
+            Fallback::SentTo(backup) => format!("The alert went to {backup} instead."),
+            Fallback::HeldAt(backup) => {
+                format!("The alert went to {backup} instead, whose limit held it back for its next summary.")
+            }
+            Fallback::Missing => "The alert went nowhere else: there is no backup channel.".to_owned(),
+            Fallback::AlreadyBackup => {
+                "The alert was already a backup for another channel, so it went nowhere else.".to_owned()
+            }
+        };
+
+        Ok(from(&self.sender)
+            .subject(format!("{} could not deliver an alert", self.channel))
+            .text(format!(
+                "The channel {} on uppybase at {} could not deliver an alert after every attempt: {}\n\n\
+                 {}\n\n\
+                 This is the only email about this channel for the next hour. Check its settings, \
+                 or choose a backup channel, here:\n\
+                 {}/notifications",
+                self.channel,
+                installation(),
+                self.error,
+                outcome,
+                laravel::config().app.url.trim_end_matches('/'),
+            )))
+    }
+}
+
 fn from(sender: &Option<Address>) -> Message {
     match sender {
         Some(sender) => Message::new().from(sender.clone()),

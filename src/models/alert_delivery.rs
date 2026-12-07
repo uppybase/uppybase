@@ -18,6 +18,8 @@ pub struct AlertDelivery {
     /// Which limit kept a held alert back.
     pub held_by: Option<HoldReason>,
     pub error: Option<String>,
+    /// The delivery whose channel failed, when this one went to that channel's backup instead.
+    pub backup_for_id: Option<Uuid>,
     pub sent_at: Timestamp,
 }
 

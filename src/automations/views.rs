@@ -52,6 +52,8 @@ pub struct DeliveryView {
     pub channel: String,
     pub status: DeliveryStatus,
     pub error: Option<String>,
+    /// The channel that could not deliver the alert, when this delivery is its backup's.
+    pub backup_for: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -354,7 +356,7 @@ pub async fn trace(run: &FlowRun) -> laravel::Result<RunTrace> {
 
 async fn attach_deliveries(run: &FlowRun, steps: &mut [RunStep]) -> laravel::Result<()> {
     let deliveries = scope::deliveries()
-        .filter(AlertDelivery::flow_run_id.eq(run.id) & AlertDelivery::status.ne(DeliveryStatus::Held))
+        .filter(AlertDelivery::flow_run_id.eq(run.id))
         .order_by(AlertDelivery::sent_at.desc())
         .order_by(AlertDelivery::id.desc())
         .get()
@@ -370,8 +372,18 @@ async fn attach_deliveries(run: &FlowRun, steps: &mut [RunStep]) -> laravel::Res
         .into_iter()
         .map(|channel| (channel.id, channel.name))
         .collect();
+    let channel_of = |delivery_id: Uuid| {
+        deliveries
+            .iter()
+            .find(|delivery| delivery.id == delivery_id)
+            .and_then(|delivery| channels.get(&delivery.notification_channel_id))
+            .cloned()
+    };
 
-    for delivery in &deliveries {
+    for delivery in deliveries
+        .iter()
+        .filter(|delivery| delivery.status != DeliveryStatus::Held)
+    {
         let (Some(node_id), Some(channel)) = (&delivery.node_id, channels.get(&delivery.notification_channel_id))
         else {
             continue;
@@ -379,9 +391,14 @@ async fn attach_deliveries(run: &FlowRun, steps: &mut [RunStep]) -> laravel::Res
         let Some(step) = steps.iter_mut().find(|step| step.node_id == *node_id) else {
             continue;
         };
+        let backup_for = delivery.backup_for_id.and_then(channel_of);
 
         // A reminder writes a delivery each round; the newest says how the channel is doing.
-        if step.deliveries.iter().any(|shown| shown.channel == *channel) {
+        if step
+            .deliveries
+            .iter()
+            .any(|shown| shown.channel == *channel && shown.backup_for == backup_for)
+        {
             continue;
         }
 
@@ -389,6 +406,7 @@ async fn attach_deliveries(run: &FlowRun, steps: &mut [RunStep]) -> laravel::Res
             channel: channel.clone(),
             status: delivery.status,
             error: delivery.error.clone(),
+            backup_for,
         });
     }
 

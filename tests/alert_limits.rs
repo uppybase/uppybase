@@ -7,7 +7,7 @@ use app::automations::matching;
 use app::automations::runtime;
 use app::automations::templates::Chain;
 use app::jobs::{MatchFlows, SendAlert};
-use app::mail::{AlertMail, AlertingFailed, AlertsPaused};
+use app::mail::{AlertMail, AlertingFailed, AlertsPaused, ChannelFailed};
 use app::models::{
     AlertDelivery, AlertSummary, AlertingSettings, ChannelConfig, DeliveryKind, DeliveryStatus, Flow, FlowOrigin,
     FlowRun, HoldReason, Incident, Monitor, MonitorStatus, NotificationChannel, RunStatus, User,
@@ -703,6 +703,184 @@ async fn a_reminder_still_being_retried_when_its_incident_resolves_is_dropped(ap
     // A "still down" arriving after "up again" would say the opposite of what is true.
     http.assert_sent_count(0);
     assert!(AlertDelivery::find(delivery.id).await?.is_none());
+
+    Ok(())
+}
+
+async fn queued(channel: &NotificationChannel, backup_for: Option<&AlertDelivery>) -> laravel::Result<AlertDelivery> {
+    create!(AlertDelivery {
+        notification_channel_id: channel.id,
+        kind: DeliveryKind::Reminder,
+        status: DeliveryStatus::Queued,
+        backup_for_id: backup_for.map(|delivery| delivery.id),
+        sent_at: laravel::now(),
+    })
+    .await
+}
+
+async fn backup_of(delivery: &AlertDelivery) -> laravel::Result<Option<AlertDelivery>> {
+    AlertDelivery::query()
+        .filter(AlertDelivery::backup_for_id.eq(delivery.id))
+        .first()
+        .await
+}
+
+#[laravel::test]
+async fn an_alert_its_channel_gives_up_on_goes_to_the_backup_and_the_admins_hear_once(
+    app: Application,
+) -> laravel::Result<()> {
+    let _http = client::fake().with("hooks.example.com/*", 500);
+    let queue = queue::fake().only::<SendAlert>();
+    let mail = mail::fake();
+    let admin = User::factory().create().await?;
+    let backup = channel("Mail", None).await?;
+    let slack = create!(NotificationChannel::factory() {
+        name: "Slack",
+        retry_attempts: 2_i16,
+        backup_channel_id: Some(backup.id),
+    })
+    .await?;
+    let first = queued(&slack, None).await?;
+    let job = |delivery: &AlertDelivery| SendAlert {
+        channel_id: slack.id,
+        alert: Alert::test(),
+        delivery_id: Some(delivery.id),
+    };
+
+    // Only once every attempt failed does the backup get it.
+    app.job(job(&first)).attempt(1).await.assert_failed();
+    assert!(backup_of(&first).await?.is_none());
+
+    app.job(job(&first)).attempt(2).await.assert_failed();
+    assert_eq!(
+        AlertDelivery::find_or_fail(first.id).await?.status,
+        DeliveryStatus::Failed
+    );
+    let passed_on = backup_of(&first).await?.expect("a delivery to the backup");
+    assert_eq!(passed_on.notification_channel_id, backup.id);
+    assert_eq!(passed_on.status, DeliveryStatus::Queued);
+    assert_eq!(passed_on.kind, DeliveryKind::Reminder);
+    queue.assert_pushed_times::<SendAlert>(1);
+    queue.assert_pushed_where::<SendAlert>(|job| {
+        job.channel_id == backup.id && job.delivery_id == Some(passed_on.id) && job.alert.title == Alert::test().title
+    });
+    mail.assert_queued_times::<ChannelFailed>(1);
+    mail.assert_queued_where::<ChannelFailed>(|sent| {
+        sent.has_to(&admin.email)
+            && sent.subject() == "Slack could not deliver an alert"
+            && sent
+                .text()
+                .is_some_and(|text| text.contains("500") && text.contains("The alert went to Mail instead."))
+    });
+
+    // A second failure within the hour is passed on as well, without another email.
+    let second = queued(&slack, None).await?;
+    app.job(job(&second)).attempt(2).await.assert_failed();
+    assert!(backup_of(&second).await?.is_some());
+    queue.assert_pushed_times::<SendAlert>(2);
+    mail.assert_queued_times::<ChannelFailed>(1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_alert_that_was_already_a_backup_goes_no_further(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("hooks.example.com/*", 500);
+    let queue = queue::fake().only::<SendAlert>();
+    let mail = mail::fake();
+    User::factory().create().await?;
+    let pager = channel("Pager", None).await?;
+    let mail_channel = create!(NotificationChannel::factory() {
+        name: "Mail",
+        retry_attempts: 1_i16,
+        backup_channel_id: Some(pager.id),
+    })
+    .await?;
+    let slack = channel("Slack", None).await?;
+    let original = queued(&slack, None).await?;
+    let passed_on = queued(&mail_channel, Some(&original)).await?;
+
+    app.job(SendAlert {
+        channel_id: mail_channel.id,
+        alert: Alert::test(),
+        delivery_id: Some(passed_on.id),
+    })
+    .await
+    .assert_failed();
+
+    assert_eq!(
+        AlertDelivery::find_or_fail(passed_on.id).await?.status,
+        DeliveryStatus::Failed
+    );
+    assert!(backup_of(&passed_on).await?.is_none());
+    queue.assert_nothing_pushed();
+    mail.assert_queued_where::<ChannelFailed>(|sent| {
+        sent.text()
+            .is_some_and(|text| text.contains("already a backup for another channel"))
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_alert_passed_to_a_backup_is_held_by_the_backups_limit(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("hooks.example.com/*", 500);
+    let queue = queue::fake().only::<SendAlert>();
+    let mail = mail::fake();
+    User::factory().create().await?;
+    install_limit(None).await?;
+    let backup = channel("Mail", Some((1, 600))).await?;
+    queued(&backup, None).await?;
+    let slack = create!(NotificationChannel::factory() {
+        name: "Slack",
+        retry_attempts: 1_i16,
+        backup_channel_id: Some(backup.id),
+    })
+    .await?;
+    let failed = queued(&slack, None).await?;
+
+    app.job(SendAlert {
+        channel_id: slack.id,
+        alert: Alert::test(),
+        delivery_id: Some(failed.id),
+    })
+    .await
+    .assert_failed();
+
+    let passed_on = backup_of(&failed).await?.expect("a delivery to the backup");
+    assert_eq!(passed_on.status, DeliveryStatus::Held);
+    assert_eq!(passed_on.held_by, Some(HoldReason::ChannelLimit));
+    queue.assert_nothing_pushed();
+    app.assert_database_count("alert_summaries", 1).await;
+    mail.assert_queued_where::<ChannelFailed>(|sent| {
+        sent.text()
+            .is_some_and(|text| text.contains("whose limit held it back"))
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_alert_whose_channel_has_no_backup_says_so_to_the_admins(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("hooks.example.com/*", 500);
+    let mail = mail::fake();
+    User::factory().create().await?;
+    let slack = create!(NotificationChannel::factory() { name: "Slack", retry_attempts: 1_i16 }).await?;
+    let failed = queued(&slack, None).await?;
+
+    app.job(SendAlert {
+        channel_id: slack.id,
+        alert: Alert::test(),
+        delivery_id: Some(failed.id),
+    })
+    .await
+    .assert_failed();
+
+    assert!(backup_of(&failed).await?.is_none());
+    mail.assert_queued_where::<ChannelFailed>(|sent| {
+        sent.text()
+            .is_some_and(|text| text.contains("there is no backup channel"))
+    });
 
     Ok(())
 }

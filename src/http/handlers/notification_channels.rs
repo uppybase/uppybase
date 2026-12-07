@@ -1,5 +1,6 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::str::Uuid;
 use laravel::validation::Sometimes;
 use serde_json::{Value, json};
 
@@ -36,6 +37,8 @@ pub struct ChannelForm {
     rate_limit: Sometimes<Option<RateLimitForm>>,
     #[validate(between(1, 5), label = "number of attempts")]
     retry_attempts: Option<i16>,
+    /// Left out, a channel keeps its backup; sent as null, it has none.
+    backup_channel_id: Sometimes<Option<Uuid>>,
 }
 
 #[laravel::input]
@@ -58,8 +61,8 @@ pub async fn index() -> laravel::Result<Page> {
     Ok(inertia::render("notifications/Index", props! { channels }))
 }
 
-pub async fn create() -> Page {
-    inertia::render(
+pub async fn create() -> laravel::Result<Page> {
+    Ok(inertia::render(
         "notifications/Create",
         props! {
             channel => json!({
@@ -68,9 +71,11 @@ pub async fn create() -> Page {
                 "enabled": true,
                 "rate_limit": { "count": 30, "window_seconds": 600 },
                 "retry_attempts": 3,
+                "backup_channel_id": null,
             }),
+            backups => backup_options(None).await?,
         },
-    )
+    ))
 }
 
 pub async fn store(Valid(form): Valid<ChannelForm>) -> laravel::Result<Redirect> {
@@ -81,8 +86,11 @@ pub async fn store(Valid(form): Valid<ChannelForm>) -> laravel::Result<Redirect>
     Ok(redirect!(index))
 }
 
-pub async fn edit(channel: NotificationChannel) -> Page {
-    inertia::render("notifications/Edit", props! { channel => form_values(&channel) })
+pub async fn edit(channel: NotificationChannel) -> laravel::Result<Page> {
+    Ok(inertia::render(
+        "notifications/Edit",
+        props! { channel => form_values(&channel), backups => backup_options(Some(channel.id)).await? },
+    ))
 }
 
 pub async fn update(channel: NotificationChannel, Valid(form): Valid<ChannelForm>) -> laravel::Result<Redirect> {
@@ -123,8 +131,22 @@ impl ChannelForm {
                 })
             }),
             retry_attempts: self.retry_attempts,
+            backup_channel_id: self.backup_channel_id.present().copied(),
         }
     }
+}
+
+/// The channels another one may fall back to: every channel but itself.
+async fn backup_options(channel_id: Option<Uuid>) -> laravel::Result<Vec<Value>> {
+    Ok(NotificationChannel::query()
+        .order_by(NotificationChannel::name.asc())
+        .order_by(NotificationChannel::id.asc())
+        .get()
+        .await?
+        .into_iter()
+        .filter(|channel| Some(channel.id) != channel_id)
+        .map(|channel| json!({ "id": channel.id, "name": channel.name, "kind": channel.kind }))
+        .collect())
 }
 
 // The edit form is the one place that sends a channel's secrets back to the browser, so they can be changed...
@@ -136,6 +158,7 @@ fn form_values(channel: &NotificationChannel) -> Value {
         "enabled": channel.enabled,
         "rate_limit": channel.rate_limit(),
         "retry_attempts": channel.retry_attempts,
+        "backup_channel_id": channel.backup_channel_id,
     });
 
     if let (Some(values), Ok(Value::Object(mut config))) =

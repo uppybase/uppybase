@@ -388,3 +388,49 @@ async fn a_channels_limit_and_attempts_are_shown_and_can_be_changed(app: Applica
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_channels_backup_is_shown_and_can_be_set_kept_and_taken_away(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = token_for(&user).await?;
+    let backup = NotificationChannel::factory().create().await?;
+    let channel = NotificationChannel::factory().create().await?;
+    let url = format!("/api/v1/notification-channels/{}", channel.id);
+
+    app.get(&url)
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("backup_channel_id", json!(null));
+
+    app.put(&url)
+        .token(&token)
+        .json(json!({ "name": "Ops", "kind": "webhook", "backup_channel_id": backup.id }))
+        .await
+        .assert_ok()
+        .assert_json_path("backup_channel_id", json!(backup.id));
+
+    // Left out, it stays.
+    app.put(&url)
+        .token(&token)
+        .json(json!({ "name": "Ops", "kind": "webhook" }))
+        .await
+        .assert_ok()
+        .assert_json_path("backup_channel_id", json!(backup.id));
+
+    app.put(&url)
+        .token(&token)
+        .json(json!({ "name": "Ops", "kind": "webhook", "backup_channel_id": channel.id }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["backup_channel_id"]);
+
+    app.put(&url)
+        .token(&token)
+        .json(json!({ "name": "Ops", "kind": "webhook", "backup_channel_id": null }))
+        .await
+        .assert_ok()
+        .assert_json_path("backup_channel_id", json!(null));
+
+    Ok(())
+}

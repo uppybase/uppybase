@@ -69,6 +69,20 @@ impl Limits {
         })
     }
 
+    /// The limits of an alert passed on to a backup channel after its run's step was done: the
+    /// installation's and the channel's.
+    pub async fn outside_a_run() -> laravel::Result<Self> {
+        Ok(Self {
+            settings: AlertingSettings::current().await?,
+            per_run: None,
+            run: FlowRunRef {
+                id: laravel::str::Uuid::nil(),
+                is_test: false,
+            },
+            would_send: Vec::new(),
+        })
+    }
+
     /// Which limit, if any, keeps the next alert to this channel back.
     pub async fn check(&self, channel: &NotificationChannel) -> laravel::Result<Option<HoldReason>> {
         let now = laravel::now().timestamp();

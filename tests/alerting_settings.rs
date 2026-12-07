@@ -34,6 +34,10 @@ async fn the_page_shows_the_limit_how_close_it_is_and_what_each_channel_takes(ap
         retry_attempts: 5_i16,
     })
     .await?;
+    update!(NotificationChannel::query().filter(NotificationChannel::id.eq(ops.id)) {
+        backup_channel_id: Some(pager.id)
+    })
+    .await?;
     let delivery = |kind: DeliveryKind, held_by: Option<HoldReason>, minutes_ago: i64| {
         create!(AlertDelivery {
             notification_channel_id: ops.id,
@@ -87,8 +91,16 @@ async fn the_page_shows_the_limit_how_close_it_is_and_what_each_channel_takes(ap
                     "kind": "webhook",
                     "rate_limit": { "count": 30, "window_seconds": 600 },
                     "retry_attempts": 3,
+                    "backup": "Pager",
                 },
-                { "id": pager.id, "name": "Pager", "kind": "webhook", "rate_limit": null, "retry_attempts": 5 },
+                {
+                    "id": pager.id,
+                    "name": "Pager",
+                    "kind": "webhook",
+                    "rate_limit": null,
+                    "retry_attempts": 5,
+                    "backup": null,
+                },
             ]),
         );
 

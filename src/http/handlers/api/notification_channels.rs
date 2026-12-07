@@ -18,6 +18,8 @@ pub struct ChannelResource {
     /// How many alerts the channel takes per window before further ones are held; null holds nothing back.
     rate_limit: Option<RateLimit>,
     retry_attempts: i16,
+    /// The channel an alert goes to when this one could not deliver it; null when there is none.
+    backup_channel_id: Option<Uuid>,
     created_at: Timestamp,
     updated_at: Timestamp,
 }
@@ -28,6 +30,7 @@ impl ChannelResource {
             destination: destination(&channel.config),
             rate_limit: channel.rate_limit(),
             retry_attempts: channel.retry_attempts,
+            backup_channel_id: channel.backup_channel_id,
             id: channel.id,
             name: channel.name,
             kind: channel.kind,

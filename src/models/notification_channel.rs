@@ -26,6 +26,8 @@ pub struct NotificationChannel {
     /// How often one alert is tried before it counts as failed.
     #[default]
     pub retry_attempts: i16,
+    /// Where an alert goes when this channel could not deliver it after every attempt.
+    pub backup_channel_id: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
