@@ -151,10 +151,14 @@ struct At<'a> {
     escalated: bool,
 }
 
+// The run's own steps. A node's steps are named after its id, which holds no colon, so these stay apart.
+const LOAD: &str = ":load";
+const FINISH: &str = ":finish";
+
 /// Walks the graph from its trigger. Several nodes on one handle run one after another, top to bottom.
 pub async fn run(flow_run_id: Uuid, driver: &Driver<'_>) -> laravel::Result<()> {
     let loaded = driver
-        .step("load".into(), Box::pin(load(flow_run_id, driver.workflow_run_id())))
+        .step(LOAD.into(), Box::pin(load(flow_run_id, driver.workflow_run_id())))
         .await?;
     let Some(plan) = loaded else {
         return Ok(());
@@ -201,7 +205,7 @@ pub async fn run(flow_run_id: Uuid, driver: &Driver<'_>) -> laravel::Result<()> 
         );
     }
 
-    driver.step("finish".into(), Box::pin(finish(flow_run_id))).await
+    driver.step(FINISH.into(), Box::pin(finish(flow_run_id))).await
 }
 
 /// What a step does at its node.

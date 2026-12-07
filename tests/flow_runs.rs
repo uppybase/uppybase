@@ -700,3 +700,24 @@ async fn a_branch_beside_a_wait_is_not_past_the_resolve_the_wait_saw(app: Applic
 
     Ok(())
 }
+
+#[laravel::test]
+async fn nodes_may_be_called_what_the_run_calls_its_own_steps(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let mut chain = Chain::default();
+    chain.add("load", NodeKind::MonitorDown, None);
+    chain.add("finish", NodeKind::Notify, config(MONITOR_CHANNELS));
+    let flow = flow(chain.into_graph()).await?;
+    NotificationChannel::factory().create().await?;
+    let (_, _, event) = outage("API").await?;
+
+    let (run, workflow) = start(&app, &flow, &event).await?;
+
+    workflow.assert_completed();
+    let run = FlowRun::find_or_fail(run.id).await?;
+    assert_eq!(run.error, None);
+    assert_eq!(run.status, RunStatus::Completed);
+    queue.assert_pushed_times::<SendAlert>(1);
+
+    Ok(())
+}
