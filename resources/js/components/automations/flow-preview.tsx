@@ -16,8 +16,11 @@ export function FlowPreview({
     options?: EditorOptions;
 }) {
     return (
-        <ReactFlowProvider>
-            <FlowCanvas graph={graph} catalog={catalog} options={options} compact />
-        </ReactFlowProvider>
+        // A picture only: the card around it names the flow, and its steps would be read out twice.
+        <div aria-hidden className="contents" inert>
+            <ReactFlowProvider>
+                <FlowCanvas graph={graph} catalog={catalog} options={options} compact />
+            </ReactFlowProvider>
+        </div>
     );
 }

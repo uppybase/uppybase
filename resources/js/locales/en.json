@@ -1428,7 +1428,7 @@
             },
             "remind_until_resolved": {
                 "title": "Remind until resolved",
-                "description": "Alert, then keep reminding every hour until it is fixed."
+                "description": "Alert, then keep reminding every 30 minutes until it is fixed."
             },
             "escalate_after": {
                 "title": "Escalate if it lasts",
