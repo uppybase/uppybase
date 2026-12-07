@@ -7,7 +7,7 @@ use crate::config::retention::Retention;
 
 const CHUNK: i64 = 5_000;
 
-/// Deletes raw check results and daily rollups that have outlived their retention.
+/// Deletes raw check results, daily rollups and log entries that have outlived their retention.
 /// Raw results go a chunk per statement and monitor, so each delete is short and walks the `(monitor_id, checked_at)` index.
 pub async fn prune() -> laravel::Result<()> {
     let results_cutoff = results_cutoff()?;
@@ -40,7 +40,31 @@ pub async fn prune() -> laravel::Result<()> {
         .delete()
         .await?;
 
-    Ok(())
+    prune_log().await
+}
+
+/// Entries about checks and alerts go first; who did what is kept longer.
+async fn prune_log() -> laravel::Result<()> {
+    let operational_cutoff = cutoff(laravel::config().section::<Retention>().log_days)?;
+    let audit_cutoff = cutoff(laravel::config().section::<Retention>().audit_log_days)?;
+    let chunk = CHUNK;
+
+    loop {
+        let deleted = db::query!(
+            "DELETE FROM log_entries WHERE id IN (
+                 SELECT id FROM log_entries
+                 WHERE (category IN ('check', 'alert') AND created_at < {operational_cutoff})
+                    OR (category NOT IN ('check', 'alert') AND created_at < {audit_cutoff})
+                 LIMIT {chunk}
+             )"
+        )
+        .delete()
+        .await?;
+
+        if deleted < CHUNK as u64 {
+            return Ok(());
+        }
+    }
 }
 
 /// The first UTC day whose raw results are kept in full; everything before it is pruned.

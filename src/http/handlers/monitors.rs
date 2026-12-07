@@ -10,6 +10,7 @@ use crate::actions::domains;
 use crate::actions::engine;
 use crate::actions::groups;
 use crate::actions::hosts;
+use crate::actions::logs::{self, Event};
 use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
 use crate::actions::tags::TagChoice;
@@ -431,6 +432,7 @@ pub async fn store(Valid(form): Valid<MonitorForm>) -> laravel::Result<Redirect>
     form.reject_unknown_host(&settings.probe, None).await?;
     let monitor = monitor_actions::create(settings).await?;
 
+    logs::record(Event::MonitorCreated).on(&monitor).await?;
     toast::success("monitor_created", &monitor.name)?;
 
     // A new push monitor lands on its edit page, the only place that shows the heartbeat URL...
@@ -474,14 +476,17 @@ pub async fn update(monitor: Monitor, Valid(form): Valid<MonitorForm>) -> larave
     form.reject_unknown_host(&settings.probe, Some(&monitor.probe)).await?;
     let monitor = monitor_actions::update(monitor, settings).await?;
 
+    logs::record(Event::MonitorUpdated).on(&monitor).await?;
     toast::success("monitor_updated", &monitor.name)?;
 
     Ok(redirect!(index))
 }
 
 pub async fn destroy(monitor: Monitor) -> laravel::Result<Redirect> {
+    let entry = logs::record(Event::MonitorDeleted).on(&monitor);
     toast::success("monitor_deleted", &monitor.name)?;
     monitor_actions::delete(monitor).await?;
+    entry.await?;
 
     Ok(redirect!(index))
 }

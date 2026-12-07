@@ -18,6 +18,7 @@ pub mod heartbeats;
 pub mod incidents;
 pub mod invitation_resends;
 pub mod invitations;
+pub mod logs;
 pub mod mail_settings;
 pub mod mail_settings_tests;
 pub mod maintenance_windows;

@@ -7,6 +7,7 @@ use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::validation::{ValidRequest, invalid};
 
+use crate::actions::logs::{self, Actor, Event};
 use crate::http::handlers::{dashboard, setup, two_factor_challenges};
 use crate::models::User;
 
@@ -35,12 +36,14 @@ pub async fn create() -> laravel::Result<Response> {
 }
 
 pub async fn store(auth: Auth<User>, session: Session, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
-    let key = throttle_key(&login.email, login.request().ip());
+    let ip = login.request().ip();
+    let key = throttle_key(&login.email, ip);
 
     rate_limit::check(&key, LOGIN_LIMIT).await??;
 
     let Some(user) = auth.validate(&login.email, &login.password).await? else {
         rate_limit::hit(&key, LOGIN_LIMIT).await?;
+        record_failure(&login.email, ip).await?;
         invalid!(email => "These credentials do not match our records.");
     };
 
@@ -53,16 +56,28 @@ pub async fn store(auth: Auth<User>, session: Session, login: ValidRequest<Login
 
     rate_limit::clear(&key).await?;
     auth.login(&user).remember(login.remember).await?;
+    logs::record(Event::SignedIn).by(Actor::user(&user, ip)).await?;
 
     Ok(Redirect::intended(dashboard::show, ()))
 }
 
 pub async fn destroy(auth: Auth<User>, inertia: Inertia) -> laravel::Result<Redirect> {
+    logs::record(Event::SignedOut).await?;
     auth.logout().await?;
 
     inertia.clear_history();
 
     Ok(redirect!(create))
+}
+
+/// The address that was typed is only kept when it is someone's: people now and then type their password there.
+async fn record_failure(email: &str, ip: IpAddr) -> laravel::Result<()> {
+    let entry = logs::record(Event::SignInFailed).by(Actor::unknown(ip));
+
+    match User::first_where(User::email.eq(email)).await? {
+        Some(user) => entry.on(&user).await,
+        None => entry.await,
+    }
 }
 
 pub fn throttle_key(email: &str, ip: IpAddr) -> String {

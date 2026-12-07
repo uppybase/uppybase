@@ -3,6 +3,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
+use crate::actions::logs::{self, Event};
 use crate::actions::notification_channels as channel_actions;
 use crate::http::handlers::notification_channels::ChannelForm;
 use crate::models::{ChannelConfig, ChannelKind, NotificationChannel};
@@ -45,6 +46,7 @@ pub async fn index() -> laravel::Result<Json<Vec<ChannelResource>>> {
 
 pub async fn store(Valid(form): Valid<ChannelForm>) -> laravel::Result<(StatusCode, Json<ChannelResource>)> {
     let channel = channel_actions::create(form.settings()).await?;
+    logs::record(Event::ChannelCreated).on(&channel).await?;
 
     Ok((StatusCode::CREATED, Json(ChannelResource::new(channel))))
 }
@@ -61,12 +63,15 @@ pub async fn update(
     settings.destination = settings.destination.filter(|destination| !destination.is_empty());
 
     let channel = channel_actions::update(notification_channel, settings).await?;
+    logs::record(Event::ChannelUpdated).on(&channel).await?;
 
     Ok(Json(ChannelResource::new(channel)))
 }
 
 pub async fn destroy(notification_channel: NotificationChannel) -> laravel::Result<StatusCode> {
+    let entry = logs::record(Event::ChannelDeleted).on(&notification_channel);
     notification_channel.delete().await?;
+    entry.await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

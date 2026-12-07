@@ -3,6 +3,7 @@ use laravel::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::actions::logs::{self, Event};
 use crate::actions::monitor_sources;
 use crate::actions::monitor_transfer::{self, Entry};
 use crate::http::toast;
@@ -48,6 +49,7 @@ pub async fn create() -> laravel::Result<Page> {
 pub async fn store(Valid(file): Valid<ImportFile>) -> laravel::Result<Redirect> {
     let imported = monitor_transfer::import(file.entries()).await?;
 
+    logs::record(Event::MonitorsImported).with("count", imported).await?;
     toast::success("monitors_imported", &imported.to_string())?;
 
     Ok(Redirect::back())

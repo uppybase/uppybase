@@ -12,7 +12,8 @@
         "settings": "Settings",
         "menu": "Menu",
         "version": "Version {version}",
-        "incidents": "Incidents"
+        "incidents": "Incidents",
+        "logs": "Logs"
     },
     "theme": {
         "label": "Theme",
@@ -1503,6 +1504,193 @@
                 "uppybase": "uppybase export",
                 "uptime_kuma": "Uptime Kuma backup",
                 "uptimerobot": "UptimeRobot monitors"
+            }
+        }
+    },
+    "logs": {
+        "title": "Logs",
+        "description": "What happened and who did it: actions, changes and what monitoring noticed.",
+        "tabs": {
+            "label": "Show",
+            "all": "All",
+            "check": "Checks",
+            "alert": "Alerts",
+            "change": "Changes",
+            "team": "Team",
+            "api": "API",
+            "system": "System"
+        },
+        "filters": {
+            "label": "Filter the log",
+            "level": "Level",
+            "allLevels": "All levels",
+            "period": "Period",
+            "allTime": "All time",
+            "search": "Search by name",
+            "clear": "Clear"
+        },
+        "levels": {
+            "info": "Info",
+            "warning": "Warning",
+            "error": "Error"
+        },
+        "periods": {
+            "24h": "Last 24 hours",
+            "7d": "Last 7 days",
+            "30d": "Last 30 days"
+        },
+        "columns": {
+            "time": "Time",
+            "level": "Level",
+            "event": "What happened",
+            "actor": "By"
+        },
+        "actors": {
+            "system": "uppybase",
+            "unknown": "Not signed in",
+            "api_key": "API key {name}"
+        },
+        "empty": {
+            "title": "Nothing logged yet",
+            "description": "Entries show up here from the moment something happens.",
+            "filtered": "Nothing matches these filters."
+        },
+        "pagination": {
+            "newer": "Newer",
+            "older": "Older"
+        },
+        "retention": "Entries about checks and alerts are kept for {operational} days, everything else for {audit} days.",
+        "details": {
+            "show": "Details",
+            "ip": "IP address",
+            "cause": "Cause",
+            "error": "Error",
+            "names": "Monitors",
+            "role": "Role",
+            "access": "Access",
+            "file": "File",
+            "destination": "Destination",
+            "group": "Group",
+            "alert": "Alert",
+            "monitor": "Monitor",
+            "expires_at": "Expires",
+            "step": "Step",
+            "count": "Count",
+            "delivered": "Delivered",
+            "team": "Team key",
+            "incident_id": "Incident",
+            "truncated": "Details left out"
+        },
+        "deleted": "deleted",
+        "events": {
+            "monitor": {
+                "down": "{subject} went down",
+                "recovered": "{subject} recovered",
+                "created": "Created monitor {subject}",
+                "updated": "Changed monitor {subject}",
+                "deleted": "Deleted monitor {subject}",
+                "paused": "Paused {subject}",
+                "resumed": "Resumed {subject}",
+                "checked": "Started a check of {subject}"
+            },
+            "certificate": {
+                "expiring": "The certificate of {subject} expires soon",
+                "renewed": "The certificate of {subject} was renewed"
+            },
+            "alert": {
+                "sent": "Alert sent to {subject}",
+                "failed": "Alert to {subject} failed"
+            },
+            "monitors": {
+                "deleted": "Deleted {count} monitors",
+                "paused": "Paused {count} monitors",
+                "resumed": "Resumed {count} monitors",
+                "grouped": "Moved {count} monitors to another group",
+                "tagged": "Tagged {count} monitors",
+                "imported": "Imported {count} monitors",
+                "exported": "Exported the monitors"
+            },
+            "group": {
+                "created": "Created group {subject}",
+                "updated": "Changed group {subject}",
+                "deleted": "Deleted group {subject}",
+                "paused": "Paused group {subject}",
+                "resumed": "Resumed group {subject}"
+            },
+            "tag": {
+                "created": "Created tag {subject}",
+                "updated": "Changed tag {subject}",
+                "deleted": "Deleted tag {subject}"
+            },
+            "environment": {
+                "updated": "Changed environment {subject}",
+                "deleted": "Deleted environment {subject}"
+            },
+            "status_page": {
+                "created": "Created status page {subject}",
+                "updated": "Changed status page {subject}",
+                "deleted": "Deleted status page {subject}"
+            },
+            "announcement": {
+                "created": "Posted announcement {subject}",
+                "updated": "Changed announcement {subject}",
+                "deleted": "Deleted announcement {subject}"
+            },
+            "channel": {
+                "created": "Created channel {subject}",
+                "updated": "Changed channel {subject}",
+                "deleted": "Deleted channel {subject}",
+                "tested": "Sent a test notification to {subject}"
+            },
+            "maintenance": {
+                "created": "Planned maintenance {subject}",
+                "updated": "Changed maintenance {subject}",
+                "deleted": "Deleted maintenance {subject}"
+            },
+            "auth": {
+                "signed_in": "Signed in",
+                "sign_in_failed": "Failed sign-in for {subject}",
+                "signed_out": "Signed out",
+                "password_changed": "Changed their password",
+                "password_reset": "Reset the password of {subject}"
+            },
+            "two_factor": {
+                "enabled": "Turned on two-factor authentication",
+                "disabled": "Turned off two-factor authentication",
+                "reset": "Reset two-factor authentication for {subject}",
+                "recovery_codes_regenerated": "Made new recovery codes"
+            },
+            "invitation": {
+                "sent": "Invited {subject}",
+                "resent": "Sent the invitation to {subject} again",
+                "revoked": "Revoked the invitation of {subject}",
+                "accepted": "Accepted the invitation for {subject}"
+            },
+            "user": {
+                "role_changed": "Changed the role of {subject}",
+                "removed": "Removed {subject} from the team"
+            },
+            "api_key": {
+                "created": "Created API key {subject}",
+                "rotated": "Rotated API key {subject}",
+                "revoked": "Revoked API key {subject}",
+                "expiring": "API key {subject} expires soon"
+            },
+            "setup": {
+                "completed": "Finished setting up uppybase"
+            },
+            "backup": {
+                "created": "Backup made",
+                "failed": "Backup failed",
+                "restored": "A backup was restored",
+                "downloaded": "Downloaded a backup",
+                "settings_updated": "Changed the backup settings",
+                "recovery_key_revealed": "Revealed the backup recovery key"
+            },
+            "mail": {
+                "settings_updated": "Changed the mail settings",
+                "settings_removed": "Removed the mail settings",
+                "tested": "Sent a test email"
             }
         }
     }

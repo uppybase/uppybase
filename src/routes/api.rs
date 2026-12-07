@@ -9,7 +9,7 @@ use crate::http::handlers::api::{
     monitor_uptime, monitors, notification_channel_tests, notification_channels, openapi, status_pages,
 };
 use crate::http::handlers::heartbeats;
-use crate::http::middleware::require_write_access;
+use crate::http::middleware::{identify_api_key, require_write_access};
 
 pub fn routes(route: &mut Router) {
     route.get("/version", async || {
@@ -25,6 +25,7 @@ pub fn routes(route: &mut Router) {
     route
         .prefix("/v1")
         .middleware(Authenticate::via::<ApiKeys>())
+        .middleware(identify_api_key)
         .middleware(Throttle::per_minute(120))
         .group(|route| {
             route.get("/monitors", monitors::index);

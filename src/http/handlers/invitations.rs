@@ -5,6 +5,7 @@ use laravel::validation::invalid;
 use serde_json::json;
 
 use crate::actions::invitations;
+use crate::actions::logs::{self, Event};
 use crate::http::handlers::users;
 use crate::http::toast;
 use crate::models::{Invitation, Role, User};
@@ -43,6 +44,10 @@ pub async fn store(
     .await?;
 
     let url = invitations::send(&invitation, &token, &inviter).await?;
+    logs::record(Event::InvitationSent)
+        .on(&invitation)
+        .with("role", invitation.role)
+        .await?;
 
     // Besides the email, the link exists only in this one response; afterwards only the token's hash is known...
     inertia::flash("invitation", json!({ "email": form.email, "url": url }))?;
@@ -51,8 +56,10 @@ pub async fn store(
 }
 
 pub async fn destroy(invitation: Invitation) -> laravel::Result<Redirect> {
+    let entry = logs::record(Event::InvitationRevoked).on(&invitation);
     toast::info("invitation_revoked", &invitation.email)?;
     invitation.delete().await?;
+    entry.await?;
 
     Ok(redirect!(users::index))
 }

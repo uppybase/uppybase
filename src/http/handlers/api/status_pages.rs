@@ -3,6 +3,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
+use crate::actions::logs::{self, Event};
 use crate::actions::status_pages as status_page_actions;
 use crate::http::handlers::status_pages::StatusPageForm;
 use crate::http::handlers::{public_status_pages, status_page_badges};
@@ -78,6 +79,7 @@ pub async fn index() -> laravel::Result<Json<Vec<StatusPageResource>>> {
 
 pub async fn store(Valid(form): Valid<StatusPageForm>) -> laravel::Result<(StatusCode, Json<StatusPageResource>)> {
     let page = status_page_actions::create(form.settings()).await?;
+    logs::record(Event::StatusPageCreated).on(&page).await?;
 
     Ok((StatusCode::CREATED, Json(StatusPageResource::load(page).await?)))
 }
@@ -91,12 +93,15 @@ pub async fn update(
     Valid(form): Valid<StatusPageForm>,
 ) -> laravel::Result<Json<StatusPageResource>> {
     let page = status_page_actions::update(status_page, form.settings()).await?;
+    logs::record(Event::StatusPageUpdated).on(&page).await?;
 
     Ok(Json(StatusPageResource::load(page).await?))
 }
 
 pub async fn destroy(status_page: StatusPage) -> laravel::Result<StatusCode> {
+    let entry = logs::record(Event::StatusPageDeleted).on(&status_page);
     status_page_actions::delete(status_page).await?;
+    entry.await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -2,6 +2,7 @@ use laravel::inertia;
 use laravel::model::update;
 use laravel::prelude::*;
 
+use crate::actions::logs::{self, Event};
 use crate::http::handlers::api_keys;
 use crate::models::{ApiKey, KeyLifetime, User};
 
@@ -36,6 +37,7 @@ pub async fn store(
         last_used_at: None,
     })
     .await?;
+    logs::record(Event::ApiKeyRotated).on(&api_key).await?;
 
     // The token exists only in this one response; afterwards only its hash is known...
     inertia::flash("apiKey", serde_json::json!({ "name": api_key.name, "token": token }))?;

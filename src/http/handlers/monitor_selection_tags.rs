@@ -1,7 +1,9 @@
 use laravel::prelude::*;
 use laravel::str::Uuid;
 
+use crate::actions::logs::{self, Event};
 use crate::actions::tags::{self, TagChoice};
+use crate::http::handlers::monitor_selections;
 use crate::http::toast;
 use crate::models::Monitor;
 
@@ -33,6 +35,10 @@ pub async fn store(Valid(addition): Valid<TagAddition>) -> laravel::Result<Redir
         monitor.tags().sync(&ids).await?;
     }
 
+    logs::record(Event::MonitorsTagged)
+        .with("count", monitors.len())
+        .with("names", monitor_selections::names(&monitors))
+        .await?;
     toast::success("monitors_tagged", &monitors.len().to_string())?;
 
     Ok(Redirect::back())

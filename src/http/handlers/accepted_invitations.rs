@@ -3,7 +3,9 @@ use laravel::hash::Password;
 use laravel::inertia::{self, Page, props};
 use laravel::model::create;
 use laravel::prelude::*;
+use laravel::validation::ValidRequest;
 
+use crate::actions::logs::{self, Actor, Event};
 use crate::http::handlers::dashboard;
 use crate::models::{Invitation, User};
 
@@ -28,7 +30,7 @@ pub async fn create(Params(token): Params<String>) -> laravel::Result<Page> {
 pub async fn store(
     auth: Auth<User>,
     Params(token): Params<String>,
-    Valid(form): Valid<NewAccount>,
+    form: ValidRequest<NewAccount>,
 ) -> laravel::Result<Redirect> {
     let invitation = Invitation::open(&token).await?.or_abort(404)?;
 
@@ -41,7 +43,11 @@ pub async fn store(
     })
     .await?;
 
+    let entry = logs::record(Event::InvitationAccepted)
+        .by(Actor::user(&user, form.request().ip()))
+        .on(&invitation);
     invitation.delete().await?;
+    entry.await?;
     auth.login(&user).await?;
 
     Ok(redirect!(dashboard::show))

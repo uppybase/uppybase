@@ -6,7 +6,7 @@ use laravel::session::StartSession;
 use crate::http::handlers::{
     accepted_invitations, announcements, api_key_rotations, api_keys, api_reference, backup_bucket_tests,
     backup_downloads, backup_recovery_keys, backup_settings, backups, command_palette, dashboard, environments,
-    group_pauses, groups, incidents, invitation_resends, invitations, mail_settings, mail_settings_tests,
+    group_pauses, groups, incidents, invitation_resends, invitations, logs, mail_settings, mail_settings_tests,
     maintenance_windows, monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
     monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors,
     notification_channel_tests, notification_channels, onboarding_dismissals, password_reset_links, password_resets,
@@ -14,7 +14,7 @@ use crate::http::handlers::{
     setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags, two_factor, two_factor_challenges,
     two_factor_confirmations, user_two_factor, users,
 };
-use crate::http::middleware::require_admin;
+use crate::http::middleware::{identify_user, require_admin};
 
 pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -34,7 +34,7 @@ pub fn routes(route: &mut Router) {
         route.post("/join/{token}", accepted_invitations::store);
     });
 
-    route.middleware(Authenticate).group(|route| {
+    route.middleware(Authenticate).middleware(identify_user).group(|route| {
         route.get("/", dashboard::show);
         route.get("/monitors", monitors::index);
         route.get("/monitors/{monitor}", monitors::show);
@@ -100,6 +100,8 @@ fn admin_routes(route: &mut Router) {
     route.delete("/monitor-selection/pause", monitor_selection_pauses::destroy);
     route.put("/monitor-selection/group", monitor_selection_groups::update);
     route.post("/monitor-selection/tags", monitor_selection_tags::store);
+
+    route.get("/logs", logs::index);
 
     route.get("/notifications", notification_channels::index);
     route.get("/notifications/create", notification_channels::create);

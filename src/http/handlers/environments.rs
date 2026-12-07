@@ -5,6 +5,7 @@ use laravel::validation::invalid;
 use serde_json::{Value, json};
 
 use crate::actions::environments;
+use crate::actions::logs::{self, Event};
 use crate::http::toast;
 use crate::models::{MonitorEnvironment, TagColor};
 
@@ -58,6 +59,7 @@ pub async fn update(
     })
     .await?;
 
+    logs::record(Event::EnvironmentUpdated).on(&monitor_environment).await?;
     toast::success("environment_updated", &monitor_environment.name)?;
 
     Ok(redirect!(index))
@@ -65,8 +67,10 @@ pub async fn update(
 
 /// Its monitors keep running untouched; they only lose the environment.
 pub async fn destroy(monitor_environment: MonitorEnvironment) -> laravel::Result<Redirect> {
+    let entry = logs::record(Event::EnvironmentDeleted).on(&monitor_environment);
     toast::success("environment_deleted", &monitor_environment.name)?;
     monitor_environment.delete().await?;
+    entry.await?;
 
     Ok(redirect!(index))
 }

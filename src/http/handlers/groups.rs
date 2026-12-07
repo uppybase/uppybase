@@ -6,6 +6,7 @@ use laravel::validation::invalid;
 use serde_json::{Value, json};
 
 use crate::actions::groups;
+use crate::actions::logs::{self, Event};
 use crate::http::toast;
 use crate::models::{Monitor, MonitorGroup};
 
@@ -45,7 +46,8 @@ pub async fn store(Valid(form): Valid<GroupForm>) -> laravel::Result<Redirect> {
     let name = form.name.trim();
     ensure_name_is_free(name, None).await?;
 
-    create!(MonitorGroup { name }).await?;
+    let group = create!(MonitorGroup { name }).await?;
+    logs::record(Event::GroupCreated).on(&group).await?;
 
     toast::success("group_created", name)?;
 
@@ -58,6 +60,7 @@ pub async fn update(mut monitor_group: MonitorGroup, Valid(form): Valid<GroupFor
 
     update!(monitor_group { name }).await?;
 
+    logs::record(Event::GroupUpdated).on(&monitor_group).await?;
     toast::success("group_updated", &monitor_group.name)?;
 
     Ok(redirect!(index))
@@ -65,8 +68,10 @@ pub async fn update(mut monitor_group: MonitorGroup, Valid(form): Valid<GroupFor
 
 /// Its monitors keep running untouched; they only leave the group.
 pub async fn destroy(monitor_group: MonitorGroup) -> laravel::Result<Redirect> {
+    let entry = logs::record(Event::GroupDeleted).on(&monitor_group);
     toast::success("group_deleted", &monitor_group.name)?;
     monitor_group.delete().await?;
+    entry.await?;
 
     Ok(redirect!(index))
 }

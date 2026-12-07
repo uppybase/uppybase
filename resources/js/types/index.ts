@@ -333,3 +333,24 @@ export interface ApiKey {
     created_by?: { name: string } | null;
     user?: { name: string } | null;
 }
+
+export type LogLevel = 'info' | 'warning' | 'error';
+
+/** One line of the log: what happened, who did it and what it was about. */
+export interface LogEntry {
+    id: string;
+    level: LogLevel;
+    category: 'check' | 'alert' | 'change' | 'team' | 'system';
+    /** A stable key such as `monitor.paused`, translated under `logs.events`. */
+    event: string;
+    actor_kind: 'user' | 'api_key' | 'system' | 'unknown';
+    actor_id: string | null;
+    actor_name: string | null;
+    subject_kind: string | null;
+    subject_id: string | null;
+    /** The name as it was when this happened; the subject may be renamed or gone since. */
+    subject_name: string | null;
+    ip: string | null;
+    context: Record<string, unknown>;
+    created_at: string;
+}

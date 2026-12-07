@@ -7,6 +7,7 @@ use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
 use serde::{Deserialize, Serialize};
 
+use crate::actions::logs::{self, Actor, Event};
 use crate::http::handlers::dashboard;
 use crate::http::handlers::sessions::{self, LOGIN_LIMIT};
 use crate::models::User;
@@ -63,14 +64,25 @@ pub async fn store(
 
         return Ok(redirect!(sessions::create));
     };
-    let key = sessions::throttle_key(&pending.email, challenge.request().ip());
+    let ip = challenge.request().ip();
+    let key = sessions::throttle_key(&pending.email, ip);
 
     rate_limit::check(&key, LOGIN_LIMIT).await??;
 
-    let user = match User::find(pending.user_id).await? {
+    let user = User::find(pending.user_id).await?;
+    let user = match user {
         Some(user) if user.redeem_two_factor_code(&challenge.code).await? => user,
-        _ => {
+        user => {
             rate_limit::hit(&key, LOGIN_LIMIT).await?;
+
+            if let Some(user) = user {
+                logs::record(Event::SignInFailed)
+                    .by(Actor::unknown(ip))
+                    .on(&user)
+                    .with("step", "two_factor")
+                    .await?;
+            }
+
             invalid!(code => "This code is not valid.");
         }
     };
@@ -78,6 +90,7 @@ pub async fn store(
     session.forget(PENDING);
     rate_limit::clear(&key).await?;
     auth.login(&user).remember(pending.remember).await?;
+    logs::record(Event::SignedIn).by(Actor::user(&user, ip)).await?;
 
     Ok(Redirect::intended(dashboard::show, ()))
 }

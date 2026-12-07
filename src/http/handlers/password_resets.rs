@@ -2,7 +2,9 @@ use laravel::auth::Passwords;
 use laravel::hash::Password;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::validation::ValidRequest;
 
+use crate::actions::logs::{self, Actor, Event};
 use crate::http::handlers::sessions;
 use crate::http::toast;
 use crate::models::User;
@@ -37,8 +39,15 @@ pub async fn create(
 }
 
 /// Signs the person out everywhere but doesn't log them in, so two-factor authentication still asks for its code.
-pub async fn store(passwords: Passwords<User>, Valid(form): Valid<NewPassword>) -> laravel::Result<Redirect> {
+pub async fn store(passwords: Passwords<User>, form: ValidRequest<NewPassword>) -> laravel::Result<Redirect> {
     passwords.reset(&form.email, &form.token, &form.password).await?;
+
+    if let Some(user) = User::first_where(User::email.eq(&form.email)).await? {
+        logs::record(Event::PasswordReset)
+            .by(Actor::unknown(form.request().ip()))
+            .on(&user)
+            .await?;
+    }
 
     toast::success("password_reset", &form.email)?;
 

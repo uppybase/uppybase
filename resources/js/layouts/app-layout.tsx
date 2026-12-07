@@ -28,7 +28,7 @@ const navigation = [
     { href: '/incidents', label: t('nav.incidents'), section: '/incidents', adminOnly: false },
     { href: '/maintenance', label: t('nav.maintenance'), section: '/maintenance', adminOnly: false },
     { href: '/notifications', label: t('nav.notifications'), section: '/notifications', adminOnly: true },
-    { href: '/settings', label: t('nav.settings'), section: '/settings', adminOnly: false },
+    { href: '/logs', label: t('nav.logs'), section: '/logs', adminOnly: true },
 ];
 
 export function AppLayout({ children }: { children: ReactNode }) {

@@ -7,6 +7,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::actions::logs::{self, Event};
 use crate::http::handlers::monitors;
 use crate::mail::{self, AlertMail};
 use crate::models::{AlertDelivery, ChannelConfig, Incident, Monitor, MonitorStatus, NotificationChannel, Probe};
@@ -273,13 +274,26 @@ pub async fn deliver(channel: &NotificationChannel, alert: &Alert) -> laravel::R
     Ok(())
 }
 
-/// Notes on the incident that its alert reached the channel, or with `error` that it never did.
-/// Alerts that belong to no incident, such as a certificate warning, are not kept.
+/// Notes in the log and on the incident that an alert reached the channel, or with `error` that it never did.
+/// Alerts that belong to no incident, such as a certificate warning, only reach the log.
 pub async fn record(
     channel: &NotificationChannel,
     alert: &Alert,
     error: Option<&laravel::Error>,
 ) -> laravel::Result<()> {
+    let error = error.map(|error| without_secrets(&channel.config, &error.to_string()));
+    let event = match error {
+        Some(_) => Event::AlertFailed,
+        None => Event::AlertSent,
+    };
+    logs::record(event)
+        .by_system()
+        .on(channel)
+        .with("alert", &alert.event)
+        .with("monitor", &alert.monitor)
+        .with("error", &error)
+        .await?;
+
     let Some(incident_id) = alert.incident_id else {
         return Ok(());
     };
@@ -295,7 +309,7 @@ pub async fn record(
         channel_name: channel.name.clone(),
         channel_kind: channel.kind,
         event: alert.event.clone(),
-        error: error.map(|error| without_secrets(&channel.config, &error.to_string())),
+        error,
         created_at: laravel::now(),
     })
     .await?;

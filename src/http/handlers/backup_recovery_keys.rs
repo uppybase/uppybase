@@ -3,6 +3,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde_json::json;
 
+use crate::actions::logs::{self, Event};
 use crate::models::User;
 
 #[laravel::input]
@@ -35,6 +36,8 @@ pub async fn store(
     let Some(key) = &laravel::config().app.key else {
         return Err(laravel::abort(404));
     };
+
+    logs::record(Event::RecoveryKeyRevealed).await?;
 
     // Answered directly rather than flashed, so the key is never written to the session store.
     Ok(Json(json!({ "key": key }))

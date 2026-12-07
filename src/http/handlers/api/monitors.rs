@@ -4,6 +4,7 @@ use laravel::time::Timestamp;
 use laravel::validation::{Sometimes, invalid};
 use serde::Serialize;
 
+use crate::actions::logs::{self, Event};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
 use crate::actions::tags::TagChoice;
 use crate::http::handlers::heartbeats;
@@ -142,6 +143,7 @@ pub async fn index() -> laravel::Result<Json<Vec<MonitorResource>>> {
 
 pub async fn store(Valid(input): Valid<MonitorInput>) -> laravel::Result<(StatusCode, Json<MonitorResource>)> {
     let monitor = monitor_actions::create(input.settings(None)?).await?;
+    logs::record(Event::MonitorCreated).on(&monitor).await?;
 
     Ok((StatusCode::CREATED, Json(MonitorResource::new(monitor).await?)))
 }
@@ -153,12 +155,15 @@ pub async fn show(monitor: Monitor) -> laravel::Result<Json<MonitorResource>> {
 pub async fn update(monitor: Monitor, Valid(input): Valid<MonitorInput>) -> laravel::Result<Json<MonitorResource>> {
     let settings = input.settings(Some(&monitor.probe))?;
     let monitor = monitor_actions::update(monitor, settings).await?;
+    logs::record(Event::MonitorUpdated).on(&monitor).await?;
 
     Ok(Json(MonitorResource::new(monitor).await?))
 }
 
 pub async fn destroy(monitor: Monitor) -> laravel::Result<StatusCode> {
+    let entry = logs::record(Event::MonitorDeleted).on(&monitor);
     monitor_actions::delete(monitor).await?;
+    entry.await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

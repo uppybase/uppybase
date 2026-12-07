@@ -3,6 +3,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
+use crate::actions::logs::{self, Event};
 use crate::actions::maintenance as maintenance_actions;
 use crate::http::handlers::maintenance_windows::MaintenanceWindowForm;
 use crate::models::{MaintenanceWindow, Monitor, Occurrence, Recurrence};
@@ -73,6 +74,7 @@ pub async fn store(
     Valid(form): Valid<MaintenanceWindowForm>,
 ) -> laravel::Result<(StatusCode, Json<MaintenanceWindowResource>)> {
     let window = maintenance_actions::create(form.settings()?).await?;
+    logs::record(Event::MaintenanceCreated).on(&window).await?;
 
     Ok((
         StatusCode::CREATED,
@@ -89,12 +91,15 @@ pub async fn update(
     Valid(form): Valid<MaintenanceWindowForm>,
 ) -> laravel::Result<Json<MaintenanceWindowResource>> {
     let window = maintenance_actions::update(maintenance_window, form.settings()?).await?;
+    logs::record(Event::MaintenanceUpdated).on(&window).await?;
 
     Ok(Json(MaintenanceWindowResource::load(window).await?))
 }
 
 pub async fn destroy(maintenance_window: MaintenanceWindow) -> laravel::Result<StatusCode> {
+    let entry = logs::record(Event::MaintenanceDeleted).on(&maintenance_window);
     maintenance_actions::delete(maintenance_window).await?;
+    entry.await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
