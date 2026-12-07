@@ -26,8 +26,8 @@ use crate::automations::notices;
 use crate::automations::scope;
 use crate::automations::validation::{MAX_REMINDER_ROUNDS, MAX_STEPS};
 use crate::models::{
-    AlertDelivery, DeliveryStatus, Flow, FlowRun, FlowRunStep, FlowVersion, Incident, Monitor, RecordedEvent, RunMode,
-    RunStatus, StepStatus,
+    AlertDelivery, DeliveryStatus, Flow, FlowRun, FlowRunStep, FlowVersion, HoldReason, Incident, Monitor,
+    RecordedEvent, RunMode, RunStatus, StepStatus,
 };
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -749,12 +749,11 @@ async fn remind_again(at: &At<'_>, remind: &Remind, round: u32) -> laravel::Resu
             .exists()
             .await?;
 
-        if !scene.is_resolved && !is_sent {
-            send_reminder(&scene, at, remind, &step).await?;
-        }
+        let is_spent = !scene.is_resolved && !is_sent && send_reminder(&scene, at, remind, &step).await?;
 
         let is_last = remind.max_times.is_some_and(|max| round >= max)
             || round >= MAX_REMINDER_ROUNDS
+            || is_spent
             || scene.run.mode == RunMode::Test;
         let next = interval(remind, &scene).filter(|_| !scene.is_resolved && !is_last);
 
@@ -779,7 +778,9 @@ async fn remind_again(at: &At<'_>, remind: &Remind, round: u32) -> laravel::Resu
     .await
 }
 
-async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) -> laravel::Result<()> {
+/// Sends one reminder. Returns whether the run has used up the alerts it may send, after which every
+/// further round would only be held back and summed up, window after window.
+async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) -> laravel::Result<bool> {
     let is_quiet = scene.run.mode == RunMode::Live && is_left_alone(&scene.monitor).await?;
     let subject = scene.subject(at);
     let alert = subject.alert(Purpose::Remind, remind.message.as_ref())?;
@@ -797,7 +798,13 @@ async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) 
         None => (StepStatus::Skipped, json!({ "reason": "quiet" })),
     };
 
-    write_step(&scene.run, &at.node.id, step, status, None, Some(output), None).await
+    let is_spent = scene.run.mode == RunMode::Live
+        && output["held_by"] == json!(HoldReason::FlowLimit)
+        && output["sent_to"].as_array().is_some_and(Vec::is_empty);
+
+    write_step(&scene.run, &at.node.id, step, status, None, Some(output), None).await?;
+
+    Ok(is_spent)
 }
 
 /// Alerts used to come from checks, which a paused monitor or one under maintenance does not get.
