@@ -1,5 +1,6 @@
 import { Head, Link, usePage } from '@inertiajs/react';
 import {
+    ArrowLeftRight,
     DatabaseBackup,
     FolderClosed,
     KeyRound,
@@ -33,6 +34,7 @@ const sections: { href: string; label: string; icon: LucideIcon; adminOnly: bool
     { href: '/settings/environments', label: t('settings.environments'), icon: Layers, adminOnly: true },
     { href: '/settings/mail', label: t('settings.mail'), icon: Mail, adminOnly: true },
     { href: '/settings/backups', label: t('settings.backups'), icon: DatabaseBackup, adminOnly: true },
+    { href: '/settings/import', label: t('settings.import'), icon: ArrowLeftRight, adminOnly: true },
     { href: '/settings/api-keys', label: t('settings.apiKeys'), icon: KeyRound, adminOnly: false },
     { href: '/settings/security', label: t('settings.security'), icon: ShieldCheck, adminOnly: false },
 ];

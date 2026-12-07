@@ -622,7 +622,8 @@
         "environment_deleted": "{name} deleted",
         "backup_bucket_reached": "The bucket accepts backups",
         "backup_bucket_failed": "Could not use the bucket",
-        "monitor_check_started": "Checking {name}"
+        "monitor_check_started": "Checking {name}",
+        "monitors_imported": "Monitors imported: {name}"
     },
     "notifications": {
         "title": "Notifications",
@@ -1320,7 +1321,8 @@
         "backups": "Backups",
         "apiKeys": "API keys",
         "security": "Security",
-        "done": "Done"
+        "done": "Done",
+        "import": "Import & export"
     },
     "onboarding": {
         "title": "Getting started",
@@ -1449,6 +1451,48 @@
                 "one": "1 monitor",
                 "other": "{count} monitors"
             }
+        }
+    },
+    "transfer": {
+        "title": "Import & export",
+        "description": "Move monitors between installations, or keep a copy of their setup.",
+        "export": {
+            "title": "Export",
+            "description": "A JSON file with every monitor and its settings, tags, group, environment and alert channels. Check history, incidents and secrets such as header values, passwords and tokens are left out.",
+            "count": {
+                "one": "1 monitor",
+                "other": "{count} monitors"
+            },
+            "none": "There are no monitors to export yet.",
+            "download": "Download JSON"
+        },
+        "import": {
+            "title": "Import",
+            "description": "Choose a file exported from uppybase. You see what will happen before anything is created.",
+            "choose": "Choose file",
+            "another": "Choose another file",
+            "notJson": "This file is not valid JSON.",
+            "noMonitors": "This file holds no monitors.",
+            "tooMany": "A file may hold at most {max} monitors.",
+            "summary": "{new} to import · {exists} already there · {invalid} invalid",
+            "columns": {
+                "monitor": "Monitor",
+                "result": "What happens"
+            },
+            "verdict": {
+                "new": "Will be imported",
+                "exists": "Already exists, skipped",
+                "invalid": "Cannot be imported"
+            },
+            "unnamed": "Unnamed entry",
+            "secretsLeftOut": "Comes in without its header values, password or token. Add them after importing.",
+            "unknownChannels": "These alert channels do not exist here and are left out: {channels}",
+            "submit": {
+                "one": "Import 1 monitor",
+                "other": "Import {count} monitors"
+            },
+            "nothing": "Nothing to import",
+            "cancel": "Cancel"
         }
     }
 }

@@ -12,6 +12,7 @@ pub mod hosts;
 pub mod invitations;
 pub mod mail_settings;
 pub mod maintenance;
+pub mod monitor_transfer;
 pub mod monitors;
 pub mod notification_channels;
 pub mod onboarding;
