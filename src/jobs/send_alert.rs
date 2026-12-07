@@ -21,6 +21,21 @@ impl SendAlert {
             return Ok(());
         }
 
-        alerts::deliver(&channel, &self.alert).await
+        alerts::deliver(&channel, &self.alert).await?;
+
+        // The alert is out, so failing the job over its record would only send it a second time.
+        if let Err(error) = alerts::record(&channel, &self.alert, None).await {
+            laravel::report(error);
+        }
+
+        Ok(())
+    }
+
+    async fn failed(self, error: &laravel::Error) -> laravel::Result<()> {
+        let Some(channel) = NotificationChannel::find(self.channel_id).await? else {
+            return Ok(());
+        };
+
+        alerts::record(&channel, &self.alert, Some(error)).await
     }
 }

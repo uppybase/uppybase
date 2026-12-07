@@ -1,7 +1,8 @@
 import { Head, Link } from '@inertiajs/react';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { channelIcons } from '@/components/channel-icon';
 import { CheckList } from '@/components/check-list';
 import { StatusDot } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
@@ -10,16 +11,18 @@ import { AppLayout } from '@/layouts/app-layout';
 import { formatCount, formatDateTime, formatRelative, formatSpan } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import type { CheckResult, IncidentSummary } from '@/types';
+import type { CheckResult, IncidentSummary, TimelineStep } from '@/types';
 
 interface Props {
     incident: IncidentSummary;
+    /** What happened, from the first failed check to the recovery, oldest first. */
+    timeline: TimelineStep[];
     /** The monitor's checks from shortly before the incident to shortly after it, newest first. */
     results: CheckResult[];
 }
 
-export default function Show({ incident, results }: Props) {
-    useLive(['incident', 'results']);
+export default function Show({ incident, timeline, results }: Props) {
+    useLive(['incident', 'timeline', 'results']);
 
     const isOpen = incident.resolved_at === null;
     const started = new Date(incident.started_at).getTime();
@@ -89,6 +92,8 @@ export default function Show({ incident, results }: Props) {
                 />
             </dl>
 
+            <Timeline incident={incident} steps={timeline} />
+
             <section className="mt-3 rounded-xl border bg-card">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b px-5 py-3">
                     <h2 className="text-sm font-semibold">{t('incidents.show.checks')}</h2>
@@ -108,6 +113,144 @@ export default function Show({ incident, results }: Props) {
 }
 
 Show.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
+
+function Timeline({ incident, steps }: { incident: IncidentSummary; steps: TimelineStep[] }) {
+    const isOpen = incident.resolved_at === null;
+    const hasAlerts = steps.some((step) => step.kind === 'alert');
+
+    return (
+        <section aria-labelledby="timeline" className="mt-3 rounded-xl border bg-card">
+            <h2 id="timeline" className="border-b px-5 py-3 text-sm font-semibold">
+                {t('incidents.show.timeline.title')}
+            </h2>
+            <ol className="px-5 py-4">
+                {steps.map((step, index) => (
+                    <Step
+                        // Steps are only ever added, so their place in the list identifies them.
+                        key={index}
+                        step={step}
+                        incident={incident}
+                        isLast={!isOpen && index === steps.length - 1}
+                    />
+                ))}
+                {isOpen && (
+                    <Row
+                        marker={<span className="size-2.5 rounded-full border-2 border-status-down" />}
+                        title={t('incidents.show.timeline.ongoing')}
+                        detail={t('incidents.show.timeline.ongoingFor', {
+                            duration: formatSpan(incident.started_at, new Date().toISOString()),
+                        })}
+                        isLast
+                    />
+                )}
+            </ol>
+            {!hasAlerts && (
+                <p className="border-t px-5 py-3 text-xs text-subtle">{t('incidents.show.timeline.noAlerts')}</p>
+            )}
+        </section>
+    );
+}
+
+const alertKeys = {
+    'monitor.down': 'down',
+    'monitor.still_down': 'stillDown',
+    'monitor.up': 'up',
+} as const;
+
+function Step({ step, incident, isLast }: { step: TimelineStep; incident: IncidentSummary; isLast: boolean }) {
+    switch (step.kind) {
+        case 'failed_check':
+            return (
+                <Row
+                    marker={<span className="size-2.5 rounded-full border-2 border-status-down" />}
+                    title={t(`incidents.show.timeline.${step.first ? 'firstFailure' : 'retryFailed'}`)}
+                    detail={step.message}
+                    at={step.at}
+                    isLast={isLast}
+                />
+            );
+        case 'down':
+            return (
+                <Row
+                    marker={<span className="size-2.5 rounded-full bg-status-down" />}
+                    title={t('incidents.show.timeline.down')}
+                    detail={step.cause}
+                    at={step.at}
+                    isLast={isLast}
+                    className="font-semibold text-status-down"
+                />
+            );
+        case 'alert': {
+            const Icon = step.delivered ? channelIcons[step.channel_kind] : TriangleAlert;
+
+            return (
+                <Row
+                    marker={
+                        <Icon
+                            className={cn('size-4', step.delivered ? 'text-muted-foreground' : 'text-status-degraded')}
+                            aria-hidden="true"
+                        />
+                    }
+                    title={t(`incidents.show.timeline.${step.delivered ? 'sent' : 'failed'}.${alertKeys[step.event]}`, {
+                        channel: step.channel_name,
+                    })}
+                    detail={step.delivered ? null : (step.error ?? t('incidents.show.timeline.failedHint'))}
+                    at={step.at}
+                    isLast={isLast}
+                />
+            );
+        }
+        case 'recovered':
+            return (
+                <Row
+                    marker={<span className="size-2.5 rounded-full bg-status-up" />}
+                    title={t('incidents.show.timeline.recovered')}
+                    detail={t('incidents.show.timeline.recoveredAfter', {
+                        duration: formatSpan(incident.started_at, step.at),
+                    })}
+                    at={step.at}
+                    isLast={isLast}
+                    className="font-semibold text-status-up"
+                />
+            );
+    }
+}
+
+function Row({
+    marker,
+    title,
+    detail,
+    at,
+    isLast,
+    className,
+}: {
+    marker: ReactNode;
+    title: string;
+    detail?: string | null;
+    at?: string;
+    isLast: boolean;
+    className?: string;
+}) {
+    return (
+        <li className="relative flex gap-3 pb-4 last:pb-0">
+            {!isLast && (
+                <span aria-hidden="true" className="absolute top-5 bottom-0 left-2 w-px -translate-x-1/2 bg-border" />
+            )}
+            <span className="flex h-5 w-4 shrink-0 items-center justify-center">{marker}</span>
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+                <div className="grid min-w-0 gap-0.5">
+                    <span className={cn('text-sm font-medium', className)}>{title}</span>
+                    {detail && <span className="text-sm break-words text-muted-foreground">{detail}</span>}
+                </div>
+                {at && (
+                    <time dateTime={at} className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                        {formatDateTime(at)}
+                    </time>
+                )}
+            </div>
+        </li>
+    );
+}
 
 function Fact({
     label,

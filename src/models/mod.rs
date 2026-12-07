@@ -1,3 +1,4 @@
+mod alert_delivery;
 mod announcement;
 mod api_key;
 mod backup;
@@ -14,6 +15,7 @@ mod status_page;
 mod tag;
 mod user;
 
+pub use alert_delivery::AlertDelivery;
 pub use announcement::{Announcement, AnnouncementFactory, AnnouncementLevel};
 pub use api_key::{ApiAccess, ApiKey, KeyLifetime};
 pub use backup::{Backup, BackupDestination, BackupFactory, BackupFrequency, BackupSettings, BackupStatus, S3Config};

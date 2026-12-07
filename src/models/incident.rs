@@ -1,8 +1,8 @@
-use laravel::model::{BelongsTo, model};
+use laravel::model::{BelongsTo, HasMany, model};
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
-use crate::models::Monitor;
+use crate::models::{AlertDelivery, Monitor};
 
 /// One stretch of downtime, from the check that marked the monitor down to its recovery.
 #[model]
@@ -18,4 +18,6 @@ pub struct Incident {
 
     #[belongs_to]
     pub monitor: BelongsTo<Monitor>,
+    #[has_many]
+    pub alert_deliveries: HasMany<AlertDelivery>,
 }

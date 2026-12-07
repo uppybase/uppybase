@@ -1,4 +1,4 @@
-use app::models::{CheckResult, Incident, Monitor, User};
+use app::models::{AlertDelivery, ChannelKind, CheckResult, Incident, Monitor, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -122,6 +122,92 @@ async fn an_incident_shows_the_checks_around_it(app: Application) -> laravel::Re
         .has_count("results", 3)
         .equals("results.0.up", true)
         .equals("results.1.up", false);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_incident_tells_its_story_from_the_first_failed_check_to_the_recovery(
+    app: Application,
+) -> laravel::Result<()> {
+    app.freeze_time();
+    let admin = User::factory().create().await?;
+    let viewer = User::factory().viewer().create().await?;
+    let monitor = Monitor::factory().create().await?;
+    let incident = create!(Incident {
+        monitor_id: monitor.id,
+        cause: "Timed out",
+        started_at: laravel::now().minus(60.minutes()),
+        resolved_at: laravel::now().minus(10.minutes()),
+    })
+    .await?;
+
+    // An earlier blip that recovered, then the two failures that used up the retries and the one that opened the incident.
+    for (minutes_ago, up) in [
+        (90, false),
+        (80, true),
+        (62, false),
+        (61, false),
+        (60, false),
+        (10, true),
+    ] {
+        create!(CheckResult::factory() {
+            monitor: &monitor,
+            up,
+            message: (!up).then(|| "Timed out".to_string()),
+            checked_at: laravel::now().minus(minutes_ago.minutes()),
+        })
+        .await?;
+    }
+
+    for (minutes_ago, event, name, error) in [
+        (59, "monitor.down", "Ops email", None),
+        (58, "monitor.down", "Slack", Some("HTTP 500: channel_not_found")),
+        (30, "monitor.still_down", "Ops email", None),
+        (9, "monitor.up", "Ops email", None),
+    ] {
+        create!(AlertDelivery {
+            incident_id: incident.id,
+            channel_name: name,
+            channel_kind: ChannelKind::Email,
+            event,
+            error: error.map(str::to_string),
+            created_at: laravel::now().minus(minutes_ago.minutes()),
+        })
+        .await?;
+    }
+
+    let url = format!("/incidents/{}", incident.id);
+
+    app.get(&url)
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .has_count("timeline", 8)
+        .equals("timeline.0.kind", "failed_check")
+        .equals("timeline.0.first", true)
+        .equals("timeline.0.message", "Timed out")
+        .equals("timeline.1.kind", "failed_check")
+        .equals("timeline.1.first", false)
+        .equals("timeline.2.kind", "down")
+        .equals("timeline.2.cause", "Timed out")
+        .equals("timeline.3.kind", "alert")
+        .equals("timeline.3.event", "monitor.down")
+        .equals("timeline.3.channel_name", "Ops email")
+        .equals("timeline.3.delivered", true)
+        .equals("timeline.4.delivered", false)
+        .equals("timeline.4.error", "HTTP 500: channel_not_found")
+        .equals("timeline.5.event", "monitor.still_down")
+        .equals("timeline.6.kind", "recovered")
+        .equals("timeline.7.event", "monitor.up");
+
+    // What a channel answered is for admins only.
+    app.get(&url)
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .equals("timeline.4.delivered", false)
+        .equals("timeline.4.error", json!(null));
 
     Ok(())
 }

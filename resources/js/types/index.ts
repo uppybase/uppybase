@@ -193,6 +193,22 @@ export interface IncidentSummary extends Incident {
     monitor: Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target'>;
 }
 
+/** One step in the story of an incident, oldest first. */
+export type TimelineStep =
+    | { kind: 'failed_check'; at: string; message: string | null; first: boolean }
+    | { kind: 'down'; at: string; cause: string | null }
+    | {
+          kind: 'alert';
+          at: string;
+          event: 'monitor.down' | 'monitor.still_down' | 'monitor.up';
+          channel_name: string;
+          channel_kind: ChannelKind;
+          delivered: boolean;
+          /** Why the channel could not be reached; only admins get it. */
+          error: string | null;
+      }
+    | { kind: 'recovered'; at: string };
+
 export interface MonitorSettings {
     timeout_seconds: number;
     retries: number;

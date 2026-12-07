@@ -3,7 +3,10 @@ use laravel::model::{create, row};
 use laravel::prelude::*;
 
 use crate::actions::{environments, groups, rollups};
-use crate::models::{CheckResult, DnsRecordType, HttpProbe, Incident, Monitor, MonitorStatus, Probe, StatusPage, User};
+use crate::models::{
+    AlertDelivery, ChannelKind, CheckResult, DnsRecordType, HttpProbe, Incident, Monitor, MonitorStatus, Probe,
+    StatusPage, User,
+};
 
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
@@ -185,13 +188,33 @@ async fn seed_incident(monitor: &Monitor, outage: Outage) -> laravel::Result<()>
     let now = laravel::now();
     let resolved_at = (until > 0).then(|| now.minus(until.minutes()));
 
-    create!(Incident {
+    let incident = create!(Incident {
         monitor,
         cause: "Connection timed out",
         started_at: now.minus(from.minutes()),
         resolved_at,
     })
     .await?;
+
+    // The alerts a real outage would have sent: one when it began, and one on recovery or a reminder since.
+    let follow_up = if until > 0 {
+        ("monitor.up", until)
+    } else {
+        ("monitor.still_down", from / 2)
+    };
+
+    for (event, minutes_ago) in [("monitor.down", from), follow_up] {
+        for (channel_name, channel_kind) in [("Ops email", ChannelKind::Email), ("#alerts", ChannelKind::Slack)] {
+            create!(AlertDelivery {
+                incident_id: incident.id,
+                channel_name,
+                channel_kind,
+                event,
+                created_at: now.minus(minutes_ago.minutes()).plus(4.seconds()),
+            })
+            .await?;
+        }
+    }
 
     Ok(())
 }

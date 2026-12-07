@@ -1,5 +1,6 @@
 use laravel::http::client;
 use laravel::mail as mailer;
+use laravel::model::create;
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
@@ -8,7 +9,7 @@ use serde_json::json;
 
 use crate::http::handlers::monitors;
 use crate::mail::{self, AlertMail};
-use crate::models::{ChannelConfig, Incident, Monitor, MonitorStatus, NotificationChannel, Probe};
+use crate::models::{AlertDelivery, ChannelConfig, Incident, Monitor, MonitorStatus, NotificationChannel, Probe};
 
 /// What a channel is told, already worded so every channel says the same thing.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -270,6 +271,57 @@ pub async fn deliver(channel: &NotificationChannel, alert: &Alert) -> laravel::R
     }
 
     Ok(())
+}
+
+/// Notes on the incident that its alert reached the channel, or with `error` that it never did.
+/// Alerts that belong to no incident, such as a certificate warning, are not kept.
+pub async fn record(
+    channel: &NotificationChannel,
+    alert: &Alert,
+    error: Option<&laravel::Error>,
+) -> laravel::Result<()> {
+    let Some(incident_id) = alert.incident_id else {
+        return Ok(());
+    };
+
+    // The monitor, and its incidents with it, may have been deleted while the alert waited in the queue.
+    if !Incident::query().filter(Incident::id.eq(incident_id)).exists().await? {
+        return Ok(());
+    }
+
+    create!(AlertDelivery {
+        incident_id,
+        notification_channel_id: Some(channel.id),
+        channel_name: channel.name.clone(),
+        channel_kind: channel.kind,
+        event: alert.event.clone(),
+        error: error.map(|error| without_secrets(&channel.config, &error.to_string())),
+        created_at: laravel::now(),
+    })
+    .await?;
+
+    Ok(())
+}
+
+// An HTTP error names the address it could not reach, and for most channels that address is the secret.
+fn without_secrets(config: &ChannelConfig, message: &str) -> String {
+    let secrets: Vec<&str> = match config {
+        ChannelConfig::Email { .. } => vec![],
+        ChannelConfig::Slack { webhook_url }
+        | ChannelConfig::Discord { webhook_url }
+        | ChannelConfig::Teams { webhook_url } => vec![webhook_url],
+        ChannelConfig::Telegram { bot_token, .. } => vec![bot_token],
+        ChannelConfig::Ntfy { access_token, .. } => access_token.iter().map(String::as_str).collect(),
+        ChannelConfig::Pagerduty { routing_key } => vec![routing_key],
+        ChannelConfig::Webhook { url } => vec![url],
+    };
+
+    secrets
+        .into_iter()
+        .filter(|secret| !secret.is_empty())
+        .fold(message.to_string(), |message, secret| {
+            message.replace(secret, "[hidden]")
+        })
 }
 
 async fn post(url: &str, body: serde_json::Value) -> laravel::Result<()> {

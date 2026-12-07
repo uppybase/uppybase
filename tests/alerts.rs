@@ -1,4 +1,4 @@
-use app::actions::alerts::Alert;
+use app::actions::alerts::{self, Alert};
 use app::actions::connections::Connection;
 use app::actions::monitors;
 use app::actions::probes::Outcome;
@@ -6,7 +6,9 @@ use app::events::{CertificateExpiring, CertificateRenewed, MonitorStatusChanged,
 use app::jobs::{CheckMonitor, SendAlert};
 use app::listeners::{alert_channels, remind_channels, warn_channels_of_an_expiring_certificate};
 use app::mail::AlertMail;
-use app::models::{ChannelConfig, Incident, Monitor, MonitorStatus, NotificationChannel, User};
+use app::models::{
+    AlertDelivery, ChannelConfig, ChannelKind, Incident, Monitor, MonitorStatus, NotificationChannel, User,
+};
 use laravel::http::client::{self, Request};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -777,6 +779,81 @@ async fn changing_the_certificate_warning_is_not_mistaken_for_a_renewal(app: App
 
     events.assert_dispatched_times::<CertificateExpiring>(1);
     events.assert_not_dispatched::<CertificateRenewed>();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_alert_that_arrives_is_noted_on_its_incident(app: Application) -> laravel::Result<()> {
+    let _http = client::fake();
+    let monitor = create!(Monitor::factory() { status: MonitorStatus::Down }).await?;
+    let incident = create!(Incident {
+        monitor_id: monitor.id,
+        cause: "Timed out",
+        started_at: laravel::now(),
+    })
+    .await?;
+    let channel = create!(NotificationChannel::factory() { name: "Ops webhook" }).await?;
+
+    app.job(SendAlert {
+        channel_id: channel.id,
+        alert: Alert::for_incident(&monitor, &incident)?,
+    })
+    .await
+    .assert_succeeded();
+    // An alert about no incident, such as a test, leaves nothing behind.
+    app.job(SendAlert {
+        channel_id: channel.id,
+        alert: Alert::test(),
+    })
+    .await
+    .assert_succeeded();
+
+    let deliveries = AlertDelivery::query().get().await?;
+    assert_eq!(deliveries.len(), 1);
+    assert_eq!(deliveries[0].incident_id, incident.id);
+    assert_eq!(deliveries[0].notification_channel_id, Some(channel.id));
+    assert_eq!(deliveries[0].channel_name, "Ops webhook");
+    assert_eq!(deliveries[0].channel_kind, ChannelKind::Webhook);
+    assert_eq!(deliveries[0].event, "monitor.down");
+    assert_eq!(deliveries[0].error, None);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_alert_that_never_arrives_is_noted_without_the_channels_secret(_app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*", 500);
+    let monitor = create!(Monitor::factory() { status: MonitorStatus::Down }).await?;
+    let incident = create!(Incident {
+        monitor_id: monitor.id,
+        cause: "Timed out",
+        started_at: laravel::now(),
+    })
+    .await?;
+    let channel = NotificationChannel::factory()
+        .sending_to(ChannelConfig::Slack {
+            webhook_url: "https://hooks.slack.test/T1/secret".into(),
+        })
+        .create()
+        .await?;
+
+    // A test attempt does not run the job's `failed` hook, so this does what the hook does with the error.
+    let alert = Alert::for_incident(&monitor, &incident)?;
+    let error = alerts::deliver(&channel, &alert)
+        .await
+        .expect_err("the channel answers with an error");
+    alerts::record(&channel, &alert, Some(&error)).await?;
+
+    let delivery = AlertDelivery::query().first_or_fail().await?;
+    let error = delivery.error.expect("the failure is kept");
+    assert!(error.contains("500"), "{error}");
+    assert!(!error.contains("hooks.slack.test"), "{error}");
+
+    // Deleting the channel keeps what happened on the incident.
+    channel.delete().await?;
+    let delivery = AlertDelivery::query().first_or_fail().await?;
+    assert_eq!(delivery.notification_channel_id, None);
 
     Ok(())
 }
