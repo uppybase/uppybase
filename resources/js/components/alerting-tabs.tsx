@@ -14,7 +14,7 @@ export function AlertingTabs() {
     const { url } = usePage();
 
     return (
-        <nav aria-label={t('nav.alerting')} className="-mt-2 mb-8 flex gap-1 overflow-x-auto border-b">
+        <nav aria-label={t('nav.alerting')} className="-mt-2 mb-8 flex gap-1 border-b">
             {tabs.map((tab) => {
                 const isCurrent = url.startsWith(tab.href);
 
