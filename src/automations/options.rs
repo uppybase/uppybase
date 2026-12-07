@@ -4,6 +4,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::Serialize;
 
+use crate::automations::catalog::NodeKind;
 use crate::automations::events::{self, EventType, Payload};
 use crate::automations::messages;
 use crate::models::{
@@ -54,8 +55,9 @@ pub struct Colored {
 #[derive(Clone, Debug, Serialize)]
 pub struct EventSample {
     pub id: Uuid,
+    /// The trigger the event starts, which is how the pages name events.
     #[serde(rename = "type")]
-    pub kind: String,
+    pub kind: Option<NodeKind>,
     pub monitor: Option<Named>,
     pub occurred_at: Timestamp,
     pub variables: BTreeMap<String, String>,
@@ -132,6 +134,12 @@ impl EditorOptions {
     pub fn references(&self) -> References {
         References {
             channels: self.channels.iter().map(|channel| channel.id).collect(),
+            disabled_channels: self
+                .channels
+                .iter()
+                .filter(|channel| !channel.enabled)
+                .map(|channel| channel.id)
+                .collect(),
             monitors: self.monitors.iter().map(|monitor| monitor.id).collect(),
             groups: self.groups.iter().map(|group| group.id).collect(),
             tags: self.tags.iter().map(|tag| tag.id).collect(),
@@ -146,7 +154,7 @@ impl EventSample {
 
         Self {
             id: event.id,
-            kind: event.kind.clone(),
+            kind: EventType::named(&event.kind).map(NodeKind::of_event),
             monitor: monitor.map(|(monitor, id)| Named { id, name: monitor.name }),
             occurred_at: event.occurred_at,
             variables: messages::values(event, laravel::now().timestamp()),
@@ -158,6 +166,7 @@ impl EventSample {
 #[derive(Clone, Debug, Default)]
 pub struct References {
     pub channels: HashSet<Uuid>,
+    pub disabled_channels: HashSet<Uuid>,
     pub monitors: HashSet<Uuid>,
     pub groups: HashSet<Uuid>,
     pub tags: HashSet<Uuid>,
@@ -168,6 +177,10 @@ impl References {
     pub async fn load() -> laravel::Result<Self> {
         Ok(Self {
             channels: ids(NotificationChannel::query().pluck(NotificationChannel::id).await?),
+            disabled_channels: ids(NotificationChannel::query()
+                .filter(NotificationChannel::enabled.eq(false))
+                .pluck(NotificationChannel::id)
+                .await?),
             monitors: ids(Monitor::query().pluck(Monitor::id).await?),
             groups: ids(MonitorGroup::query().pluck(MonitorGroup::id).await?),
             tags: ids(Tag::query().pluck(Tag::id).await?),

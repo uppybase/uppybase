@@ -102,7 +102,7 @@ fn configs<'a>(graph: &'a Graph, issues: &mut Vec<GraphIssue>) -> HashMap<&'a st
 
     for node in &graph.nodes {
         let Some(kind) = node.kind() else {
-            issues.push(GraphIssue::node(node, "unknown_node_type").with("type", node.kind.clone()));
+            issues.push(GraphIssue::node(node, "unknown_node").with("type", node.kind.clone()));
             continue;
         };
 
@@ -126,7 +126,7 @@ fn trigger<'a>(graph: &'a Graph, issues: &mut Vec<GraphIssue>) -> Option<&'a Nod
     }
 
     for extra in triggers {
-        issues.push(GraphIssue::node(extra, "multiple_triggers"));
+        issues.push(GraphIssue::node(extra, "several_triggers"));
     }
 
     first
@@ -135,12 +135,16 @@ fn trigger<'a>(graph: &'a Graph, issues: &mut Vec<GraphIssue>) -> Option<&'a Nod
 fn edges(graph: &Graph, issues: &mut Vec<GraphIssue>) {
     for edge in &graph.edges {
         let (Some(source), Some(target)) = (graph.node(&edge.source), graph.node(&edge.target)) else {
-            issues.push(GraphIssue::edge(&edge.id, "dangling_edge"));
+            issues.push(GraphIssue::edge(&edge.id, "invalid_edge").with("detail", "dangling"));
             continue;
         };
 
         if source.kind().is_some_and(|kind| !kind.has_handle(&edge.source_handle)) {
-            issues.push(GraphIssue::edge(&edge.id, "unknown_handle").with("handle", edge.source_handle.clone()));
+            issues.push(
+                GraphIssue::edge(&edge.id, "invalid_edge")
+                    .with("detail", "handle")
+                    .with("handle", edge.source_handle.clone()),
+            );
         }
 
         let Some(kind) = target.kind() else {
@@ -148,12 +152,12 @@ fn edges(graph: &Graph, issues: &mut Vec<GraphIssue>) {
         };
 
         if kind.is_trigger() {
-            issues.push(GraphIssue::edge(&edge.id, "trigger_has_input"));
+            issues.push(GraphIssue::edge(&edge.id, "invalid_edge").with("detail", "into_trigger"));
         } else if source
             .kind()
             .is_some_and(|source| !kind.allowed_after().contains(&source.category()))
         {
-            issues.push(GraphIssue::edge(&edge.id, "not_allowed_after"));
+            issues.push(GraphIssue::edge(&edge.id, "invalid_edge").with("detail", "not_allowed_after"));
         }
     }
 }
@@ -268,7 +272,11 @@ fn content(
     if let (Some(allowed), Some(trigger)) = (kind.needs_trigger(), trigger)
         && !allowed.contains(&trigger)
     {
-        issues.push(GraphIssue::node(node, "wrong_trigger").with("trigger", trigger.name()));
+        issues.push(
+            GraphIssue::node(node, "invalid_config")
+                .with("detail", "trigger")
+                .with("trigger", trigger.name()),
+        );
     }
 
     let invalid = |detail: &str| GraphIssue::node(node, "invalid_config").with("detail", detail);
@@ -338,14 +346,25 @@ fn targets(node: &Node, targets: &Targets, references: &References, issues: &mut
         issues.push(GraphIssue::node(node, "missing_targets"));
     }
 
-    unknown(node, "channel", channel_ids, &references.channels, issues);
+    for id in channel_ids {
+        let code = match (
+            references.channels.contains(id),
+            references.disabled_channels.contains(id),
+        ) {
+            (false, _) => "unknown_channel",
+            (true, true) => "disabled_channel",
+            (true, false) => continue,
+        };
+
+        issues.push(GraphIssue::node(node, code).with("id", id.to_string()));
+    }
 }
 
 fn unknown(node: &Node, kind: &'static str, ids: &[Uuid], known: &HashSet<Uuid>, issues: &mut Vec<GraphIssue>) {
     for id in ids.iter().filter(|id| !known.contains(id)) {
         issues.push(
-            GraphIssue::node(node, "unknown_reference")
-                .with("kind", kind)
+            GraphIssue::node(node, "invalid_config")
+                .with("detail", kind)
                 .with("id", id.to_string()),
         );
     }
@@ -415,8 +434,8 @@ fn listed(
             for value in values {
                 if serde_json::from_value::<ProbeKind>(json!(value)).is_err() {
                     issues.push(
-                        GraphIssue::node(node, "unknown_reference")
-                            .with("kind", "monitor_kind")
+                        GraphIssue::node(node, "invalid_config")
+                            .with("detail", "monitor_kind")
                             .with("id", value.clone()),
                     );
                 }
@@ -429,8 +448,8 @@ fn listed(
     for value in values {
         if !value.parse::<Uuid>().is_ok_and(|id| known.contains(&id)) {
             issues.push(
-                GraphIssue::node(node, "unknown_reference")
-                    .with("kind", kind)
+                GraphIssue::node(node, "invalid_config")
+                    .with("detail", kind)
                     .with("id", value.clone()),
             );
         }

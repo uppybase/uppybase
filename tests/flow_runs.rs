@@ -349,7 +349,7 @@ async fn reminders_repeat_until_their_limit(app: Application) -> laravel::Result
         .filter(FlowRunStep::node_id.eq("remind") & FlowRunStep::handle.eq("done"))
         .first_or_fail()
         .await?;
-    assert_eq!(remind.output, Some(json!({ "reminders": 2 })));
+    assert_eq!(remind.output, Some(json!({ "times": 2 })));
     assert_eq!(
         AlertDelivery::query()
             .filter(AlertDelivery::kind.eq(DeliveryKind::Reminder))

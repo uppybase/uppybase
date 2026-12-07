@@ -443,7 +443,12 @@ async fn pass(at: &At<'_>) -> laravel::Result<Outcome> {
             return Ok(Outcome::Ended);
         };
 
-        leave(&scene.run, at, StepStatus::Succeeded, "next", None).await
+        let output = json!({
+            "monitor": scene.monitor.name,
+            "incident": scene.outage.as_ref().map(|outage| outage.cause.clone()),
+        });
+
+        leave(&scene.run, at, StepStatus::Succeeded, "next", Some(output)).await
     })
     .await
 }
@@ -463,7 +468,14 @@ async fn decide(at: &At<'_>, condition: &Condition) -> laravel::Result<Outcome> 
 
         let handle = if is_met { "true" } else { "false" };
 
-        leave(&scene.run, at, StepStatus::Succeeded, handle, None).await
+        leave(
+            &scene.run,
+            at,
+            StepStatus::Succeeded,
+            handle,
+            Some(json!({ "matched": is_met })),
+        )
+        .await
     })
     .await
 }
@@ -537,7 +549,16 @@ async fn release(at: &At<'_>) -> laravel::Result<Outcome> {
 
         unpark(&mut scene.run).await?;
 
-        leave(&scene.run, at, StepStatus::Succeeded, "next", None).await
+        let waited = waited(&scene.run, &at.node.id).await?;
+
+        leave(
+            &scene.run,
+            at,
+            StepStatus::Succeeded,
+            "next",
+            Some(json!({ "waited": waited })),
+        )
+        .await
     })
     .await
 }
@@ -549,7 +570,14 @@ async fn await_resolve(at: &At<'_>) -> laravel::Result<Outcome> {
         };
 
         if scene.is_resolved {
-            return leave(&scene.run, at, StepStatus::Succeeded, "resolved", None).await;
+            return leave(
+                &scene.run,
+                at,
+                StepStatus::Succeeded,
+                "resolved",
+                Some(json!({ "outcome": "resolved", "waited": 0 })),
+            )
+            .await;
         }
 
         park(&mut scene.run, at, &at.node.id).await?;
@@ -574,7 +602,16 @@ async fn stop_waiting(at: &At<'_>, signal: Option<Signal>) -> laravel::Result<Ou
 
         unpark(&mut scene.run).await?;
 
-        leave(&scene.run, at, StepStatus::Succeeded, handle, None).await
+        let waited = waited(&scene.run, &at.node.id).await?;
+
+        leave(
+            &scene.run,
+            at,
+            StepStatus::Succeeded,
+            handle,
+            Some(json!({ "outcome": handle, "waited": waited })),
+        )
+        .await
     })
     .await
 }
@@ -685,7 +722,7 @@ async fn start_reminding(at: &At<'_>, remind: &Remind) -> laravel::Result<Outcom
                 at,
                 StepStatus::Succeeded,
                 "done",
-                Some(json!({ "reminders": 0 })),
+                Some(json!({ "times": 0 })),
             )
             .await;
         };
@@ -730,7 +767,7 @@ async fn remind_again(at: &At<'_>, remind: &Remind, round: u32) -> laravel::Resu
                     at,
                     StepStatus::Succeeded,
                     "done",
-                    Some(json!({ "reminders": sent })),
+                    Some(json!({ "times": sent })),
                 )
                 .await
             }
@@ -871,6 +908,18 @@ async fn recorded(run: &FlowRun, step: &str) -> laravel::Result<Option<Outcome>>
         .await?;
 
     Ok(row.and_then(|row| row.handle).map(|handle| Outcome::Took { handle }))
+}
+
+/// How many seconds a node has held the run since it parked there.
+async fn waited(run: &FlowRun, step: &str) -> laravel::Result<i64> {
+    let parked = FlowRunStep::query()
+        .filter(FlowRunStep::flow_run_id.eq(run.id) & FlowRunStep::step.eq(step))
+        .first()
+        .await?;
+
+    Ok(parked.map_or(0, |row| {
+        (laravel::now().timestamp().as_second() - row.started_at.as_second()).max(0)
+    }))
 }
 
 async fn park(run: &mut FlowRun, at: &At<'_>, step: &str) -> laravel::Result<()> {

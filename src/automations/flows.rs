@@ -1,13 +1,14 @@
 use laravel::db;
 use laravel::model::{create, update};
 use laravel::str::Uuid;
+use laravel::workflow;
 
 use crate::automations::graph::{GRAPH_SCHEMA, Graph};
 use crate::automations::options::References;
 use crate::automations::rules::RuleForm;
-use crate::automations::scope;
 use crate::automations::validation::{self, GraphIssue};
-use crate::models::{Flow, FlowOrigin, FlowTrigger, FlowVersion};
+use crate::automations::{runtime, scope};
+use crate::models::{Flow, FlowOrigin, FlowRun, FlowTrigger, FlowVersion, RunMode, RunStatus};
 
 /// What a new flow starts as.
 pub struct NewFlow {
@@ -175,6 +176,7 @@ pub async fn publish(flow: &mut Flow, user: Option<Uuid>) -> laravel::Result<Res
     Ok(Ok(draft))
 }
 
+/// Turns a flow on or off. Turning it off stops the runs it has under way.
 pub async fn enable(flow: &mut Flow, enabled: bool, user: Option<Uuid>) -> laravel::Result<()> {
     db::transaction(async |_| {
         update!(flow {
@@ -185,7 +187,13 @@ pub async fn enable(flow: &mut Flow, enabled: bool, user: Option<Uuid>) -> larav
 
         rebuild_triggers(flow).await
     })
-    .await
+    .await?;
+
+    if !enabled {
+        stop_runs(flow, "disabled").await?;
+    }
+
+    Ok(())
 }
 
 /// Takes a flow out of use and out of sight. Its runs stay as history.
@@ -200,7 +208,44 @@ pub async fn archive(flow: &mut Flow, user: Option<Uuid>) -> laravel::Result<()>
 
         rebuild_triggers(flow).await
     })
-    .await
+    .await?;
+
+    stop_runs(flow, "archived").await
+}
+
+async fn stop_runs(flow: &Flow, reason: &str) -> laravel::Result<()> {
+    let runs = scope::runs()
+        .filter(
+            FlowRun::flow_id.eq(flow.id)
+                & FlowRun::mode.eq(RunMode::Live)
+                & FlowRun::status.is_in([RunStatus::Running, RunStatus::Waiting]),
+        )
+        .pluck(FlowRun::id)
+        .await?;
+
+    for id in runs {
+        let stopped = db::transaction(async |_| {
+            let run = scope::runs()
+                .filter(FlowRun::id.eq(id))
+                .lock_for_update()
+                .first()
+                .await?;
+            let Some(mut run) = run.filter(FlowRun::is_live) else {
+                return Ok(None);
+            };
+
+            runtime::end(&mut run, RunStatus::Cancelled, Some(reason), None).await?;
+
+            Ok(run.workflow_run_id)
+        })
+        .await?;
+
+        if let Some(workflow_run_id) = stopped {
+            workflow::cancel(workflow_run_id).reason(reason).await?;
+        }
+    }
+
+    Ok(())
 }
 
 /// Copies an earlier version into the draft, to be looked over and published again.

@@ -92,6 +92,16 @@ impl NodeKind {
         NodeKind::Remind,
     ];
 
+    /// The trigger that starts flows on an event.
+    pub fn of_event(event: EventType) -> NodeKind {
+        match event {
+            EventType::MonitorDown => NodeKind::MonitorDown,
+            EventType::MonitorUp => NodeKind::MonitorUp,
+            EventType::CertificateExpiring => NodeKind::CertificateExpiring,
+            EventType::CertificateRenewed => NodeKind::CertificateRenewed,
+        }
+    }
+
     pub fn named(name: &str) -> Option<NodeKind> {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
     }
