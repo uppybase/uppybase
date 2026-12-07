@@ -649,12 +649,18 @@ export function describeOutput(output: Record<string, unknown> | null): string[]
         Object.entries(output)
             // "Sent to nobody" says nothing a held line beside it doesn't say better.
             .filter(([key, value]) => !heldKeys.has(key) && !(isEmptyList(value) && heldText(output)))
+            // A test never waits, so "Waited 0" would only be noise.
+            .filter(([key, value]) => !(key === 'waited' && value === 0))
             .map(([key, value]) => {
                 const text = Array.isArray(value)
                     ? value.length === 0
                         ? t('automations.output.nobody')
                         : listNames(value.map(String), 3)
-                    : String(value);
+                    : key === 'waited' && typeof value === 'number'
+                      ? longDuration(value)
+                      : key === 'outcome'
+                        ? handleLabel(String(value))
+                        : String(value);
                 const label = t(`automations.output.${key}` as MessageKey);
 
                 return label === `automations.output.${key}`

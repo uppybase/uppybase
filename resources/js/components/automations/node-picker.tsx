@@ -11,6 +11,21 @@ import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { NodeDefinition, NodeType } from '@/types/automations';
 
+/**
+ * Plain word matching, title first: cmdk's fuzzy default ranks "Check a condition" above "Remind until resolved"
+ * for "remind", because the letters appear in order somewhere in its description.
+ */
+function matchStep(_value: string, search: string, keywords: string[] = []): number {
+    const [title = '', description = ''] = keywords.map((keyword) => keyword.toLowerCase());
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+
+    if (words.every((word) => title.includes(word))) {
+        return title.startsWith(words[0] ?? '') ? 1 : 0.8;
+    }
+
+    return words.every((word) => `${title} ${description}`.includes(word)) ? 0.4 : 0;
+}
+
 /** The searchable list behind every "+": only the steps that fit where it was opened. */
 export function NodePicker({
     definitions,
@@ -22,7 +37,12 @@ export function NodePicker({
     onPick: (type: NodeType) => void;
 }) {
     return (
-        <Command loop label={t('automations.picker.label')} className="flex max-h-[min(26rem,70vh)] flex-col">
+        <Command
+            loop
+            label={t('automations.picker.label')}
+            filter={matchStep}
+            className="flex max-h-[min(26rem,70vh)] flex-col"
+        >
             <div className="flex items-center gap-2 border-b px-3">
                 <Search className="size-4 shrink-0 text-muted-foreground" />
                 <Command.Input
@@ -54,7 +74,8 @@ export function NodePicker({
                                 return (
                                     <Command.Item
                                         key={definition.type}
-                                        value={`${nodeTitle(definition.type)} ${nodeDescription(definition.type)} ${definition.type}`}
+                                        value={definition.type}
+                                        keywords={[nodeTitle(definition.type), nodeDescription(definition.type)]}
                                         onSelect={() => onPick(definition.type)}
                                         className="flex cursor-default items-start gap-3 rounded-md px-2 py-2 outline-none select-none data-[selected=true]:bg-brand-soft"
                                     >

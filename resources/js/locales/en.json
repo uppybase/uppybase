@@ -578,7 +578,7 @@
     },
     "notifications": {
         "title": "Notifications",
-        "description": "Every enabled channel is told when a monitor goes down and when it recovers.",
+        "description": "Where alerts can go. Each monitor alerts its own channels, and automations decide who else hears about what.",
         "new": "New channel",
         "back": "Notifications",
         "sendTest": "Send test",
@@ -1428,7 +1428,7 @@
             },
             "remind_until_resolved": {
                 "title": "Remind until resolved",
-                "description": "Alert, then keep reminding every hour until it is fixed."
+                "description": "Alert, then keep reminding every 30 minutes until it is fixed."
             },
             "escalate_after": {
                 "title": "Escalate if it lasts",
@@ -1469,7 +1469,16 @@
             "openInEditor": "Open in the flow editor",
             "savesAs": "Saved as an automation you can open in the flow editor later.",
             "create": "Create rule",
-            "save": "Save rule"
+            "save": "Save rule",
+            "tokens": {
+                "monitors": "Which monitors",
+                "channels": "Who is told",
+                "delay": "When to send",
+                "remindEvery": "How often to remind",
+                "remindMax": "How many reminders",
+                "escalateAfter": "When to escalate",
+                "escalateTo": "Who to escalate to"
+            }
         },
         "editor": {
             "back": "Back to automations",
@@ -1478,7 +1487,10 @@
             "untitled": "Untitled automation",
             "more": "More",
             "runs": "Runs",
-            "narrow": "Editing needs a wider screen. Here you can look at the flow and turn it on or off."
+            "narrow": "Editing needs a wider screen. Here you can look at the flow and turn it on or off.",
+            "rule": "A quick rule. Changes you publish here turn it into a custom automation.",
+            "ruleChanged": "Publishing these changes turns this quick rule into a custom automation.",
+            "editAsRule": "Edit as a rule"
         },
         "save": {
             "saved": "Saved",
@@ -1549,7 +1561,7 @@
             "invalid_config": "Some of this step's settings are not valid.",
             "too_many_nodes": "A flow holds at most {max} steps.",
             "too_deep": "This path is too long; a flow goes at most {max} steps deep.",
-            "no_actions": "Add a step that sends something.",
+            "no_actions": "Nothing after the trigger sends an alert. Connect a step that does.",
             "duplicate_node": "Two steps share the same id."
         },
         "view": {
@@ -1949,5 +1961,8 @@
             "edit": "Edit {name}",
             "empty": "No notification channels yet."
         }
+    },
+    "limits": {
+        "range": "Enter a whole number from {min} to {max}."
     }
 }

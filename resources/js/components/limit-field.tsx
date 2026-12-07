@@ -2,6 +2,8 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { formatCount } from '@/lib/format';
+import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 /** A whole number typed into a short field; only values within bounds reach `onChange`. */
@@ -22,6 +24,8 @@ export function CountInput({
     label?: string;
     className?: string;
 }) {
+    const fallbackId = useId();
+    const inputId = id ?? fallbackId;
     const [text, setText] = useState(String(value));
     const parsed = /^\d+$/.test(text.trim()) ? Number(text.trim()) : null;
     const isValid = parsed !== null && parsed >= min && parsed <= max;
@@ -31,27 +35,38 @@ export function CountInput({
         setText((current) => (Number(current) === value ? current : String(value)));
     }, [value]);
 
+    const errorId = `${inputId}-range`;
+
     return (
-        <Input
-            id={id}
-            value={text}
-            inputMode="numeric"
-            autoComplete="off"
-            aria-label={label}
-            aria-invalid={!isValid}
-            onChange={(event) => {
-                const next = event.target.value;
-                const number = /^\d+$/.test(next.trim()) ? Number(next.trim()) : null;
+        <>
+            <Input
+                id={inputId}
+                value={text}
+                inputMode="numeric"
+                autoComplete="off"
+                aria-label={label}
+                aria-invalid={!isValid}
+                aria-describedby={isValid ? undefined : errorId}
+                onChange={(event) => {
+                    const next = event.target.value;
+                    const number = /^\d+$/.test(next.trim()) ? Number(next.trim()) : null;
 
-                setText(next);
+                    setText(next);
 
-                if (number !== null && number >= min && number <= max) {
-                    onChange(number);
-                }
-            }}
-            onBlur={() => !isValid && setText(String(value))}
-            className={cn('h-8 w-20 text-center font-mono tabular-nums', className)}
-        />
+                    if (number !== null && number >= min && number <= max) {
+                        onChange(number);
+                    }
+                }}
+                onBlur={() => !isValid && setText(String(value))}
+                className={cn('h-8 w-20 text-center font-mono tabular-nums', className)}
+            />
+            {!isValid && (
+                // The input sits inside a sentence; the message takes its own line below it.
+                <span id={errorId} role="alert" className="order-last basis-full text-xs text-destructive">
+                    {t('limits.range', { min: formatCount(min), max: formatCount(max) })}
+                </span>
+            )}
+        </>
     );
 }
 

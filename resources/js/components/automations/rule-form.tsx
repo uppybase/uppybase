@@ -54,6 +54,7 @@ export function RuleForm({ automationId, rule, options }: Props) {
                 <Sentence>
                     {t('automations.rule.when')}{' '}
                     <Token
+                        name={t('automations.rule.tokens.monitors')}
                         label={describeScope(data.scope, scopeNames(data.scope, options))}
                         invalid={Boolean(errors.scope)}
                     >
@@ -64,7 +65,12 @@ export function RuleForm({ automationId, rule, options }: Props) {
                         />
                     </Token>{' '}
                     {t('automations.rule.goesDown')} {t('automations.rule.send')}{' '}
-                    <Token label={describeTargets(data.targets, options)} invalid={Boolean(errors.targets)} wide>
+                    <Token
+                        name={t('automations.rule.tokens.channels')}
+                        label={describeTargets(data.targets, options)}
+                        invalid={Boolean(errors.targets)}
+                        wide
+                    >
                         <TargetsPicker
                             targets={data.targets}
                             options={options}
@@ -72,6 +78,7 @@ export function RuleForm({ automationId, rule, options }: Props) {
                         />
                     </Token>{' '}
                     <Token
+                        name={t('automations.rule.tokens.delay')}
                         label={
                             data.delay_seconds === 0
                                 ? t('automations.rule.rightAway')
@@ -90,6 +97,7 @@ export function RuleForm({ automationId, rule, options }: Props) {
                             </label>
                             {data.delay_seconds > 0 && (
                                 <DurationInput
+                                    label={t('automations.rule.tokens.delay')}
                                     value={data.delay_seconds}
                                     onChange={(seconds) => form.setData('delay_seconds', seconds)}
                                     presetValues={[60, 300, 900]}
@@ -117,8 +125,12 @@ export function RuleForm({ automationId, rule, options }: Props) {
                     {data.remind_every_seconds !== null ? (
                         <Sentence>
                             {t('automations.rule.remindEvery')}{' '}
-                            <Token label={longDuration(data.remind_every_seconds)}>
+                            <Token
+                                name={t('automations.rule.tokens.remindEvery')}
+                                label={longDuration(data.remind_every_seconds)}
+                            >
                                 <DurationInput
+                                    label={t('automations.rule.tokens.remindEvery')}
                                     value={data.remind_every_seconds}
                                     onChange={(seconds) => form.setData('remind_every_seconds', seconds)}
                                     presetValues={[900, 1800, 3600, 14400]}
@@ -126,6 +138,7 @@ export function RuleForm({ automationId, rule, options }: Props) {
                             </Token>{' '}
                             {t('automations.rule.untilRecovers')}{' '}
                             <Token
+                                name={t('automations.rule.tokens.remindMax')}
                                 label={
                                     data.remind_max === null
                                         ? t('automations.rule.noLimit')
@@ -176,8 +189,12 @@ export function RuleForm({ automationId, rule, options }: Props) {
                     {data.escalate ? (
                         <Sentence>
                             {t('automations.rule.stillDown')}{' '}
-                            <Token label={longDuration(data.escalate.after_seconds)}>
+                            <Token
+                                name={t('automations.rule.tokens.escalateAfter')}
+                                label={longDuration(data.escalate.after_seconds)}
+                            >
                                 <DurationInput
+                                    label={t('automations.rule.tokens.escalateAfter')}
                                     value={data.escalate.after_seconds}
                                     onChange={(after_seconds) =>
                                         form.setData('escalate', { ...data.escalate!, after_seconds })
@@ -187,6 +204,7 @@ export function RuleForm({ automationId, rule, options }: Props) {
                             </Token>
                             {t('automations.rule.alsoSend')}{' '}
                             <Token
+                                name={t('automations.rule.tokens.escalateTo')}
                                 label={describeTargets(data.escalate.targets, options)}
                                 invalid={Boolean(errors.escalate)}
                                 wide
@@ -249,11 +267,14 @@ function Sentence({ children }: { children: ReactNode }) {
 
 /** A value inside the sentence that opens its own small editor. */
 function Token({
+    name,
     label,
     invalid = false,
     wide = false,
     children,
 }: {
+    /** What the word chooses, for screen readers: the sentence around it is not part of the button. */
+    name: string;
     label: string;
     invalid?: boolean;
     wide?: boolean;
@@ -264,6 +285,7 @@ function Token({
             <PopoverTrigger asChild>
                 <button
                     type="button"
+                    aria-label={`${name}: ${label}`}
                     aria-invalid={invalid}
                     className={cn(
                         'inline-flex max-w-full items-center gap-1 rounded-md border border-brand/30 bg-brand-soft px-2 py-0.5 align-baseline leading-6 font-medium text-brand transition-colors outline-none hover:border-brand focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:border-brand',
@@ -274,7 +296,7 @@ function Token({
                     <ChevronDown className="size-3.5 shrink-0 opacity-60" />
                 </button>
             </PopoverTrigger>
-            <PopoverContent align="start" className={cn('p-4', wide ? 'w-96' : 'w-80')}>
+            <PopoverContent align="start" aria-label={name} className={cn('p-4', wide ? 'w-96' : 'w-80')}>
                 {children}
             </PopoverContent>
         </Popover>

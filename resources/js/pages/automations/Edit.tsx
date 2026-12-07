@@ -1,4 +1,4 @@
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { MiniMap, Panel, ReactFlowProvider, useReactFlow, useViewport } from '@xyflow/react';
 import {
     Eye,
@@ -12,6 +12,7 @@ import {
     Undo2,
     Wand2,
     Workflow,
+    Zap,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
@@ -762,6 +763,7 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
                 <div className="ml-auto flex items-center gap-1">
                     {isWide && <IssuesButton issues={liveIssues} nodes={graph.nodes} onFocus={focusNode} />}
                     <EnabledSwitch
+                        name={name}
                         enabled={enabled}
                         disabledReason={published ? null : t('automations.enabled.needsPublish')}
                         onChange={toggleEnabled}
@@ -888,6 +890,31 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
                                 ]}
                                 onChange={setView}
                             />
+                        </div>
+                    )}
+
+                    {automation.origin === 'rule' && !isTraceView && (
+                        <div
+                            role="note"
+                            className={cn(
+                                'absolute top-3 left-1/2 z-10 flex max-w-[calc(100%-16rem)] -translate-x-1/2 items-center gap-3 rounded-full border bg-card py-1 pr-1 pl-4 text-sm shadow-sm',
+                                hasChanges && 'border-status-degraded/50 bg-status-degraded/10',
+                            )}
+                        >
+                            <Zap
+                                className={cn('size-4 shrink-0', hasChanges ? 'text-status-degraded' : 'text-brand')}
+                            />
+                            <span
+                                className="min-w-0 truncate"
+                                title={t(hasChanges ? 'automations.editor.ruleChanged' : 'automations.editor.rule')}
+                            >
+                                {t(hasChanges ? 'automations.editor.ruleChanged' : 'automations.editor.rule')}
+                            </span>
+                            <Button size="xs" variant="outline" className="shrink-0 rounded-full" asChild>
+                                <Link href={`/automations/${automation.id}/rule/edit`}>
+                                    {t('automations.editor.editAsRule')}
+                                </Link>
+                            </Button>
                         </div>
                     )}
 

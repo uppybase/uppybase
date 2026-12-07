@@ -130,9 +130,9 @@ export default function Alerting({ settings, usage, channels }: AlertingProps) {
                         <table className="w-full text-sm">
                             <thead>
                                 <tr className="text-left text-xs text-muted-foreground">
-                                    <th className="px-5 py-2 font-medium">{t('alerting.channels.name')}</th>
-                                    <th className="px-3 py-2 font-medium">{t('alerting.channels.limit')}</th>
-                                    <th className="px-5 py-2 text-right font-medium">
+                                    <th className="py-2 pr-2 pl-5 font-medium">{t('alerting.channels.name')}</th>
+                                    <th className="px-2 py-2 font-medium">{t('alerting.channels.limit')}</th>
+                                    <th className="py-2 pr-5 pl-2 text-right font-medium">
                                         {t('alerting.channels.attempts')}
                                     </th>
                                 </tr>
@@ -143,7 +143,7 @@ export default function Alerting({ settings, usage, channels }: AlertingProps) {
 
                                     return (
                                         <tr key={channel.id} className="hover:bg-accent/50">
-                                            <td className="px-5 py-2.5">
+                                            <td className="py-2.5 pr-2 pl-5">
                                                 <Link
                                                     href={`/notifications/${channel.id}/edit`}
                                                     aria-label={t('alerting.channels.edit', { name: channel.name })}
@@ -153,7 +153,7 @@ export default function Alerting({ settings, usage, channels }: AlertingProps) {
                                                     <span className="truncate">{channel.name}</span>
                                                 </Link>
                                             </td>
-                                            <td className="px-3 py-2.5 whitespace-nowrap">
+                                            <td className="px-2 py-2.5 whitespace-nowrap">
                                                 {channel.rate_limit ? (
                                                     <span className="font-mono text-xs">
                                                         {t('alerting.channels.perWindow', {
@@ -167,7 +167,7 @@ export default function Alerting({ settings, usage, channels }: AlertingProps) {
                                                     </span>
                                                 )}
                                             </td>
-                                            <td className="px-5 py-2.5 text-right font-mono text-xs tabular-nums">
+                                            <td className="py-2.5 pr-5 pl-2 text-right font-mono text-xs tabular-nums">
                                                 {channel.retry_attempts}×
                                             </td>
                                         </tr>
