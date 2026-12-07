@@ -40,7 +40,7 @@ export async function tidyPositions(
                     { id: `${node.id}::in`, layoutOptions: { 'elk.port.side': 'WEST' } },
                     ...handles.map((handle, index) => ({
                         id: `${node.id}::${handle.id}`,
-                        layoutOptions: { 'elk.port.side': 'EAST', 'elk.port.index': String(handles.length - index) },
+                        layoutOptions: { 'elk.port.side': 'EAST', 'elk.port.index': String(index) },
                     })),
                 ],
             };

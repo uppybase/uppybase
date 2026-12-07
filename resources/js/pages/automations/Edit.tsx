@@ -223,8 +223,36 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
         setPanel('inspector');
 
         if (graph.nodes.length === 0) {
-            requestAnimationFrame(() => void flow.fitView({ padding: 0.6, maxZoom: 1, duration: 300 }));
+            requestAnimationFrame(() => void flow.fitView({ padding: '30%', maxZoom: 1, duration: 300 }));
+        } else {
+            requestAnimationFrame(() => revealNode(placed.node));
         }
+    }
+
+    /** Pans just enough to bring a node out from under the panels, keeping the zoom. */
+    function revealNode(node: GraphNode) {
+        const bounds = document.querySelector('[data-editor-main]')?.getBoundingClientRect();
+        const size = sizes.current[node.id] ?? { width: 248, height: 84 };
+        const topLeft = flow.flowToScreenPosition(node.position);
+        const bottomRight = flow.flowToScreenPosition({
+            x: node.position.x + size.width,
+            y: node.position.y + size.height,
+        });
+
+        if (
+            !bounds ||
+            (topLeft.x >= bounds.left + 24 &&
+                topLeft.y >= bounds.top + 24 &&
+                bottomRight.x <= bounds.right - 24 &&
+                bottomRight.y <= bounds.bottom - 24)
+        ) {
+            return;
+        }
+
+        void flow.setCenter(node.position.x + size.width / 2, node.position.y + size.height / 2, {
+            zoom: flow.getZoom(),
+            duration: 350,
+        });
     }
 
     /** The graph with a new node of `definition` connected and placed where `target` says. */
@@ -465,7 +493,8 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
             if (progress < 1) {
                 requestAnimationFrame(frame);
             } else {
-                void flow.fitView({ padding: 0.25, maxZoom: 1, duration: 350 });
+                // Fit once the last frame has rendered, so the view frames where the nodes ended up.
+                setTimeout(() => void flow.fitView({ padding: '10%', maxZoom: 1, duration: 350 }), 32);
             }
         };
 
@@ -516,7 +545,7 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
                     history.reset(restored);
                     autosave.adopt({ ...payload, graph: restored });
                     select([]);
-                    requestAnimationFrame(() => void flow.fitView({ padding: 0.25, maxZoom: 1, duration: 300 }));
+                    requestAnimationFrame(() => void flow.fitView({ padding: '10%', maxZoom: 1, duration: 300 }));
                 },
             },
         );
@@ -705,7 +734,7 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
             <Head title={name || t('automations.editor.untitled')} />
 
             <EditorTopBar>
-                <NameField value={name} error={errors.name} onChange={setName} />
+                <NameField value={name} error={errors.name} readOnly={!isWide} onChange={setName} />
                 <VersionStatus publishedNumber={published?.number ?? null} hasChanges={hasChanges} />
                 <SaveIndicator state={autosave.state} onRetry={autosave.retry} />
 
@@ -717,21 +746,25 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
                         onChange={toggleEnabled}
                     />
                     <div className="mx-1 h-5 w-px bg-border max-sm:hidden" />
-                    <VersionsMenu
-                        versions={versions}
-                        published={published?.number ?? null}
-                        onRestore={(version) => void restore(version.id)}
-                    />
-                    <SettingsPopover
-                        description={settings.description}
-                        stopOnResolve={settings.stopOnResolve}
-                        onChange={setSettings}
-                    />
-                    <MoreMenu
-                        automationId={automation.id}
-                        onArchive={() => router.delete(`/automations/${automation.id}`)}
-                    />
-                    <ThemeToggle />
+                    {isWide && (
+                        <>
+                            <VersionsMenu
+                                versions={versions}
+                                published={published?.number ?? null}
+                                onRestore={(version) => void restore(version.id)}
+                            />
+                            <SettingsPopover
+                                description={settings.description}
+                                stopOnResolve={settings.stopOnResolve}
+                                onChange={setSettings}
+                            />
+                            <MoreMenu
+                                automationId={automation.id}
+                                onArchive={() => router.delete(`/automations/${automation.id}`)}
+                            />
+                            <ThemeToggle />
+                        </>
+                    )}
                     {isWide && (
                         <TestButton
                             active={panel === 'test'}
@@ -745,12 +778,14 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
                             }}
                         />
                     )}
-                    <PublishButton
-                        issueCount={liveIssues.length}
-                        hasChanges={hasChanges}
-                        publishing={publishing}
-                        onPublish={() => void publish()}
-                    />
+                    {isWide && (
+                        <PublishButton
+                            issueCount={liveIssues.length}
+                            hasChanges={hasChanges}
+                            publishing={publishing}
+                            onPublish={() => void publish()}
+                        />
+                    )}
                 </div>
             </EditorTopBar>
 
@@ -968,7 +1003,7 @@ function CanvasToolbar({
                 </ToolButton>
                 <ToolButton
                     label={t('automations.canvas.fit')}
-                    onClick={() => void flow.fitView({ padding: 0.25, maxZoom: 1, duration: 300 })}
+                    onClick={() => void flow.fitView({ padding: '10%', maxZoom: 1, duration: 300 })}
                 >
                     <Maximize />
                 </ToolButton>

@@ -84,7 +84,7 @@ function RunView({ automation, version, trace, catalog, options }: RunShowProps)
                                 size="icon-sm"
                                 className="bg-card"
                                 aria-label={t('automations.canvas.fit')}
-                                onClick={() => void flow.fitView({ padding: 0.25, maxZoom: 1, duration: 300 })}
+                                onClick={() => void flow.fitView({ padding: '10%', maxZoom: 1, duration: 300 })}
                             >
                                 <Maximize />
                             </Button>

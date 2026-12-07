@@ -228,7 +228,7 @@ function SilentMonitors({ monitors }: { monitors: MonitorRef[] }) {
             <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-status-degraded/15 text-status-degraded">
                 <BellOff className="size-4" />
             </span>
-            <div className="min-w-0 flex-1">
+            <div className="min-w-60 flex-1">
                 <h2 id="silent-monitors" className="text-sm font-semibold">
                     {plural('automations.silent.title', monitors.length)}
                 </h2>

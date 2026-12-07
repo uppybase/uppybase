@@ -68,22 +68,25 @@ export function EditorTopBar({ children }: { children: ReactNode }) {
 export function NameField({
     value,
     error,
+    readOnly = false,
     onChange,
 }: {
     value: string;
     error?: string;
+    readOnly?: boolean;
     onChange: (name: string) => void;
 }) {
     return (
         <Tooltip content={error}>
             <input
                 value={value}
+                readOnly={readOnly}
                 onChange={(event) => onChange(event.target.value)}
                 onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
                 aria-label={t('automations.editor.name')}
                 aria-invalid={Boolean(error)}
                 placeholder={t('automations.editor.namePlaceholder')}
-                size={Math.max(12, Math.min(40, value.length + 1))}
+                size={Math.max(8, Math.min(40, value.length + 1))}
                 className="min-w-0 truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-[15px] font-semibold outline-none hover:border-border focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive"
             />
         </Tooltip>

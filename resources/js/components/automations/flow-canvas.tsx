@@ -328,7 +328,7 @@ export function FlowCanvas({
                 onDragOver={onDragOver}
                 onDrop={onDrop}
                 fitView
-                fitViewOptions={{ padding: compact ? 0.08 : 0.25, maxZoom: compact ? 0.75 : 1 }}
+                fitViewOptions={{ padding: compact ? '8%' : '10%', maxZoom: compact ? 0.75 : 1 }}
                 minZoom={compact ? 0.05 : 0.2}
                 maxZoom={1.75}
                 nodesDraggable={Boolean(editor)}
@@ -621,7 +621,9 @@ function FlowEdgeLine({
                             </button>
                         </div>
                     ) : (
-                        handle !== 'next' && (
+                        // The handle's pill already names short branches; a long edge gets its own label.
+                        handle !== 'next' &&
+                        Math.hypot(targetX - sourceX, targetY - sourceY) > 220 && (
                             <span
                                 className={cn(
                                     'rounded-full border bg-background px-1.5 font-mono text-[10px] leading-4 text-muted-foreground transition-opacity',
