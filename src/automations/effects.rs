@@ -206,6 +206,10 @@ pub async fn send(
 async fn is_flooded(channel: &NotificationChannel) -> laravel::Result<bool> {
     let config = laravel::config();
     let limits = config.section::<Automations>();
+    if limits.alerts_per_channel <= 0 {
+        return Ok(false);
+    }
+
     let since = laravel::now().timestamp().minus(limits.alert_window_seconds.seconds());
 
     let recent = scope::deliveries()

@@ -16,8 +16,11 @@ use crate::models::ProbeKind;
 pub const MAX_NODES: usize = 50;
 /// How many nodes may follow one another, counted from the trigger.
 pub const MAX_DEPTH: usize = 12;
-/// How many steps one run may take before it is stopped, which bounds a reminder that never ends.
+/// How many graph steps one run may take before it is stopped. Reminder rounds have their own bound.
 pub const MAX_STEPS: usize = 200;
+/// The rounds one remind node sends at most. Each round is a stored step that every later advance
+/// replays, so a reminder that never ends needs a bound; at a five-minute interval this is about a week.
+pub const MAX_REMINDER_ROUNDS: u32 = 2_000;
 
 const LONGEST_DELAY: u32 = 30 * 24 * 60 * 60;
 const SHORTEST_REMINDER: u32 = 60;

@@ -1381,7 +1381,8 @@
             "needsPublish": "Publish a version first, then turn it on.",
             "toggle": "Turn {name} on or off",
             "enable": "Turn on",
-            "disable": "Turn off"
+            "disable": "Turn off",
+            "failed": "Could not turn this automation on or off."
         },
         "archive": {
             "action": "Archive",
@@ -1518,7 +1519,11 @@
             "disabled_channel": "A channel this sends to is turned off.",
             "unknown_node": "This step is not supported any more.",
             "invalid_edge": "This connection is not allowed.",
-            "invalid_config": "Some of this step's settings are not valid."
+            "invalid_config": "Some of this step's settings are not valid.",
+            "too_many_nodes": "A flow holds at most {max} steps.",
+            "too_deep": "This path is too long; a flow goes at most {max} steps deep.",
+            "no_actions": "Add a step that sends something.",
+            "duplicate_node": "Two steps share the same id."
         },
         "view": {
             "label": "View",
@@ -1789,7 +1794,9 @@
             "matched": "Matched:",
             "monitor": "Monitor:",
             "incident": "Incident",
-            "times": "Times:"
+            "times": "Times:",
+            "suppressed": "Held back to avoid flooding",
+            "reason": "Reason:"
         },
         "test": {
             "button": "Test",
@@ -1826,7 +1833,9 @@
             "reasons": {
                 "resolved": "the incident resolved",
                 "disabled": "the automation was turned off",
-                "archived": "the automation was archived"
+                "archived": "the automation was archived",
+                "monitor_deleted": "the monitor was deleted",
+                "step_limit": "the run reached its step limit"
             },
             "status": {
                 "running": "Running",

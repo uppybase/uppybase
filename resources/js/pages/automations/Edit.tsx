@@ -527,7 +527,10 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
             preserveState: true,
             preserveScroll: true,
             only: ['automation'],
-            onError: () => setEnabled(!next),
+            onError: (failed) => {
+                setEnabled(!next);
+                toast.error(failed.enabled ?? t('automations.enabled.failed'));
+            },
         });
     }
 

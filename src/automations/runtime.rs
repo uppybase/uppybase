@@ -24,7 +24,7 @@ use crate::automations::graph::{
 };
 use crate::automations::notices;
 use crate::automations::scope;
-use crate::automations::validation::MAX_STEPS;
+use crate::automations::validation::{MAX_REMINDER_ROUNDS, MAX_STEPS};
 use crate::models::{
     AlertDelivery, DeliveryStatus, Flow, FlowRun, FlowRunStep, FlowVersion, Incident, Monitor, RecordedEvent, RunMode,
     RunStatus, StepStatus,
@@ -290,10 +290,6 @@ async fn visit(driver: &Driver<'_>, at: &At<'_>, steps: &mut usize) -> laravel::
 
             while let Outcome::Parked { seconds } = outcome {
                 round += 1;
-                *steps += 1;
-                if *steps > MAX_STEPS {
-                    return driver.step(format!("{id}:limit"), work(at, Work::StopAtLimit)).await;
-                }
 
                 // A signal only cuts the pause short; the step looks at the incident itself...
                 if let Some(inbox) = &mut inbox {
@@ -752,7 +748,9 @@ async fn remind_again(at: &At<'_>, remind: &Remind, round: u32) -> laravel::Resu
             send_reminder(&scene, at, remind, &step).await?;
         }
 
-        let is_last = remind.max_times.is_some_and(|max| round >= max) || scene.run.mode == RunMode::Test;
+        let is_last = remind.max_times.is_some_and(|max| round >= max)
+            || round >= MAX_REMINDER_ROUNDS
+            || scene.run.mode == RunMode::Test;
         let next = interval(remind, &scene).filter(|_| !scene.is_resolved && !is_last);
 
         match next {

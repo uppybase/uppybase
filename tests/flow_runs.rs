@@ -494,7 +494,11 @@ async fn a_condition_picks_the_branch(app: Application) -> laravel::Result<()> {
     Ok(())
 }
 
-#[laravel::test]
+fn with_a_channel_limit() -> Application {
+    app::testing::configure().with_env("ALERTS_PER_CHANNEL", "20").create()
+}
+
+#[laravel::test(app = with_a_channel_limit)]
 async fn a_channel_that_got_its_fill_is_spared_further_alerts(app: Application) -> laravel::Result<()> {
     let queue = queue::fake().only::<SendAlert>();
     let flow = flow(down_then_notify().into_graph()).await?;
@@ -524,6 +528,30 @@ async fn a_channel_that_got_its_fill_is_spared_further_alerts(app: Application) 
     app.travel(2.minutes());
     let (_, _, later) = outage("Worker").await?;
     start(&app, &flow, &later).await?.1.assert_completed();
+
+    queue.assert_pushed_times::<SendAlert>(1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn without_a_channel_limit_a_large_outage_alerts_everyone(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let flow = flow(down_then_notify().into_graph()).await?;
+    let channel = NotificationChannel::factory().create().await?;
+
+    for _ in 0..50 {
+        create!(AlertDelivery {
+            notification_channel_id: channel.id,
+            kind: DeliveryKind::Alert,
+            status: DeliveryStatus::Sent,
+            sent_at: laravel::now().minus(1.minutes()),
+        })
+        .await?;
+    }
+
+    let (_, _, outage) = outage("API").await?;
+    start(&app, &flow, &outage).await?.1.assert_completed();
 
     queue.assert_pushed_times::<SendAlert>(1);
 
