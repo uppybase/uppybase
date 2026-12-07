@@ -1,3 +1,10 @@
+import { Head } from '@inertiajs/react';
+import { ArrowLeft } from 'lucide-react';
+
+import { Logo } from '@/components/logo';
+import { Button } from '@/components/ui/button';
+import { t } from '@/lib/i18n';
+
 interface Props {
     error: {
         status: number;
@@ -8,9 +15,24 @@ interface Props {
 export default function Error({ error }: Props) {
     return (
         <div className="flex min-h-screen items-center justify-center px-6">
-            <main className="flex items-center gap-4 text-muted-foreground">
-                <span className="border-r pr-4 font-mono text-lg font-medium text-foreground">{error.status}</span>
-                <p className="text-sm">{error.message}</p>
+            <Head title={error.message} />
+
+            <main className="grid justify-items-center gap-6 text-center">
+                <Logo className="size-9" />
+                <div className="grid gap-2">
+                    <h1 className="text-xl font-semibold tracking-tight">
+                        <span className="font-mono text-muted-foreground">{error.status}</span> {error.message}
+                    </h1>
+                    <p className="max-w-sm text-sm text-muted-foreground">
+                        {t(error.status === 404 ? 'errors.missing' : 'errors.other')}
+                    </p>
+                </div>
+                {/* A full page load: after a server error the app's state may be stale. */}
+                <Button asChild variant="outline" size="sm">
+                    <a href="/">
+                        <ArrowLeft /> {t('errors.home')}
+                    </a>
+                </Button>
             </main>
         </div>
     );

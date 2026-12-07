@@ -1,4 +1,9 @@
 {
+    "errors": {
+        "missing": "This page does not exist, or it was moved or removed.",
+        "other": "Something went wrong on our side. Try again in a moment.",
+        "home": "Back to the start"
+    },
     "nav": {
         "dashboard": "Dashboard",
         "monitors": "Monitors",

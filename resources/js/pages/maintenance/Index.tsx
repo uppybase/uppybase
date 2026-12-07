@@ -40,6 +40,13 @@ export default function Index({ windows }: { windows: MaintenanceWindowSummary[]
                     </span>
                     <h2 className="font-medium">{t('maintenance.empty.title')}</h2>
                     <p className="max-w-sm text-sm text-muted-foreground">{t('maintenance.empty.description')}</p>
+                    {isAdmin && (
+                        <Button asChild size="sm" variant="outline" className="mt-2">
+                            <Link href="/maintenance/create">
+                                <Plus /> {t('maintenance.new')}
+                            </Link>
+                        </Button>
+                    )}
                 </div>
             ) : (
                 states.map((state) => {

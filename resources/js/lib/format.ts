@@ -91,6 +91,16 @@ export function formatDateTime(timestamp: string): string {
     }).format(new Date(timestamp));
 }
 
+/** A moment to the minute, for readers who have no use for the second a check ran in. */
+export function formatDateMinute(timestamp: string): string {
+    return new Intl.DateTimeFormat(locale(), {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    }).format(new Date(timestamp));
+}
+
 export function formatCount(count: number): string {
     return new Intl.NumberFormat(locale()).format(count);
 }

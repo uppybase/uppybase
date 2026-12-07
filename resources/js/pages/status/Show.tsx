@@ -8,7 +8,8 @@ import { ThemeToggle } from '@/components/theme-toggle';
 import { UptimeBar } from '@/components/uptime-bar';
 import { useLive } from '@/hooks/use-live';
 import { useForcedTheme } from '@/hooks/use-theme';
-import { formatDateTime, formatRelative, formatSpan, formatUptime } from '@/lib/format';
+import { formatDateMinute, formatRelative, formatSpan, formatUptime } from '@/lib/format';
+import { useIsPhone } from '@/hooks/use-is-phone';
 import { t } from '@/lib/i18n';
 import { formatSchedule, formatWindow } from '@/lib/maintenance';
 import { cn } from '@/lib/utils';
@@ -172,7 +173,7 @@ export default function Show({ page, status }: Props) {
                                 <StatusDot status={incident.resolved_at ? 'up' : 'down'} still />
                                 <span className="font-medium">{incident.monitor}</span>
                                 <time dateTime={incident.started_at} className="font-mono text-muted-foreground">
-                                    {formatDateTime(incident.started_at)}
+                                    {formatDateMinute(incident.started_at)}
                                 </time>
                                 <span
                                     className={cn(
@@ -227,9 +228,24 @@ function groupRuns(monitors: PublicMonitor[]): { group: string | null; monitors:
     return runs;
 }
 
+const FEWEST_DAYS = 30;
+
+/**
+ * The days since the monitor's first check, and never fewer than a month of them. A phone has no room for
+ * ninety bars, and the days before the first check hold nothing; the uptime figure is the same either way.
+ */
+function sinceFirstCheck(buckets: PublicMonitor['buckets']): PublicMonitor['buckets'] {
+    const first = buckets.findIndex((bucket) => bucket.checks > 0);
+    const from = Math.min(first === -1 ? buckets.length : first, buckets.length - FEWEST_DAYS);
+
+    return buckets.slice(Math.max(0, from));
+}
+
 function PublicMonitorRow({ monitor }: { monitor: PublicMonitor }) {
     const state = displayStatus(monitor) as PublicState;
     const uptime = formatUptime(monitor.uptime);
+    const isPhone = useIsPhone();
+    const buckets = isPhone ? sinceFirstCheck(monitor.buckets) : monitor.buckets;
 
     return (
         <li className="px-5 py-4">
@@ -240,9 +256,9 @@ function PublicMonitorRow({ monitor }: { monitor: PublicMonitor }) {
                     {state === 'maintenance' ? t('maintenance.public.monitor') : t(`status.monitor.${state}`)}
                 </span>
             </div>
-            <UptimeBar buckets={monitor.buckets} label={t('monitors.bar.label', { uptime })} className="mt-3" />
+            <UptimeBar buckets={buckets} label={t('monitors.bar.label', { uptime })} className="mt-3" />
             <div className="mt-2 flex justify-between font-mono text-xs text-subtle">
-                <span>{t('status.daysAgo', { count: monitor.buckets.length })}</span>
+                <span>{t('status.daysAgo', { count: buckets.length })}</span>
                 <span className="text-muted-foreground">{t('status.uptime', { uptime })}</span>
                 <span>{t('status.today')}</span>
             </div>

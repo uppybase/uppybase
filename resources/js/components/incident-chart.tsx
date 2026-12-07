@@ -84,13 +84,28 @@ export function IncidentChart({ results, startedAt, resolvedAt, label }: Props) 
                         />
                     ))}
 
+                    {[1, 0.5].map((fraction) => (
+                        <text
+                            key={fraction}
+                            x={4}
+                            y={y(ceiling * fraction) - 5}
+                            fill="var(--text-subtle)"
+                            stroke="var(--surface)"
+                            strokeWidth={4}
+                            paintOrder="stroke"
+                            className="font-mono text-[10px]"
+                        >
+                            {formatDuration(ceiling * fraction)}
+                        </text>
+                    ))}
+
                     {timedRuns(points.map((point) => point.result)).map((run) =>
                         run.length === 1 ? (
                             <circle
                                 key={run[0]}
                                 cx={x(points[run[0]].time)}
                                 cy={y(points[run[0]].result.response_time_ms ?? 0)}
-                                r={2}
+                                r={3}
                                 fill="var(--brand)"
                             />
                         ) : (
@@ -126,21 +141,6 @@ export function IncidentChart({ results, startedAt, resolvedAt, label }: Props) 
                                 />
                             ),
                     )}
-
-                    {[1, 0.5].map((fraction) => (
-                        <text
-                            key={fraction}
-                            x={4}
-                            y={y(ceiling * fraction) - 5}
-                            fill="var(--text-subtle)"
-                            stroke="var(--surface)"
-                            strokeWidth={4}
-                            paintOrder="stroke"
-                            className="font-mono text-[10px]"
-                        >
-                            {formatDuration(ceiling * fraction)}
-                        </text>
-                    ))}
 
                     {[0, 0.5, 1].map((fraction) => (
                         <text

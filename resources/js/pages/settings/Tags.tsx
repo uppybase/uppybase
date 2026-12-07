@@ -61,6 +61,11 @@ export default function Tags({ tags }: { tags: TagSummary[] }) {
                         <p className="text-sm font-medium">{t('tags.empty.title')}</p>
                         <p className="max-w-sm text-sm text-muted-foreground">{t('tags.empty.description')}</p>
                     </div>
+                    <TagDialog>
+                        <Button size="sm" variant="outline">
+                            <Plus /> {t('tags.new')}
+                        </Button>
+                    </TagDialog>
                 </div>
             ) : (
                 <ul className="divide-y rounded-xl border bg-card">

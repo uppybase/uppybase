@@ -32,6 +32,11 @@ export default function Index({ channels }: { channels: Channel[] }) {
                     </span>
                     <h2 className="font-medium">{t('notifications.empty.title')}</h2>
                     <p className="max-w-sm text-sm text-muted-foreground">{t('notifications.empty.description')}</p>
+                    <Button asChild size="sm" variant="outline" className="mt-2">
+                        <Link href="/notifications/create">
+                            <Plus /> {t('notifications.new')}
+                        </Link>
+                    </Button>
                 </div>
             ) : (
                 <ul className="mt-6 divide-y rounded-xl border bg-card">

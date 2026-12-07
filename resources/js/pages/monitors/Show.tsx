@@ -613,7 +613,9 @@ function Details({ monitor, settings }: { monitor: MonitorSummary; settings: Mon
                 <Detail label={t('monitors.show.details.kind')}>{t(`monitors.kind.${monitor.kind}`)}</Detail>
                 {monitor.target && (
                     <Detail label={t('monitors.show.details.target')}>
-                        <span className="font-mono text-xs break-all">{monitor.target}</span>
+                        <span className="block truncate font-mono text-xs" title={monitor.target}>
+                            {monitor.target}
+                        </span>
                     </Detail>
                 )}
                 <Detail label={t('monitors.show.details.interval')}>{formatInterval(monitor.interval_seconds)}</Detail>
@@ -682,9 +684,9 @@ function Outage({ incident }: { incident: Incident }) {
     return (
         <section
             aria-label={t('monitors.show.outage.label')}
-            className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-status-down/40 bg-status-down/10 px-5 py-4 text-sm"
+            className="mt-6 flex flex-col items-start gap-x-4 gap-y-3 rounded-xl border border-status-down/40 bg-status-down/10 px-5 py-4 text-sm sm:flex-row sm:items-center"
         >
-            <div className="grid min-w-0 flex-1 gap-0.5">
+            <div className="grid min-w-0 gap-0.5 sm:flex-1">
                 <p className="font-medium text-status-down">
                     {t('monitors.show.outage.title', {
                         duration: formatSpan(incident.started_at, new Date().toISOString()),
