@@ -4,13 +4,14 @@ use laravel::prelude::*;
 use laravel::session::StartSession;
 
 use crate::http::handlers::{
-    accepted_invitations, announcements, api_key_rotations, api_keys, api_reference, backup_bucket_tests,
-    backup_downloads, backup_recovery_keys, backup_settings, backups, command_palette, environments, group_pauses,
-    groups, incidents, invitation_resends, invitations, mail_settings, mail_settings_tests, maintenance_windows,
-    monitor_checks, monitor_pauses, monitors, notification_channel_tests, notification_channels, onboarding_dismissals,
-    password_reset_links, password_resets, passwords, profile, public_status_pages, recovery_codes, security, sessions,
-    settings, setup, setup_backups, setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags,
-    two_factor, two_factor_challenges, two_factor_confirmations, user_two_factor, users,
+    accepted_invitations, announcements, api_key_rotations, api_keys, api_reference, automation_fixtures,
+    backup_bucket_tests, backup_downloads, backup_recovery_keys, backup_settings, backups, command_palette,
+    environments, group_pauses, groups, incidents, invitation_resends, invitations, mail_settings, mail_settings_tests,
+    maintenance_windows, monitor_checks, monitor_pauses, monitors, notification_channel_tests, notification_channels,
+    onboarding_dismissals, password_reset_links, password_resets, passwords, profile, public_status_pages,
+    recovery_codes, security, sessions, settings, setup, setup_backups, setup_mail, status_page_badges,
+    status_page_monitor_badges, status_pages, tags, two_factor, two_factor_challenges, two_factor_confirmations,
+    user_two_factor, users,
 };
 use crate::http::middleware::require_admin;
 
@@ -82,6 +83,28 @@ pub fn routes(route: &mut Router) {
 }
 
 fn admin_routes(route: &mut Router) {
+    // TEMPORARY fixture routes for the automations pages.
+    route.get("/automations", automation_fixtures::index);
+    route.get("/automations/create", automation_fixtures::create);
+    route.post("/automations", automation_fixtures::store);
+    route.get("/automations/rules/create", automation_fixtures::rule_create);
+    route.post("/automations/rules", automation_fixtures::to_index);
+    route.get("/automations/{id}/edit", automation_fixtures::edit);
+    route.put("/automations/{id}", automation_fixtures::back);
+    route.delete("/automations/{id}", automation_fixtures::to_index);
+    route.post("/automations/{id}/publication", automation_fixtures::back);
+    route.post("/automations/{id}/activation", automation_fixtures::back);
+    route.delete("/automations/{id}/activation", automation_fixtures::back);
+    route.post("/automations/{id}/test-runs", automation_fixtures::test_run);
+    route.post(
+        "/automations/{id}/versions/{version}/restoration",
+        automation_fixtures::back,
+    );
+    route.get("/automations/{id}/runs", automation_fixtures::runs);
+    route.get("/automations/{id}/runs/{run}", automation_fixtures::run_show);
+    route.get("/automations/{id}/rule/edit", automation_fixtures::rule_edit);
+    route.put("/automations/{id}/rule", automation_fixtures::to_index);
+
     route.get("/monitors/create", monitors::create);
     route.post("/monitors", monitors::store);
     route.get("/monitors/{monitor}/edit", monitors::edit);
