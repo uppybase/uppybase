@@ -199,7 +199,9 @@ fn cycles(graph: &Graph, issues: &mut Vec<GraphIssue>) -> bool {
             let target = edge.target.as_str();
             match marks.get(target) {
                 Some(Mark::Open) => {
-                    on_cycle.insert(target);
+                    // Everything on the path from the target back to itself is in the loop...
+                    let start = path.iter().position(|(id, _)| *id == target).unwrap_or(0);
+                    on_cycle.extend(path[start..].iter().map(|(id, _)| *id));
                 }
                 Some(Mark::Done) => {}
                 None if graph.node(target).is_some() => {
