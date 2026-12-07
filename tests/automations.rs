@@ -59,10 +59,9 @@ async fn outage(name: &str) -> laravel::Result<(Monitor, RecordedEvent)> {
 
 /// The page a visit renders, read the way the Inertia client receives it.
 async fn page(app: &Application, user: &User, url: &str) -> Value {
-    let response = app.get(url).acting_as(user).header("X-Inertia", "true").await;
-    response.assert_successful();
+    let page = app.get(url).acting_as(user).await.assert_inertia();
 
-    response.json()
+    serde_json::to_value(page.page()).expect("an Inertia page serializes")
 }
 
 #[laravel::test]
