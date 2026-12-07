@@ -1,16 +1,22 @@
 import { Link, useForm } from '@inertiajs/react';
-import type { FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 
+import { DurationInput } from '@/components/automations/pickers';
 import { channelIcons, channelKinds } from '@/components/channel-icon';
 import { Field } from '@/components/field';
+import { CountInput, LimitToggle } from '@/components/limit-field';
 import { Section } from '@/components/section';
+import { Segmented } from '@/components/segmented';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import type { ChannelFormData } from '@/types';
+import type { ChannelFormData, ChannelRateLimit } from '@/types';
+
+const defaultRateLimit: ChannelRateLimit = { count: 30, window_seconds: 600 };
+const attemptChoices = ['1', '2', '3', '4', '5'] as const;
 
 interface Props {
     channel: ChannelFormData;
@@ -28,8 +34,20 @@ export function ChannelForm({ channel, submitLabel }: Props) {
         access_token: '',
         routing_key: '',
         ...channel,
+        // Older servers may not send these yet; a channel then starts with the defaults.
+        rate_limit: channel.rate_limit === undefined ? defaultRateLimit : channel.rate_limit,
+        retry_attempts: channel.retry_attempts ?? 3,
     });
     const { data, errors } = form;
+    const [lastRateLimit, setLastRateLimit] = useState(data.rate_limit ?? defaultRateLimit);
+    const fieldErrors = errors as Record<string, string | undefined>;
+    const rateLimitError =
+        fieldErrors['rate_limit.count'] ?? fieldErrors['rate_limit.window_seconds'] ?? fieldErrors.rate_limit;
+
+    function setRateLimit(rateLimit: ChannelRateLimit) {
+        setLastRateLimit(rateLimit);
+        form.setData('rate_limit', rateLimit);
+    }
 
     function submit(event: FormEvent) {
         event.preventDefault();
@@ -203,6 +221,59 @@ export function ChannelForm({ channel, submitLabel }: Props) {
                     <Label htmlFor="enabled" className="font-normal">
                         {t('notifications.form.enabled')}
                     </Label>
+                </div>
+            </Section>
+
+            <Section title={t('notifications.form.delivery')} description={t('notifications.form.deliveryDescription')}>
+                <LimitToggle
+                    title={t('notifications.form.rateLimit')}
+                    description={t('notifications.form.rateLimitHint')}
+                    enabled={data.rate_limit !== null}
+                    onEnabledChange={(enabled) => form.setData('rate_limit', enabled ? lastRateLimit : null)}
+                    off={t('notifications.noLimitHint')}
+                >
+                    {data.rate_limit && (
+                        <div className="flex flex-wrap items-start gap-2">
+                            <span className="leading-9">{t('notifications.form.rateLimitBefore')}</span>
+                            <CountInput
+                                value={data.rate_limit.count}
+                                max={10_000}
+                                label={t('notifications.form.rateLimitCount')}
+                                onChange={(count) => setRateLimit({ ...lastRateLimit, count })}
+                                className="h-9"
+                            />
+                            <span className="leading-9">{t('notifications.form.rateLimitMiddle')}</span>
+                            <DurationInput
+                                value={data.rate_limit.window_seconds}
+                                presetValues={[60, 600, 3600]}
+                                onChange={(window_seconds) => setRateLimit({ ...lastRateLimit, window_seconds })}
+                            />
+                        </div>
+                    )}
+                </LimitToggle>
+                {rateLimitError && <p className="text-sm text-destructive">{rateLimitError}</p>}
+
+                <div className="grid content-start gap-2">
+                    <Label>{t('notifications.form.attempts')}</Label>
+                    <div>
+                        <Segmented<(typeof attemptChoices)[number]>
+                            label={t('notifications.form.attempts')}
+                            value={String(data.retry_attempts) as (typeof attemptChoices)[number]}
+                            options={attemptChoices.map((value) => ({ value, label: value }))}
+                            onChange={(value) => form.setData('retry_attempts', Number(value))}
+                        />
+                    </div>
+                    {errors.retry_attempts ? (
+                        <p className="text-sm text-destructive">{errors.retry_attempts}</p>
+                    ) : (
+                        <p className="text-sm text-muted-foreground">
+                            {data.retry_attempts === 1
+                                ? t('notifications.form.attemptsOne')
+                                : t('notifications.form.attemptsOther', { count: data.retry_attempts })}
+                            {' · '}
+                            {t('notifications.form.attemptsHint')}
+                        </p>
+                    )}
                 </div>
             </Section>
 
