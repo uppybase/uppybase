@@ -763,6 +763,7 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
                 <div className="ml-auto flex items-center gap-1">
                     {isWide && <IssuesButton issues={liveIssues} nodes={graph.nodes} onFocus={focusNode} />}
                     <EnabledSwitch
+                        name={name}
                         enabled={enabled}
                         disabledReason={published ? null : t('automations.enabled.needsPublish')}
                         onChange={toggleEnabled}

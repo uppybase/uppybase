@@ -473,10 +473,12 @@ export function ArchiveDialog({
 }
 
 export function EnabledSwitch({
+    name,
     enabled,
     disabledReason,
     onChange,
 }: {
+    name: string;
     enabled: boolean;
     disabledReason: string | null;
     onChange: (enabled: boolean) => void;
@@ -486,7 +488,12 @@ export function EnabledSwitch({
             content={disabledReason ?? (enabled ? t('automations.enabled.onHint') : t('automations.enabled.offHint'))}
         >
             <label className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground">
-                <Switch checked={enabled} disabled={disabledReason !== null} onCheckedChange={onChange} />
+                <Switch
+                    checked={enabled}
+                    disabled={disabledReason !== null}
+                    onCheckedChange={onChange}
+                    aria-label={t('automations.enabled.toggle', { name: name || t('automations.editor.untitled') })}
+                />
                 <span className="max-lg:sr-only">
                     {enabled ? t('automations.enabled.on') : t('automations.enabled.off')}
                 </span>
