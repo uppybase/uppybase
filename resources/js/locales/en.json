@@ -578,7 +578,7 @@
     },
     "notifications": {
         "title": "Notifications",
-        "description": "Every enabled channel is told when a monitor goes down and when it recovers.",
+        "description": "Where alerts can go. Each monitor alerts its own channels, and automations decide who else hears about what.",
         "new": "New channel",
         "back": "Notifications",
         "sendTest": "Send test",
