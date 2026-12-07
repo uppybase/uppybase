@@ -1,3 +1,4 @@
+pub mod automations;
 pub mod backups;
 mod cors;
 mod database;

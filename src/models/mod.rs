@@ -1,7 +1,10 @@
+mod alert_delivery;
 mod announcement;
 mod api_key;
 mod backup;
 mod check_result;
+mod flow;
+mod flow_run;
 mod incident;
 mod invitation;
 mod mail_settings;
@@ -10,14 +13,18 @@ mod monitor;
 mod monitor_environment;
 mod monitor_group;
 mod notification_channel;
+mod recorded_event;
 mod status_page;
 mod tag;
 mod user;
 
+pub use alert_delivery::{AlertDelivery, DeliveryKind, DeliveryStatus};
 pub use announcement::{Announcement, AnnouncementFactory, AnnouncementLevel};
 pub use api_key::{ApiAccess, ApiKey, KeyLifetime};
 pub use backup::{Backup, BackupDestination, BackupFactory, BackupFrequency, BackupSettings, BackupStatus, S3Config};
 pub use check_result::{CheckResult, CheckResultFactory};
+pub use flow::{Flow, FlowFactory, FlowOrigin, FlowTrigger, FlowVersion};
+pub use flow_run::{FlowRun, FlowRunStep, RunMode, RunStatus, StepStatus};
 pub use incident::Incident;
 pub use invitation::Invitation;
 pub use mail_settings::{MailConfig, MailProvider, MailSettings, MailSettingsFactory, MailgunRegion};
@@ -31,6 +38,7 @@ pub use monitor::{
 pub use monitor_environment::{MonitorEnvironment, MonitorEnvironmentFactory};
 pub use monitor_group::{MonitorGroup, MonitorGroupFactory};
 pub use notification_channel::{ChannelConfig, ChannelKind, NotificationChannel, NotificationChannelFactory};
+pub use recorded_event::RecordedEvent;
 pub use status_page::{PagePlacement, PageTheme, StatusPage, StatusPageFactory};
 pub use tag::{Tag, TagColor, TagFactory};
 pub use user::{Role, User, UserFactory};

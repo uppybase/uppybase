@@ -165,6 +165,30 @@ impl Mailable for ApiKeyExpiring {
     }
 }
 
+/// Tells the admins that a monitor went down and no automation told anyone, so the silence is not mistaken for calm.
+pub struct AlertingFailed {
+    pub sender: Option<Address>,
+    pub monitor: String,
+    /// Why nobody was alerted, as a sentence.
+    pub reason: String,
+}
+
+impl Mailable for AlertingFailed {
+    fn build(&self) -> laravel::Result<Message> {
+        Ok(from(&self.sender)
+            .subject(format!("Nobody was alerted that {} is down", self.monitor))
+            .text(format!(
+                "{} went down on uppybase at {}, and no alert was sent: {}\n\n\
+                 Check which automations cover this monitor here:\n\
+                 {}/automations",
+                self.monitor,
+                installation(),
+                self.reason,
+                laravel::config().app.url.trim_end_matches('/'),
+            )))
+    }
+}
+
 fn from(sender: &Option<Address>) -> Message {
     match sender {
         Some(sender) => Message::new().from(sender.clone()),

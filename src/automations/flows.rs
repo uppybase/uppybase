@@ -1,0 +1,327 @@
+use laravel::db;
+use laravel::model::{create, update};
+use laravel::str::Uuid;
+
+use crate::automations::graph::{GRAPH_SCHEMA, Graph};
+use crate::automations::options::References;
+use crate::automations::rules::RuleForm;
+use crate::automations::scope;
+use crate::automations::validation::{self, GraphIssue};
+use crate::models::{Flow, FlowOrigin, FlowTrigger, FlowVersion};
+
+/// What a new flow starts as.
+pub struct NewFlow {
+    pub name: String,
+    pub graph: Graph,
+    pub origin: FlowOrigin,
+    pub template_key: Option<String>,
+    pub created_by: Option<Uuid>,
+}
+
+/// Creates a flow with its graph as the first draft. It does nothing until that draft is published.
+pub async fn create(new: NewFlow) -> laravel::Result<Flow> {
+    db::transaction(async |_| {
+        let flow = create!(Flow {
+            team_id: scope::team_id(),
+            name: new.name,
+            origin: new.origin,
+            template_key: new.template_key,
+            created_by: new.created_by,
+            updated_by: new.created_by,
+        })
+        .await?;
+
+        create!(FlowVersion {
+            flow_id: flow.id,
+            number: 1,
+            graph: new.graph,
+            graph_schema: GRAPH_SCHEMA,
+            created_by: new.created_by,
+            created_at: laravel::now(),
+        })
+        .await?;
+
+        Ok(flow)
+    })
+    .await
+}
+
+pub async fn published(flow: &Flow) -> laravel::Result<Option<FlowVersion>> {
+    match flow.published_version_id {
+        Some(id) => FlowVersion::find(id).await,
+        None => Ok(None),
+    }
+}
+
+/// The version the editor saves to, copied from the published one when there is none.
+pub async fn draft(flow: &Flow, user: Option<Uuid>) -> laravel::Result<FlowVersion> {
+    let existing = flow
+        .versions()
+        .filter(FlowVersion::published_at.is_null())
+        .first()
+        .await?;
+
+    if let Some(draft) = existing {
+        return Ok(draft);
+    }
+
+    let graph = published(flow).await?.map(|version| version.graph).unwrap_or_default();
+
+    new_draft(flow, graph, user).await
+}
+
+async fn new_draft(flow: &Flow, graph: Graph, user: Option<Uuid>) -> laravel::Result<FlowVersion> {
+    let latest = flow.versions().max(FlowVersion::number).await?.unwrap_or(0);
+
+    create!(FlowVersion {
+        flow_id: flow.id,
+        number: latest + 1,
+        graph,
+        graph_schema: GRAPH_SCHEMA,
+        created_by: user,
+        created_at: laravel::now(),
+    })
+    .await
+}
+
+/// What the editor saves, as often as it likes.
+pub struct DraftChanges {
+    pub name: String,
+    pub description: Option<String>,
+    pub stop_on_resolve: bool,
+    pub graph: Graph,
+}
+
+/// Saves the draft as it is, problems included; they only stand in the way of publishing.
+pub async fn save_draft(flow: &mut Flow, changes: DraftChanges, user: Option<Uuid>) -> laravel::Result<FlowVersion> {
+    let mut draft = draft(flow, user).await?;
+
+    if draft.graph != changes.graph {
+        update!(draft { graph: changes.graph }).await?;
+    }
+
+    let is_changed = flow.name != changes.name
+        || flow.description != changes.description
+        || flow.stop_on_resolve != changes.stop_on_resolve;
+
+    if is_changed {
+        update!(flow {
+            name: changes.name,
+            description: changes.description,
+            stop_on_resolve: changes.stop_on_resolve,
+            updated_by: user,
+        })
+        .await?;
+    }
+
+    Ok(draft)
+}
+
+pub async fn issues(graph: &Graph) -> laravel::Result<Vec<GraphIssue>> {
+    Ok(validation::validate(graph, &References::load().await?))
+}
+
+/// Why a flow was not published.
+pub enum Unpublishable {
+    /// The draft is the published version already.
+    NothingToPublish,
+    Issues(Vec<GraphIssue>),
+}
+
+/// Makes the draft the version new runs follow. A flow published for the first time starts enabled.
+pub async fn publish(flow: &mut Flow, user: Option<Uuid>) -> laravel::Result<Result<FlowVersion, Unpublishable>> {
+    let existing = flow
+        .versions()
+        .filter(FlowVersion::published_at.is_null())
+        .first()
+        .await?;
+
+    let Some(mut draft) = existing else {
+        return Ok(Err(Unpublishable::NothingToPublish));
+    };
+
+    let issues = issues(&draft.graph).await?;
+    if !issues.is_empty() {
+        return Ok(Err(Unpublishable::Issues(issues)));
+    }
+
+    let is_first = flow.published_version_id.is_none();
+    // A rule's graph that was redrawn by hand no longer matches its form...
+    let leaves_rule = flow.rule.as_ref().is_some_and(|rule| rule.graph() != draft.graph);
+
+    db::transaction(async |_| {
+        update!(draft {
+            published_at: laravel::now(),
+            published_by: user,
+        })
+        .await?;
+
+        let mut changes = flow.update().published_version_id(draft.id).updated_by(user);
+
+        if is_first {
+            changes = changes.enabled(true);
+        }
+
+        if leaves_rule {
+            changes = changes.origin(FlowOrigin::Custom).rule(None::<RuleForm>);
+        }
+
+        changes.await?;
+
+        rebuild_triggers(flow).await
+    })
+    .await?;
+
+    Ok(Ok(draft))
+}
+
+pub async fn enable(flow: &mut Flow, enabled: bool, user: Option<Uuid>) -> laravel::Result<()> {
+    db::transaction(async |_| {
+        update!(flow {
+            enabled,
+            updated_by: user
+        })
+        .await?;
+
+        rebuild_triggers(flow).await
+    })
+    .await
+}
+
+/// Takes a flow out of use and out of sight. Its runs stay as history.
+pub async fn archive(flow: &mut Flow, user: Option<Uuid>) -> laravel::Result<()> {
+    db::transaction(async |_| {
+        update!(flow {
+            enabled: false,
+            archived_at: laravel::now(),
+            updated_by: user,
+        })
+        .await?;
+
+        rebuild_triggers(flow).await
+    })
+    .await
+}
+
+/// Copies an earlier version into the draft, to be looked over and published again.
+pub async fn restore(flow: &Flow, version: &FlowVersion, user: Option<Uuid>) -> laravel::Result<FlowVersion> {
+    let mut draft = draft(flow, user).await?;
+
+    update!(draft {
+        graph: version.graph.clone()
+    })
+    .await?;
+
+    Ok(draft)
+}
+
+/// Saves a quick rule as a flow that is live at once, unless the graph it stands for has problems.
+pub async fn create_rule(rule: RuleForm, user: Option<Uuid>) -> laravel::Result<Result<Flow, Vec<GraphIssue>>> {
+    let issues = issues(&rule.graph()).await?;
+    if !issues.is_empty() {
+        return Ok(Err(issues));
+    }
+
+    let flow = db::transaction(async |_| {
+        let mut flow = create(NewFlow {
+            name: rule.name.clone(),
+            graph: rule.graph(),
+            origin: FlowOrigin::Rule,
+            template_key: None,
+            created_by: user,
+        })
+        .await?;
+
+        update!(flow {
+            stop_on_resolve: rule.stops_on_resolve(),
+            rule: Some(rule),
+        })
+        .await?;
+
+        publish_checked(&mut flow, user).await?;
+
+        Ok(flow)
+    })
+    .await?;
+
+    Ok(Ok(flow))
+}
+
+pub async fn update_rule(
+    flow: &mut Flow,
+    rule: RuleForm,
+    user: Option<Uuid>,
+) -> laravel::Result<Result<(), Vec<GraphIssue>>> {
+    let issues = issues(&rule.graph()).await?;
+    if !issues.is_empty() {
+        return Ok(Err(issues));
+    }
+
+    db::transaction(async |_| {
+        let mut draft = draft(flow, user).await?;
+
+        update!(draft { graph: rule.graph() }).await?;
+        update!(flow {
+            name: rule.name.clone(),
+            stop_on_resolve: rule.stops_on_resolve(),
+            rule: Some(rule),
+            updated_by: user,
+        })
+        .await?;
+
+        publish_checked(flow, user).await
+    })
+    .await?;
+
+    Ok(Ok(()))
+}
+
+/// Publishes a draft whose graph was checked just before; anything in the way now rolls the save back.
+async fn publish_checked(flow: &mut Flow, user: Option<Uuid>) -> laravel::Result<()> {
+    match publish(flow, user).await? {
+        Ok(_) => Ok(()),
+        Err(_) => Err(laravel::Error::msg("the rule could not be published")),
+    }
+}
+
+/// Rewrites which events start the flow. Called in the transaction of whatever changed that.
+pub async fn rebuild_triggers(flow: &Flow) -> laravel::Result<()> {
+    scope::triggers()
+        .filter(FlowTrigger::flow_id.eq(flow.id))
+        .delete()
+        .await?;
+
+    if !flow.enabled || flow.archived_at.is_some() {
+        return Ok(());
+    }
+
+    let Some(version) = published(flow).await? else {
+        return Ok(());
+    };
+    let Some((node, kind, scope)) = version.graph.trigger() else {
+        return Ok(());
+    };
+    let Some(event) = kind.event() else {
+        return Ok(());
+    };
+
+    let scope_ids: Vec<Option<Uuid>> = match scope.ids() {
+        [] => vec![None],
+        ids => ids.iter().copied().map(Some).collect(),
+    };
+
+    for scope_id in scope_ids {
+        create!(FlowTrigger {
+            team_id: flow.team_id,
+            flow_id: flow.id,
+            flow_version_id: version.id,
+            node_id: node.id.clone(),
+            event_type: event.name(),
+            scope_kind: scope.kind(),
+            scope_id,
+        })
+        .await?;
+    }
+
+    Ok(())
+}

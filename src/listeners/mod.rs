@@ -33,7 +33,7 @@ pub async fn remind_channels(event: Event<MonitorStillDown>) -> laravel::Result<
         return Ok(());
     }
 
-    send(&monitor, Alert::reminder(&monitor, &incident)?).await
+    send(&monitor, Alert::reminder(&monitor, &(&incident).into())?).await
 }
 
 #[listener(queued)]

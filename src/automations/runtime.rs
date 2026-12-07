@@ -1,0 +1,984 @@
+//! Runs a flow's graph for one event. Every node is a recorded step, and the walk branches only on
+//! what steps returned, so a run replayed after a sleep, a deploy or a crash takes the same path.
+
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+
+use laravel::db;
+use laravel::model::{create, update};
+use laravel::prelude::*;
+use laravel::str::Uuid;
+use laravel::workflow::{Inbox, Run, RunId, Token};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::actions::alerts::Outage;
+use crate::actions::maintenance;
+use crate::automations::effects::{self, Purpose, Subject};
+use crate::automations::events::{EventType, Payload};
+use crate::automations::graph::{
+    Condition, ConditionField, ConditionOperator, ConditionRule, ConditionValue, Config, Graph, Matching, Node, Notify,
+    NotifyAlerted, Remind, Targets,
+};
+use crate::automations::notices;
+use crate::automations::scope;
+use crate::automations::validation::MAX_STEPS;
+use crate::models::{
+    AlertDelivery, DeliveryStatus, Flow, FlowRun, FlowRunStep, FlowVersion, Incident, Monitor, RecordedEvent, RunMode,
+    RunStatus, StepStatus,
+};
+
+/// What a waiting run can be told from outside.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Signal {
+    /// The run's incident ended.
+    Resolved,
+}
+
+/// The token a waiting node listens on. A run claims the tokens of its nodes when it starts, so a
+/// signal sent just before the node is reached still arrives.
+pub fn token(flow_run_id: Uuid, node_id: &str) -> Token<Signal> {
+    Token::new(format!("flow_run:{flow_run_id}:{node_id}"))
+}
+
+/// How a run moves through time: durably on the queue, or in one go for a test.
+pub enum Driver<'a> {
+    Durable(&'a Run),
+    /// Nothing sleeps, and a waiting node leaves by the handle chosen for it here, by node id.
+    Inline(&'a HashMap<String, String>),
+}
+
+impl Driver<'_> {
+    async fn step<T, W>(&self, name: String, work: W) -> laravel::Result<T>
+    where
+        W: Future<Output = laravel::Result<T>> + Send,
+        T: Serialize + DeserializeOwned + Send,
+    {
+        match self {
+            Driver::Durable(run) => run.step(name, work).await,
+            Driver::Inline(_) => work.await,
+        }
+    }
+
+    async fn sleep(&self, name: &str, seconds: u32) -> laravel::Result<()> {
+        match self {
+            Driver::Durable(run) => run.sleep(i64::from(seconds).seconds()).named(name).await,
+            Driver::Inline(_) => Ok(()),
+        }
+    }
+
+    async fn wait(&self, flow_run_id: Uuid, node_id: &str, seconds: u32) -> laravel::Result<Option<Signal>> {
+        match self {
+            Driver::Durable(run) => {
+                run.wait_for(token(flow_run_id, node_id))
+                    .timeout(i64::from(seconds).seconds())
+                    .await
+            }
+            Driver::Inline(decisions) => Ok(decisions
+                .get(node_id)
+                .filter(|handle| handle.as_str() == "resolved")
+                .map(|_| Signal::Resolved)),
+        }
+    }
+
+    /// Where a repeating node hears signals between its rounds.
+    fn inbox(&self, flow_run_id: Uuid, node_id: &str) -> Option<Inbox<'_, Signal>> {
+        match self {
+            Driver::Durable(run) => Some(run.inbox_for(token(flow_run_id, node_id))),
+            Driver::Inline(_) => None,
+        }
+    }
+
+    fn workflow_run_id(&self) -> Option<RunId> {
+        match self {
+            Driver::Durable(run) => Some(run.id()),
+            Driver::Inline(_) => None,
+        }
+    }
+}
+
+/// What a run needs to know for its whole life, read once.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Plan {
+    graph: Graph,
+    trigger: String,
+    event: EventType,
+    mode: RunMode,
+    stop_on_resolve: bool,
+}
+
+impl Plan {
+    /// Whether the run is about an incident that may end while it runs.
+    fn follows_incident(&self) -> bool {
+        self.event == EventType::MonitorDown && self.mode == RunMode::Live
+    }
+}
+
+/// How a step left its node.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Outcome {
+    /// By this handle.
+    Took { handle: String },
+    /// Not yet: the node waits this long, or for a signal.
+    Parked { seconds: u32 },
+    /// The run ended in the step.
+    Ended,
+}
+
+impl Outcome {
+    fn took(handle: &str) -> Self {
+        Outcome::Took {
+            handle: handle.to_owned(),
+        }
+    }
+}
+
+/// Where the walk is: a node, and what the path to it has been through.
+struct At<'a> {
+    run_id: Uuid,
+    plan: &'a Plan,
+    node: &'a Node,
+    /// Past a wait that saw the incident resolve; what follows is meant to run after the resolve.
+    past_resolve: bool,
+    /// Past a wait that timed out.
+    escalated: bool,
+}
+
+/// Walks the graph from its trigger. Several nodes on one handle run one after another, top to bottom.
+pub async fn run(flow_run_id: Uuid, driver: &Driver<'_>) -> laravel::Result<()> {
+    let loaded = driver
+        .step("load".into(), load(flow_run_id, driver.workflow_run_id()))
+        .await?;
+    let Some(plan) = loaded else {
+        return Ok(());
+    };
+
+    let graph = &plan.graph;
+    let mut pending = vec![plan.trigger.as_str()];
+    let mut visited = HashSet::new();
+    let mut steps = 0;
+    let (mut past_resolve, mut escalated) = (false, false);
+
+    while let Some(id) = pending.pop() {
+        let Some(node) = graph.node(id) else {
+            continue;
+        };
+
+        // A node that two paths lead to runs once, the first time it is reached...
+        if !visited.insert(id) {
+            continue;
+        }
+
+        let at = At {
+            run_id: flow_run_id,
+            plan: &plan,
+            node,
+            past_resolve,
+            escalated,
+        };
+
+        let Outcome::Took { handle } = visit(driver, &at, &mut steps).await? else {
+            return Ok(());
+        };
+
+        past_resolve |= handle == "resolved";
+        escalated |= handle == "timeout";
+
+        pending.extend(
+            graph
+                .targets(id, &handle)
+                .into_iter()
+                .rev()
+                .map(|target| target.id.as_str()),
+        );
+    }
+
+    driver.step("finish".into(), finish(flow_run_id)).await
+}
+
+async fn visit(driver: &Driver<'_>, at: &At<'_>, steps: &mut usize) -> laravel::Result<Outcome> {
+    let id = at.node.id.as_str();
+
+    *steps += 1;
+    if *steps > MAX_STEPS {
+        return driver.step(format!("{id}:limit"), stop_at_limit(at)).await;
+    }
+
+    let config = match at.node.kind().ok_or_else(|| "unknown node type".to_owned()) {
+        Ok(kind) => kind.parse(at.node),
+        Err(error) => Err(error),
+    };
+
+    match config {
+        Err(error) => driver.step(id.to_owned(), reject(at, error)).await,
+        Ok(Config::Trigger { .. }) => driver.step(id.to_owned(), pass(at)).await,
+        Ok(Config::Condition(condition)) => driver.step(id.to_owned(), decide(at, &condition)).await,
+        Ok(Config::Delay(delay)) => {
+            let Outcome::Parked { seconds } = driver.step(id.to_owned(), hold(at, delay.seconds)).await? else {
+                return Ok(Outcome::Ended);
+            };
+
+            if seconds > 0 {
+                driver.sleep(id, seconds).await?;
+            }
+
+            driver.step(format!("{id}:left"), release(at)).await
+        }
+        Ok(Config::WaitForResolve(wait)) => {
+            let entered = driver.step(id.to_owned(), await_resolve(at)).await?;
+            let Outcome::Parked { .. } = entered else {
+                return Ok(entered);
+            };
+
+            let signal = driver.wait(at.run_id, id, wait.timeout_seconds).await?;
+
+            driver.step(format!("{id}:left"), stop_waiting(at, signal)).await
+        }
+        Ok(Config::Notify(notify)) => driver.step(id.to_owned(), announce(at, &notify)).await,
+        Ok(Config::NotifyAlerted(notify)) => driver.step(id.to_owned(), follow_up(at, &notify)).await,
+        Ok(Config::Remind(remind)) => {
+            let mut outcome = driver.step(format!("{id}#0"), start_reminding(at, &remind)).await?;
+            let mut inbox = driver.inbox(at.run_id, id);
+            let mut round = 0;
+
+            while let Outcome::Parked { seconds } = outcome {
+                round += 1;
+                *steps += 1;
+                if *steps > MAX_STEPS {
+                    return driver.step(format!("{id}:limit"), stop_at_limit(at)).await;
+                }
+
+                // A signal only cuts the pause short; the step looks at the incident itself...
+                if let Some(inbox) = &mut inbox {
+                    inbox.next().timeout(i64::from(seconds).seconds()).await?;
+                }
+
+                outcome = driver
+                    .step(format!("{id}#{round}"), remind_again(at, &remind, round))
+                    .await?;
+            }
+
+            Ok(outcome)
+        }
+    }
+}
+
+async fn load(flow_run_id: Uuid, workflow_run_id: Option<RunId>) -> laravel::Result<Option<Plan>> {
+    let Some(mut run) = scope::runs().filter(FlowRun::id.eq(flow_run_id)).first().await? else {
+        return Ok(None);
+    };
+
+    if !run.is_live() {
+        return Ok(None);
+    }
+
+    let (Some(flow), Some(version)) = (
+        Flow::find(run.flow_id).await?,
+        FlowVersion::find(run.flow_version_id).await?,
+    ) else {
+        return Ok(None);
+    };
+
+    let trigger = version
+        .graph
+        .trigger()
+        .and_then(|(node, kind, _)| Some((node.id.clone(), kind.event()?)));
+    let Some((trigger, event)) = trigger else {
+        end(
+            &mut run,
+            RunStatus::Failed,
+            None,
+            Some("The flow has no trigger.".into()),
+        )
+        .await?;
+        return Ok(None);
+    };
+
+    if run.workflow_run_id.is_none() && workflow_run_id.is_some() {
+        update!(run { workflow_run_id }).await?;
+    }
+
+    Ok(Some(Plan {
+        graph: version.graph,
+        trigger,
+        event,
+        mode: run.mode,
+        stop_on_resolve: flow.stop_on_resolve,
+    }))
+}
+
+/// What a step finds when it starts: the run, locked until the step's transaction ends, and what the run is about.
+struct Scene {
+    run: FlowRun,
+    event: RecordedEvent,
+    monitor: Monitor,
+    outage: Option<Outage>,
+    /// The incident ended, and the path here is not one that was meant to follow that.
+    is_resolved: bool,
+}
+
+impl Scene {
+    /// Opens a step, or returns `None` when the run is over: it ended already, its monitor is gone,
+    /// or its incident resolved and the flow stops then. `stays` lets a node carry on past a resolve.
+    async fn open(at: &At<'_>, stays: bool) -> laravel::Result<Option<Scene>> {
+        // The lock orders this step against the resolve settling the run, which takes it too...
+        let run = scope::runs()
+            .filter(FlowRun::id.eq(at.run_id))
+            .lock_for_update()
+            .first()
+            .await?;
+        let Some(mut run) = run.filter(FlowRun::is_live) else {
+            return Ok(None);
+        };
+
+        let (Some(event), Some(monitor)) = (
+            scope::events()
+                .filter(RecordedEvent::id.eq(run.event_id))
+                .first()
+                .await?,
+            match run.monitor_id {
+                Some(id) => Monitor::find(id).await?,
+                None => None,
+            },
+        ) else {
+            end(&mut run, RunStatus::Cancelled, Some("monitor_deleted"), None).await?;
+            return Ok(None);
+        };
+
+        let snapshot = Payload::of(&event).incident.map(|incident| Outage {
+            incident_id: event.incident_id,
+            cause: incident.cause,
+            started_at: incident.started_at,
+            resolved_at: incident.resolved_at,
+        });
+        // A test shows the incident as the event found it; a live run looks at how it stands now.
+        let outage = match (at.plan.mode, run.incident_id) {
+            (RunMode::Live, Some(id)) => Incident::find(id).await?.as_ref().map(Outage::from),
+            _ => snapshot,
+        };
+
+        let is_resolved = at.plan.follows_incident()
+            && !at.past_resolve
+            && outage.as_ref().is_none_or(|outage| outage.resolved_at.is_some());
+
+        if is_resolved && at.plan.stop_on_resolve && !stays {
+            end(&mut run, RunStatus::Cancelled, Some("resolved"), None).await?;
+            return Ok(None);
+        }
+
+        Ok(Some(Scene {
+            run,
+            event,
+            monitor,
+            outage,
+            is_resolved,
+        }))
+    }
+
+    fn subject<'a>(&'a self, at: &At<'_>) -> Subject<'a> {
+        Subject {
+            event: &self.event,
+            event_type: at.plan.event,
+            monitor: &self.monitor,
+            outage: self.outage.as_ref(),
+            certificate_expires_at: Payload::of(&self.event)
+                .certificate
+                .map(|certificate| certificate.expires_at)
+                .or(self.monitor.certificate_expires_at),
+            escalated: at.escalated,
+        }
+    }
+}
+
+async fn pass(at: &At<'_>) -> laravel::Result<Outcome> {
+    db::transaction(async |_| {
+        let Some(scene) = Scene::open(at, true).await? else {
+            return Ok(Outcome::Ended);
+        };
+
+        leave(&scene.run, at, StepStatus::Succeeded, "next", None).await
+    })
+    .await
+}
+
+async fn decide(at: &At<'_>, condition: &Condition) -> laravel::Result<Outcome> {
+    db::transaction(async |_| {
+        let Some(scene) = Scene::open(at, false).await? else {
+            return Ok(Outcome::Ended);
+        };
+
+        let tags: Vec<Uuid> = scene.monitor.tags().query().pluck(crate::models::Tag::id).await?;
+        let passes = |rule: &ConditionRule| holds(rule, &scene, &tags);
+        let is_met = match condition.matching {
+            Matching::All => condition.rules.iter().all(passes),
+            Matching::Any => condition.rules.iter().any(passes),
+        };
+
+        let handle = if is_met { "true" } else { "false" };
+
+        leave(&scene.run, at, StepStatus::Succeeded, handle, None).await
+    })
+    .await
+}
+
+fn holds(rule: &ConditionRule, scene: &Scene, tags: &[Uuid]) -> bool {
+    let monitor = &scene.monitor;
+    let listed = |ids: &[Uuid]| match &rule.value {
+        ConditionValue::List(values) => values
+            .iter()
+            .filter_map(|value| value.parse::<Uuid>().ok())
+            .any(|id| ids.contains(&id)),
+        ConditionValue::Number(_) => false,
+    };
+
+    let is_in = match rule.field {
+        ConditionField::Monitor => listed(&[monitor.id]),
+        ConditionField::Group => listed(monitor.group_id.as_slice()),
+        ConditionField::Environment => listed(monitor.environment_id.as_slice()),
+        ConditionField::Tag => listed(tags),
+        ConditionField::MonitorKind => {
+            let kind = json!(monitor.probe.kind());
+
+            matches!(&rule.value, ConditionValue::List(values) if values.iter().any(|value| kind == value.as_str()))
+        }
+        ConditionField::DownForSeconds => {
+            let ConditionValue::Number(seconds) = rule.value else {
+                return false;
+            };
+            let down_for = scene.outage.as_ref().map_or(0, |outage| {
+                let until = outage.resolved_at.unwrap_or_else(|| laravel::now().timestamp());
+
+                (until.as_second() - outage.started_at.as_second()).max(0)
+            });
+
+            return match rule.operator {
+                ConditionOperator::Gte => down_for >= seconds,
+                ConditionOperator::Lte => down_for <= seconds,
+                ConditionOperator::In | ConditionOperator::NotIn => false,
+            };
+        }
+    };
+
+    match rule.operator {
+        ConditionOperator::In => is_in,
+        ConditionOperator::NotIn => !is_in,
+        ConditionOperator::Gte | ConditionOperator::Lte => false,
+    }
+}
+
+async fn hold(at: &At<'_>, seconds: u32) -> laravel::Result<Outcome> {
+    db::transaction(async |_| {
+        let Some(mut scene) = Scene::open(at, false).await? else {
+            return Ok(Outcome::Ended);
+        };
+
+        // Nothing is left to wait for once the incident is over, and what follows skips itself too.
+        let seconds = if scene.is_resolved { 0 } else { seconds };
+
+        park(&mut scene.run, at, &at.node.id).await?;
+
+        Ok(Outcome::Parked { seconds })
+    })
+    .await
+}
+
+async fn release(at: &At<'_>) -> laravel::Result<Outcome> {
+    db::transaction(async |_| {
+        let Some(mut scene) = Scene::open(at, false).await? else {
+            return Ok(Outcome::Ended);
+        };
+
+        unpark(&mut scene.run).await?;
+
+        leave(&scene.run, at, StepStatus::Succeeded, "next", None).await
+    })
+    .await
+}
+
+async fn await_resolve(at: &At<'_>) -> laravel::Result<Outcome> {
+    db::transaction(async |_| {
+        let Some(mut scene) = Scene::open(at, true).await? else {
+            return Ok(Outcome::Ended);
+        };
+
+        if scene.is_resolved {
+            return leave(&scene.run, at, StepStatus::Succeeded, "resolved", None).await;
+        }
+
+        park(&mut scene.run, at, &at.node.id).await?;
+
+        Ok(Outcome::Parked { seconds: 0 })
+    })
+    .await
+}
+
+async fn stop_waiting(at: &At<'_>, signal: Option<Signal>) -> laravel::Result<Outcome> {
+    db::transaction(async |_| {
+        let Some(mut scene) = Scene::open(at, true).await? else {
+            return Ok(Outcome::Ended);
+        };
+
+        // A resolve that lands together with the timeout still counts as a resolve...
+        let handle = match signal {
+            Some(Signal::Resolved) => "resolved",
+            None if scene.is_resolved => "resolved",
+            None => "timeout",
+        };
+
+        unpark(&mut scene.run).await?;
+
+        leave(&scene.run, at, StepStatus::Succeeded, handle, None).await
+    })
+    .await
+}
+
+async fn announce(at: &At<'_>, notify: &Notify) -> laravel::Result<Outcome> {
+    db::transaction(async |_| {
+        let Some(mut scene) = Scene::open(at, false).await? else {
+            return Ok(Outcome::Ended);
+        };
+
+        if let Some(recorded) = recorded(&scene.run, &at.node.id).await? {
+            return Ok(recorded);
+        }
+
+        if scene.is_resolved {
+            return leave(
+                &scene.run,
+                at,
+                StepStatus::Skipped,
+                "next",
+                Some(json!({ "reason": "resolved" })),
+            )
+            .await;
+        }
+
+        let channels = effects::channels(&notify.targets, &scene.monitor).await?;
+
+        if channels.is_empty() && matches!(notify.targets, Targets::Channels { .. }) {
+            return fail_node(&mut scene, at, "None of the chosen channels exists and is enabled.").await;
+        }
+
+        let subject = scene.subject(at);
+        let Some(alert) = subject.alert(Purpose::Announce, notify.message.as_ref())? else {
+            return leave(
+                &scene.run,
+                at,
+                StepStatus::Skipped,
+                "next",
+                Some(json!({ "reason": "nothing_to_say" })),
+            )
+            .await;
+        };
+
+        let kind = subject.delivery_kind(Purpose::Announce);
+        let output = effects::send(&scene.run, &at.node.id, kind, &alert, channels).await?;
+
+        leave(&scene.run, at, StepStatus::Succeeded, "next", Some(output)).await
+    })
+    .await
+}
+
+async fn follow_up(at: &At<'_>, notify: &NotifyAlerted) -> laravel::Result<Outcome> {
+    db::transaction(async |_| {
+        let Some(scene) = Scene::open(at, true).await? else {
+            return Ok(Outcome::Ended);
+        };
+
+        if let Some(recorded) = recorded(&scene.run, &at.node.id).await? {
+            return Ok(recorded);
+        }
+
+        let subject = scene.subject(at);
+        let Some(alert) = subject.alert(Purpose::Follow, notify.message.as_ref())? else {
+            return leave(
+                &scene.run,
+                at,
+                StepStatus::Skipped,
+                "next",
+                Some(json!({ "reason": "nothing_to_say" })),
+            )
+            .await;
+        };
+
+        if scene.run.mode == RunMode::Test {
+            let names = effects::would_be_alerted(&scene.run).await?;
+
+            return leave(
+                &scene.run,
+                at,
+                StepStatus::Succeeded,
+                "next",
+                Some(json!({ "would_send_to": names })),
+            )
+            .await;
+        }
+
+        let channels = match scene.run.incident_id {
+            Some(incident_id) => effects::alerted_channels(incident_id).await?,
+            None => Vec::new(),
+        };
+        let kind = subject.delivery_kind(Purpose::Follow);
+        let output = effects::send(&scene.run, &at.node.id, kind, &alert, channels).await?;
+
+        leave(&scene.run, at, StepStatus::Succeeded, "next", Some(output)).await
+    })
+    .await
+}
+
+async fn start_reminding(at: &At<'_>, remind: &Remind) -> laravel::Result<Outcome> {
+    db::transaction(async |_| {
+        let Some(mut scene) = Scene::open(at, false).await? else {
+            return Ok(Outcome::Ended);
+        };
+
+        let Some(seconds) = interval(remind, &scene).filter(|_| !scene.is_resolved) else {
+            return leave(
+                &scene.run,
+                at,
+                StepStatus::Succeeded,
+                "done",
+                Some(json!({ "reminders": 0 })),
+            )
+            .await;
+        };
+
+        park(&mut scene.run, at, &at.node.id).await?;
+
+        Ok(Outcome::Parked { seconds })
+    })
+    .await
+}
+
+/// One round of a remind node: sends unless the monitor is being left alone, and says whether another follows.
+async fn remind_again(at: &At<'_>, remind: &Remind, round: u32) -> laravel::Result<Outcome> {
+    let step = format!("{}#{round}", at.node.id);
+
+    db::transaction(async |_| {
+        let Some(mut scene) = Scene::open(at, false).await? else {
+            return Ok(Outcome::Ended);
+        };
+
+        let is_sent = FlowRunStep::query()
+            .filter(FlowRunStep::flow_run_id.eq(scene.run.id) & FlowRunStep::step.eq(step.as_str()))
+            .exists()
+            .await?;
+
+        if !scene.is_resolved && !is_sent {
+            send_reminder(&scene, at, remind, &step).await?;
+        }
+
+        let is_last = remind.max_times.is_some_and(|max| round >= max) || scene.run.mode == RunMode::Test;
+        let next = interval(remind, &scene).filter(|_| !scene.is_resolved && !is_last);
+
+        match next {
+            Some(seconds) => Ok(Outcome::Parked { seconds }),
+            None => {
+                unpark(&mut scene.run).await?;
+
+                let sent = if scene.is_resolved { round - 1 } else { round };
+
+                leave(
+                    &scene.run,
+                    at,
+                    StepStatus::Succeeded,
+                    "done",
+                    Some(json!({ "reminders": sent })),
+                )
+                .await
+            }
+        }
+    })
+    .await
+}
+
+async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) -> laravel::Result<()> {
+    let is_live = scene.run.mode == RunMode::Live;
+    // Reminders used to come from checks, which a paused monitor or one under maintenance does not get...
+    let is_quiet = is_live && (scene.monitor.paused || maintenance::current().await?.covers(scene.monitor.id));
+    let subject = scene.subject(at);
+    let alert = subject.alert(Purpose::Remind, remind.message.as_ref())?;
+
+    let (status, output) = match alert.filter(|_| !is_quiet) {
+        Some(alert) => {
+            let channels = effects::channels(&remind.targets, &scene.monitor).await?;
+            let kind = subject.delivery_kind(Purpose::Remind);
+
+            (
+                StepStatus::Succeeded,
+                effects::send(&scene.run, &at.node.id, kind, &alert, channels).await?,
+            )
+        }
+        None => (StepStatus::Skipped, json!({ "reason": "quiet" })),
+    };
+
+    write_step(&scene.run, &at.node.id, step, status, None, Some(output), None).await
+}
+
+/// How long a remind node waits between rounds, or `None` when it follows a monitor that has no reminders set.
+fn interval(remind: &Remind, scene: &Scene) -> Option<u32> {
+    remind.interval_seconds.or_else(|| {
+        scene
+            .monitor
+            .reminder_minutes
+            .and_then(|minutes| u32::try_from(minutes).ok())
+            .map(|minutes| minutes * 60)
+    })
+}
+
+async fn reject(at: &At<'_>, error: String) -> laravel::Result<Outcome> {
+    db::transaction(async |_| {
+        let Some(mut scene) = Scene::open(at, true).await? else {
+            return Ok(Outcome::Ended);
+        };
+
+        fail_node(&mut scene, at, &format!("The node cannot be read: {error}")).await
+    })
+    .await
+}
+
+async fn stop_at_limit(at: &At<'_>) -> laravel::Result<Outcome> {
+    db::transaction(async |_| {
+        let Some(mut scene) = Scene::open(at, true).await? else {
+            return Ok(Outcome::Ended);
+        };
+
+        let error = format!("The run was stopped after {MAX_STEPS} steps.");
+        end(&mut scene.run, RunStatus::Failed, Some("step_limit"), Some(error)).await?;
+
+        Ok(Outcome::Ended)
+    })
+    .await
+}
+
+async fn finish(flow_run_id: Uuid) -> laravel::Result<()> {
+    db::transaction(async |_| {
+        let run = scope::runs()
+            .filter(FlowRun::id.eq(flow_run_id))
+            .lock_for_update()
+            .first()
+            .await?;
+
+        if let Some(mut run) = run.filter(FlowRun::is_live) {
+            end(&mut run, RunStatus::Completed, None, None).await?;
+        }
+
+        Ok(())
+    })
+    .await
+}
+
+/// Ends a run whose workflow gave up, such as after a step kept failing.
+pub async fn fail(flow_run_id: Uuid, error: String) -> laravel::Result<()> {
+    db::transaction(async |_| {
+        let run = scope::runs()
+            .filter(FlowRun::id.eq(flow_run_id))
+            .lock_for_update()
+            .first()
+            .await?;
+
+        if let Some(mut run) = run.filter(FlowRun::is_live) {
+            end(&mut run, RunStatus::Failed, None, Some(error)).await?;
+        }
+
+        Ok(())
+    })
+    .await
+}
+
+/// A node that could not do its work leaves by `failed` when that leads somewhere; otherwise the run fails.
+async fn fail_node(scene: &mut Scene, at: &At<'_>, error: &str) -> laravel::Result<Outcome> {
+    let id = &at.node.id;
+    let handle = at.plan.graph.is_connected(id, "failed").then_some("failed");
+
+    write_step(&scene.run, id, id, StepStatus::Failed, handle, None, Some(error)).await?;
+
+    match handle {
+        Some(handle) => Ok(Outcome::took(handle)),
+        None => {
+            end(&mut scene.run, RunStatus::Failed, None, Some(error.to_owned())).await?;
+
+            Ok(Outcome::Ended)
+        }
+    }
+}
+
+/// Records how a node was left and hands the walk its handle.
+async fn leave(
+    run: &FlowRun,
+    at: &At<'_>,
+    status: StepStatus,
+    handle: &str,
+    output: Option<Value>,
+) -> laravel::Result<Outcome> {
+    write_step(run, &at.node.id, &at.node.id, status, Some(handle), output, None).await?;
+
+    Ok(Outcome::took(handle))
+}
+
+/// What a sending step left behind when it ran before, so a step retried after a crash does not send twice.
+async fn recorded(run: &FlowRun, step: &str) -> laravel::Result<Option<Outcome>> {
+    let row = FlowRunStep::query()
+        .filter(FlowRunStep::flow_run_id.eq(run.id) & FlowRunStep::step.eq(step))
+        .first()
+        .await?;
+
+    Ok(row.and_then(|row| row.handle).map(|handle| Outcome::Took { handle }))
+}
+
+async fn park(run: &mut FlowRun, at: &At<'_>, step: &str) -> laravel::Result<()> {
+    write_step(run, &at.node.id, step, StepStatus::Waiting, None, None, None).await?;
+
+    update!(run {
+        status: RunStatus::Waiting,
+        waiting_for: Some(at.node.id.clone()),
+    })
+    .await?;
+
+    Ok(())
+}
+
+async fn unpark(run: &mut FlowRun) -> laravel::Result<()> {
+    update!(run {
+        status: RunStatus::Running,
+        waiting_for: None::<String>,
+    })
+    .await?;
+
+    Ok(())
+}
+
+async fn write_step(
+    run: &FlowRun,
+    node_id: &str,
+    step: &str,
+    status: StepStatus,
+    handle: Option<&str>,
+    output: Option<Value>,
+    error: Option<&str>,
+) -> laravel::Result<()> {
+    let now = laravel::now();
+    let finished_at = (status != StepStatus::Waiting).then(|| now.timestamp());
+    let existing = FlowRunStep::query()
+        .filter(FlowRunStep::flow_run_id.eq(run.id) & FlowRunStep::step.eq(step))
+        .first()
+        .await?;
+
+    match existing {
+        Some(mut row) => {
+            update!(row {
+                status,
+                handle: handle.map(str::to_owned),
+                output,
+                error: error.map(str::to_owned),
+                finished_at,
+            })
+            .await?;
+        }
+        None => {
+            create!(FlowRunStep {
+                flow_run_id: run.id,
+                node_id: node_id.to_owned(),
+                step: step.to_owned(),
+                status,
+                handle: handle.map(str::to_owned),
+                output,
+                error: error.map(str::to_owned),
+                started_at: now,
+                finished_at,
+            })
+            .await?;
+        }
+    }
+
+    Ok(())
+}
+
+/// Closes a run. Steps still waiting are marked skipped, and a run that failed before it alerted
+/// anyone about a monitor going down tells the admins.
+pub async fn end(
+    run: &mut FlowRun,
+    status: RunStatus,
+    reason: Option<&str>,
+    error: Option<String>,
+) -> laravel::Result<()> {
+    let now = laravel::now().timestamp();
+
+    update!(run {
+        status,
+        reason: reason.map(str::to_owned),
+        error: error.clone(),
+        waiting_for: None::<String>,
+        finished_at: now,
+    })
+    .await?;
+
+    update!(FlowRunStep::query().filter(
+        FlowRunStep::flow_run_id.eq(run.id) & FlowRunStep::status.eq(StepStatus::Waiting)
+    ) {
+        status: StepStatus::Skipped,
+        finished_at: now,
+    })
+    .await?;
+
+    if status == RunStatus::Failed && run.mode == RunMode::Live {
+        warn_if_silent(run, error.as_deref().unwrap_or("The run failed.")).await?;
+    }
+
+    Ok(())
+}
+
+async fn warn_if_silent(run: &FlowRun, error: &str) -> laravel::Result<()> {
+    let Some(event) = scope::events()
+        .filter(RecordedEvent::id.eq(run.event_id))
+        .first()
+        .await?
+    else {
+        return Ok(());
+    };
+
+    if event.kind != EventType::MonitorDown.name() {
+        return Ok(());
+    }
+
+    let has_alerted = scope::deliveries()
+        .filter(AlertDelivery::flow_run_id.eq(run.id) & AlertDelivery::status.eq(DeliveryStatus::Sent))
+        .exists()
+        .await?;
+
+    if !has_alerted {
+        notices::nobody_alerted(&event, &format!("the automation that covers it failed. {error}")).await;
+    }
+
+    Ok(())
+}
+
+/// Tries a flow version on an event right now: nothing is sent, nothing waits, and the trace is kept as a test run.
+pub async fn test(
+    flow: &Flow,
+    version: &FlowVersion,
+    event: &RecordedEvent,
+    decisions: &HashMap<String, String>,
+) -> laravel::Result<FlowRun> {
+    let run = create!(FlowRun {
+        team_id: flow.team_id,
+        flow_id: flow.id,
+        flow_version_id: version.id,
+        event_id: event.id,
+        monitor_id: event.monitor_id,
+        incident_id: event.incident_id,
+        dedupe_key: format!("test:{}", laravel::str::uuid7()),
+        mode: RunMode::Test,
+        started_at: laravel::now(),
+    })
+    .await?;
+
+    if let Err(error) = self::run(run.id, &Driver::Inline(decisions)).await {
+        fail(run.id, error.to_string()).await?;
+    }
+
+    FlowRun::find_or_fail(run.id).await
+}

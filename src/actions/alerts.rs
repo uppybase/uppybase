@@ -34,35 +34,66 @@ pub struct Alert {
     pub certificate_of: Option<Uuid>,
 }
 
+/// A stretch of downtime as an alert describes it: read from the incident, or from what an event kept of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outage {
+    pub incident_id: Option<Uuid>,
+    pub cause: Option<String>,
+    pub started_at: Timestamp,
+    pub resolved_at: Option<Timestamp>,
+}
+
+impl From<&Incident> for Outage {
+    fn from(incident: &Incident) -> Self {
+        Self {
+            incident_id: Some(incident.id),
+            cause: incident.cause.clone(),
+            started_at: incident.started_at,
+            resolved_at: incident.resolved_at,
+        }
+    }
+}
+
 impl Alert {
     pub fn for_incident(monitor: &Monitor, incident: &Incident) -> laravel::Result<Self> {
-        let is_down = monitor.status == MonitorStatus::Down;
-        let cause = incident.cause.as_deref().unwrap_or("No details");
+        let outage = Outage::from(incident);
 
-        let downtime = incident
-            .resolved_at
-            .filter(|_| !is_down)
-            .map(|resolved_at| downtime(incident.started_at, resolved_at));
+        if monitor.status != MonitorStatus::Down && outage.resolved_at.is_some() {
+            Self::recovery(monitor, &outage)
+        } else {
+            Self::down(monitor, &outage)
+        }
+    }
 
-        let (event, title, body) = match &downtime {
-            Some(downtime) => (
-                "monitor.up",
-                format!("{} is up again", monitor.name),
-                format!("Recovered after {downtime}."),
-            ),
-            None => ("monitor.down", format!("{} is down", monitor.name), cause.to_string()),
-        };
-
+    pub fn down(monitor: &Monitor, outage: &Outage) -> laravel::Result<Self> {
         Ok(Self {
-            event: event.into(),
-            title,
-            body,
+            event: "monitor.down".into(),
+            title: format!("{} is down", monitor.name),
+            body: outage.cause.as_deref().unwrap_or("No details").to_string(),
             url: Some(route!(monitors::show, monitor)?),
             monitor: Some(monitor.name.clone()),
-            occurred_at: incident.resolved_at.unwrap_or(incident.started_at),
+            occurred_at: outage.started_at,
             checks: Some(checks(&monitor.probe)),
-            downtime,
-            incident_id: Some(incident.id),
+            downtime: None,
+            incident_id: outage.incident_id,
+            certificate_of: None,
+        })
+    }
+
+    pub fn recovery(monitor: &Monitor, outage: &Outage) -> laravel::Result<Self> {
+        let resolved_at = outage.resolved_at.unwrap_or_else(|| laravel::now().timestamp());
+        let downtime = downtime(outage.started_at, resolved_at);
+
+        Ok(Self {
+            event: "monitor.up".into(),
+            title: format!("{} is up again", monitor.name),
+            body: format!("Recovered after {downtime}."),
+            url: Some(route!(monitors::show, monitor)?),
+            monitor: Some(monitor.name.clone()),
+            occurred_at: resolved_at,
+            checks: Some(checks(&monitor.probe)),
+            downtime: Some(downtime),
+            incident_id: outage.incident_id,
             certificate_of: None,
         })
     }
@@ -118,20 +149,20 @@ impl Alert {
     }
 
     /// Repeats a down alert for a monitor that has not recovered since.
-    pub fn reminder(monitor: &Monitor, incident: &Incident) -> laravel::Result<Self> {
+    pub fn reminder(monitor: &Monitor, outage: &Outage) -> laravel::Result<Self> {
         let now = laravel::now().timestamp();
-        let cause = incident.cause.as_deref().unwrap_or("No details");
+        let cause = outage.cause.as_deref().unwrap_or("No details");
 
         Ok(Self {
             event: "monitor.still_down".into(),
             title: format!("{} is still down", monitor.name),
-            body: format!("Down for {}. {cause}", downtime(incident.started_at, now)),
+            body: format!("Down for {}. {cause}", downtime(outage.started_at, now)),
             url: Some(route!(monitors::show, monitor)?),
             monitor: Some(monitor.name.clone()),
             occurred_at: now,
             checks: Some(checks(&monitor.probe)),
             downtime: None,
-            incident_id: Some(incident.id),
+            incident_id: outage.incident_id,
             certificate_of: None,
         })
     }
@@ -366,7 +397,7 @@ fn checks(probe: &Probe) -> String {
     }
 }
 
-fn downtime(started_at: Timestamp, resolved_at: Timestamp) -> String {
+pub fn downtime(started_at: Timestamp, resolved_at: Timestamp) -> String {
     let seconds = (resolved_at.as_second() - started_at.as_second()).max(0);
 
     match seconds {
