@@ -15,6 +15,8 @@ pub struct AlertDelivery {
     pub incident_id: Option<Uuid>,
     pub kind: DeliveryKind,
     pub status: DeliveryStatus,
+    /// Which limit kept a held alert back.
+    pub held_by: Option<HoldReason>,
     pub error: Option<String>,
     pub sent_at: Timestamp,
 }
@@ -26,6 +28,8 @@ pub enum DeliveryKind {
     Reminder,
     Recovery,
     Escalation,
+    /// Tells a channel how many alerts were held back from it. It is sent whatever the limits say.
+    Summary,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
@@ -33,6 +37,40 @@ pub enum DeliveryKind {
 pub enum DeliveryStatus {
     Sent,
     Failed,
-    /// Held back because the channel already got its fill of alerts for now.
-    Suppressed,
+    /// Kept back by a limit: recorded, not sent, and counted in the channel's next summary.
+    Held,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum HoldReason {
+    GlobalLimit,
+    FlowLimit,
+    ChannelLimit,
+}
+
+/// The summary a channel is owed of the alerts held back from it since `starts_at`.
+#[model(table = "alert_summaries")]
+pub struct AlertSummary {
+    pub id: Uuid,
+    pub team_id: Option<Uuid>,
+    pub notification_channel_id: Uuid,
+    pub starts_at: Timestamp,
+    pub due_at: Timestamp,
+    /// `Some(true)` until the summary is sent, `None` after; never false.
+    pub pending: Option<bool>,
+    pub sent_at: Option<Timestamp>,
+}
+
+/// The install-wide brake on alerts. The table holds one row.
+#[model(table = "alerting_settings")]
+pub struct AlertingSettings {
+    pub id: Uuid,
+    pub team_id: Option<Uuid>,
+    /// `None` turns the brake off.
+    pub max_alerts_per_hour: Option<i32>,
+    /// When the limit was last reached, which is what the admins were mailed about.
+    pub tripped_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }

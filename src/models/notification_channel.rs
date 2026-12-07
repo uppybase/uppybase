@@ -16,6 +16,16 @@ pub struct NotificationChannel {
     pub config: Encrypted<ChannelConfig>,
     #[default]
     pub enabled: bool,
+    /// How many alerts the channel takes per window before further ones are held; `None` holds nothing back.
+    #[default]
+    #[serde(skip)]
+    pub rate_limit_count: Option<i32>,
+    #[default]
+    #[serde(skip)]
+    pub rate_limit_window_seconds: i32,
+    /// How often one alert is tried before it counts as failed.
+    #[default]
+    pub retry_attempts: i16,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -65,6 +75,30 @@ pub enum ChannelConfig {
     Webhook {
         url: String,
     },
+}
+
+/// At most `count` alerts per `window_seconds` on one channel.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RateLimit {
+    pub count: i32,
+    pub window_seconds: i32,
+}
+
+impl NotificationChannel {
+    /// The channel as the pages list it: everything but its destination, with the limit as one value.
+    pub fn listing(&self) -> serde_json::Value {
+        let mut listing = serde_json::json!(self);
+        listing["rate_limit"] = serde_json::json!(self.rate_limit());
+
+        listing
+    }
+
+    pub fn rate_limit(&self) -> Option<RateLimit> {
+        self.rate_limit_count.map(|count| RateLimit {
+            count,
+            window_seconds: self.rate_limit_window_seconds,
+        })
+    }
 }
 
 impl ChannelConfig {

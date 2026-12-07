@@ -26,6 +26,12 @@ pub struct Flow {
     /// The form a quick rule was saved from, so it can be edited as a form again.
     pub rule: Option<RuleForm>,
     pub published_version_id: Option<Uuid>,
+    /// Alerts one run may send before further ones are held; `None` is no limit.
+    #[default]
+    pub max_alerts_per_run: Option<i32>,
+    /// Runs the flow may start per hour; `None` is no limit.
+    #[default]
+    pub max_runs_per_hour: Option<i32>,
     pub created_by: Option<Uuid>,
     pub updated_by: Option<Uuid>,
     pub created_at: Timestamp,
