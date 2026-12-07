@@ -1961,5 +1961,8 @@
             "edit": "Edit {name}",
             "empty": "No notification channels yet."
         }
+    },
+    "limits": {
+        "range": "Enter a whole number from {min} to {max}."
     }
 }
