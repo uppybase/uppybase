@@ -115,12 +115,12 @@
         @apply border-border outline-ring/50;
     }
 
-    /* Room for the scrollbar on every page, so the menu does not shift between a long page and a short one. */
+    /* A scrollbar on every page, so the menu does not shift between a long page and a short one. */
     html {
-        scrollbar-gutter: stable;
+        overflow-y: scroll;
     }
 
-    /* An open dialog locks scrolling and pads the page by the scrollbar's width; the reserved room already does that. */
+    /* An open dialog locks scrolling and pads the page by the scrollbar's width, but the scrollbar stays. */
     html body[data-scroll-locked] {
         margin-right: 0 !important;
         padding-right: 0 !important;

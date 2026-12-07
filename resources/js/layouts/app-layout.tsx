@@ -67,7 +67,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                             <Button variant="outline" size="sm" className="xl:hidden" aria-label={t('nav.menu')}>
-                                <Menu /> {items.find((item) => isCurrent(url, item))?.label ?? t('nav.menu')}
+                                <Menu />{' '}
+                                {items.find((item) => isCurrent(url, item))?.label ??
+                                    (url.startsWith('/settings') ? t('nav.settings') : t('nav.menu'))}
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start" className="min-w-48">

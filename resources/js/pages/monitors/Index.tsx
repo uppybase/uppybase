@@ -51,9 +51,10 @@ interface Props {
     engine: Engine;
 }
 
-// The last column holds each row's menu and lines up with the menu of a group heading.
+// The last column holds each row's menu and lines up with the menu of a group heading. A tablet has no room
+// for every figure next to a readable name, so the time of the last check waits for a wider screen.
 const columns =
-    'grid items-center gap-x-6 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.8fr)_4.5rem_4.5rem_5.5rem_2rem] md:pr-3';
+    'grid items-center gap-x-4 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_4.5rem_4.5rem_2rem] md:pr-3 lg:gap-x-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.8fr)_4.5rem_4.5rem_5.5rem_2rem]';
 
 export default function Index({
     monitors,
@@ -118,7 +119,7 @@ export default function Index({
                         <span>{t('monitors.columns.history')}</span>
                         <span className="text-right">{t('monitors.columns.uptime')}</span>
                         <span className="text-right">{t('monitors.columns.response')}</span>
-                        <span className="text-right">{t('monitors.columns.lastCheck')}</span>
+                        <span className="text-right max-lg:hidden">{t('monitors.columns.lastCheck')}</span>
                         <span />
                     </div>
                     {/* A new filter swaps the rows in place with a short fade; polling keeps the key and stays still. */}
@@ -444,7 +445,7 @@ function MonitorRow({
             </span>
             <span
                 key={`checked-${checks}`}
-                className={cn('text-right text-sm text-muted-foreground max-md:hidden', ticking)}
+                className={cn('text-right text-sm text-muted-foreground max-lg:hidden', ticking)}
             >
                 {monitor.last_checked_at ? formatRelative(monitor.last_checked_at) : t('monitors.never')}
             </span>
