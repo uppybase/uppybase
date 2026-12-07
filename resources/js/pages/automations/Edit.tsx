@@ -791,25 +791,25 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
                         </>
                     )}
                     {isWide && (
-                        <TestButton
-                            active={panel === 'test'}
-                            onClick={() => {
-                                if (panel === 'test') {
-                                    setPanel('inspector');
-                                    exitTrace();
-                                } else {
-                                    setPanel('test');
-                                }
-                            }}
-                        />
-                    )}
-                    {isWide && (
-                        <PublishButton
-                            issueCount={liveIssues.length}
-                            hasChanges={hasChanges}
-                            publishing={publishing}
-                            onPublish={() => void publish()}
-                        />
+                        <div className="ml-1 flex items-center gap-2">
+                            <TestButton
+                                active={panel === 'test'}
+                                onClick={() => {
+                                    if (panel === 'test') {
+                                        setPanel('inspector');
+                                        exitTrace();
+                                    } else {
+                                        setPanel('test');
+                                    }
+                                }}
+                            />
+                            <PublishButton
+                                issueCount={liveIssues.length}
+                                hasChanges={hasChanges}
+                                publishing={publishing}
+                                onPublish={() => void publish()}
+                            />
+                        </div>
                     )}
                 </div>
             </EditorTopBar>
