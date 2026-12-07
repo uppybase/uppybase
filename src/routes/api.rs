@@ -12,7 +12,9 @@ use crate::http::handlers::heartbeats;
 use crate::http::middleware::require_write_access;
 
 pub fn routes(route: &mut Router) {
-    route.get("/version", async || Json(json!({ "laravel": laravel::VERSION })));
+    route.get("/version", async || {
+        Json(json!({ "uppybase": env!("CARGO_PKG_VERSION"), "laravel": laravel::VERSION }))
+    });
 
     // Cron jobs and shell scripts usually end in a bare `curl <url>`, which is a GET.
     route.get("/push/{token}", heartbeats::store);
