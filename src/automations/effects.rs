@@ -1,5 +1,4 @@
 use laravel::model::create;
-use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
@@ -7,9 +6,9 @@ use serde_json::{Value, json};
 use crate::actions::alerts::{Alert, Outage};
 use crate::automations::events::EventType;
 use crate::automations::graph::{MessageOverride, Targets};
+use crate::automations::limits::Limits;
 use crate::automations::messages;
 use crate::automations::scope;
-use crate::config::automations::Automations;
 use crate::jobs::SendAlert;
 use crate::models::{
     AlertDelivery, DeliveryKind, DeliveryStatus, FlowRun, FlowRunStep, Monitor, NotificationChannel, RecordedEvent,
@@ -119,33 +118,49 @@ pub async fn alerted_channels(incident_id: Uuid) -> laravel::Result<Vec<Notifica
         .await
 }
 
-/// The names a test run's earlier steps would have sent to, which stand in for the channels a real
-/// incident reached.
-pub async fn would_be_alerted(run: &FlowRun) -> laravel::Result<Vec<String>> {
+/// The channels a test run's earlier steps would have sent to, which stand in for the channels a
+/// real incident reached.
+pub async fn would_be_alerted(run: &FlowRun) -> laravel::Result<Vec<NotificationChannel>> {
+    let mut names = would_have_sent(run).await?;
+    let mut seen = Vec::new();
+    names.retain(|name| {
+        let is_new = !seen.contains(name);
+        seen.push(name.clone());
+        is_new
+    });
+
+    let channels = NotificationChannel::query()
+        .filter(NotificationChannel::enabled.eq(true) & NotificationChannel::name.is_in(names.clone()))
+        .get()
+        .await?;
+
+    Ok(names
+        .iter()
+        .filter_map(|name| channels.iter().find(|channel| channel.name == *name).cloned())
+        .collect())
+}
+
+/// Every channel name a test run's steps would have sent to so far, once per alert.
+async fn would_have_sent(run: &FlowRun) -> laravel::Result<Vec<String>> {
     let outputs = FlowRunStep::query()
         .filter(FlowRunStep::flow_run_id.eq(run.id))
         .order_by(FlowRunStep::started_at.asc())
         .pluck(FlowRunStep::output)
         .await?;
 
-    let mut names: Vec<String> = Vec::new();
-    for name in outputs
+    Ok(outputs
         .iter()
         .flatten()
         .filter_map(|output| output["would_send_to"].as_array())
         .flatten()
         .filter_map(Value::as_str)
-    {
-        if !names.iter().any(|known| known == name) {
-            names.push(name.to_owned());
-        }
-    }
-
-    Ok(names)
+        .map(str::to_owned)
+        .collect())
 }
 
 /// Hands an alert to each channel and says what happened as the step's output. A live run writes a
-/// delivery per channel and queues the sending; a test run only says where it would have gone.
+/// delivery per channel and queues the sending, or holds the alert when a limit is reached; a test
+/// run only says where it would have gone and what would have been held.
 pub async fn send(
     run: &FlowRun,
     node_id: &str,
@@ -153,73 +168,79 @@ pub async fn send(
     alert: &Alert,
     channels: Vec<NotificationChannel>,
 ) -> laravel::Result<Value> {
-    if run.mode == RunMode::Test {
-        let names: Vec<&str> = channels.iter().map(|channel| channel.name.as_str()).collect();
-
-        return Ok(json!({ "would_send_to": names }));
-    }
-
+    let is_test = run.mode == RunMode::Test;
+    let earlier = if is_test {
+        would_have_sent(run).await?
+    } else {
+        Vec::new()
+    };
+    let mut limits = Limits::of(run, earlier).await?;
     let mut sent = Vec::new();
-    let mut suppressed = Vec::new();
+    let mut held = Vec::new();
+    let mut held_by = None;
 
     for channel in channels {
-        let status = if is_flooded(&channel).await? {
-            DeliveryStatus::Suppressed
-        } else {
-            DeliveryStatus::Sent
-        };
+        let reason = limits.check(&channel).await?;
+        held_by = held_by.or(reason);
 
-        create!(AlertDelivery {
+        if is_test {
+            match reason {
+                Some(_) => held.push(channel.name),
+                None => {
+                    limits.would_send_to(&channel);
+                    sent.push(channel.name);
+                }
+            }
+
+            continue;
+        }
+
+        let delivery = create!(AlertDelivery {
             team_id: run.team_id,
             flow_run_id: Some(run.id),
             node_id: Some(node_id.to_owned()),
             notification_channel_id: channel.id,
             incident_id: run.incident_id,
             kind,
-            status,
+            status: if reason.is_some() {
+                DeliveryStatus::Held
+            } else {
+                DeliveryStatus::Sent
+            },
+            held_by: reason,
             sent_at: laravel::now(),
         })
         .await?;
 
-        if status == DeliveryStatus::Suppressed {
-            suppressed.push(channel.name);
-            continue;
-        }
+        match reason {
+            Some(_) => {
+                limits.held(&delivery, &channel).await?;
+                held.push(channel.name);
+            }
+            None => {
+                SendAlert {
+                    channel_id: channel.id,
+                    alert: alert.clone(),
+                    delivery_id: Some(delivery.id),
+                }
+                .dispatch()
+                .await?;
 
-        SendAlert {
-            channel_id: channel.id,
-            alert: alert.clone(),
+                sent.push(channel.name);
+            }
         }
-        .dispatch()
-        .await?;
-
-        sent.push(channel.name);
     }
 
-    Ok(if suppressed.is_empty() {
-        json!({ "sent_to": sent })
-    } else {
-        json!({ "sent_to": sent, "suppressed": suppressed })
-    })
-}
+    let mut output = serde_json::Map::new();
+    output.insert(
+        if is_test { "would_send_to" } else { "sent_to" }.to_owned(),
+        json!(sent),
+    );
 
-async fn is_flooded(channel: &NotificationChannel) -> laravel::Result<bool> {
-    let config = laravel::config();
-    let limits = config.section::<Automations>();
-    if limits.alerts_per_channel <= 0 {
-        return Ok(false);
+    if let Some(reason) = held_by {
+        output.insert("held".to_owned(), json!(held));
+        output.insert("held_by".to_owned(), json!(reason));
     }
 
-    let since = laravel::now().timestamp().minus(limits.alert_window_seconds.seconds());
-
-    let recent = scope::deliveries()
-        .filter(
-            AlertDelivery::notification_channel_id.eq(channel.id)
-                & AlertDelivery::status.eq(DeliveryStatus::Sent)
-                & AlertDelivery::sent_at.gt(since),
-        )
-        .count()
-        .await?;
-
-    Ok(recent >= limits.alerts_per_channel as u64)
+    Ok(Value::Object(output))
 }

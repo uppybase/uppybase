@@ -1,7 +1,7 @@
 use laravel::mail as mailer;
 
 use crate::automations::events::Payload;
-use crate::mail::{self, AlertingFailed};
+use crate::mail::{self, AlertingFailed, AlertsPaused};
 use crate::models::{RecordedEvent, Role, User};
 
 /// Emails every admin that a monitor went down without anyone being alerted. A failure to send it
@@ -26,6 +26,30 @@ async fn email_admins(monitor: String, reason: &str) -> laravel::Result<()> {
                 sender: sender.clone(),
                 monitor: monitor.clone(),
                 reason: reason.to_owned(),
+            })
+            .await?;
+    }
+
+    Ok(())
+}
+
+/// Emails every admin that the installation's alert limit was reached and alerts are being held.
+/// Like the notice above, a failure to send it is only logged.
+pub async fn alerts_paused(limit: i32) {
+    if let Err(error) = email_admins_of_the_pause(limit).await {
+        tracing::warn!(%error, "the admins could not be emailed that the alert limit was reached");
+    }
+}
+
+async fn email_admins_of_the_pause(limit: i32) -> laravel::Result<()> {
+    let sender = mail::sender().await?;
+    let admins = User::query().filter(User::role.eq(Role::Admin)).get().await?;
+
+    for admin in &admins {
+        mailer::to(admin)
+            .queue(AlertsPaused {
+                sender: sender.clone(),
+                limit,
             })
             .await?;
     }

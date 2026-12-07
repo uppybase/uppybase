@@ -6,7 +6,7 @@ use crate::automations::catalog::NodeKind;
 use crate::automations::events::EventType;
 use crate::automations::graph::Graph;
 use crate::automations::runtime::{self, Signal};
-use crate::automations::{notices, scope};
+use crate::automations::{limits, notices, scope};
 use crate::models::{
     Flow, FlowRun, FlowTrigger, FlowVersion, Monitor, MonitorStatus, RecordedEvent, RunMode, RunStatus, Tag,
 };
@@ -38,11 +38,34 @@ pub async fn match_flows(event: &RecordedEvent) -> laravel::Result<()> {
         notices::nobody_alerted(event, "no enabled automation covers this monitor.").await;
     }
 
-    let mut started: Vec<Uuid> = Vec::new();
-    for trigger in triggers {
-        if !started.contains(&trigger.flow_id) {
-            start(event, &trigger).await?;
-            started.push(trigger.flow_id);
+    let mut seen: Vec<Uuid> = Vec::new();
+    let mut started = 0;
+    let mut turned_away = Vec::new();
+
+    for trigger in &triggers {
+        if seen.contains(&trigger.flow_id) {
+            continue;
+        }
+        seen.push(trigger.flow_id);
+
+        match start(event, trigger).await? {
+            Some(run) => turned_away.push(run),
+            None => started += 1,
+        }
+    }
+
+    // Flows that were all at their limit alert nobody either. They stay at it for a while, so only
+    // the first run each turns away in an hour is worth a warning...
+    if started == 0 && event_type == EventType::MonitorDown && monitor.status == MonitorStatus::Down {
+        for run in &turned_away {
+            if limits::is_first_turned_away(run).await? {
+                notices::nobody_alerted(
+                    event,
+                    "the automation that covers it had started as many runs as it may within an hour.",
+                )
+                .await;
+                break;
+            }
         }
     }
 
@@ -95,12 +118,28 @@ pub async fn silent_monitors() -> laravel::Result<Vec<Monitor>> {
     Ok(silent)
 }
 
-async fn start(event: &RecordedEvent, trigger: &FlowTrigger) -> laravel::Result<()> {
+/// Starts the trigger's flow on the event. Returns the run that was recorded instead when the flow
+/// has started as many runs as it may within an hour.
+async fn start(event: &RecordedEvent, trigger: &FlowTrigger) -> laravel::Result<Option<FlowRun>> {
+    let dedupe_key = dedupe_key(event, trigger.flow_id);
+    let known = scope::runs()
+        .filter(FlowRun::dedupe_key.eq(dedupe_key.as_str()))
+        .exists()
+        .await?;
+
+    // A run that exists already was let through, or turned away, when it was first matched...
+    if !known
+        && let Some(flow) = Flow::find(trigger.flow_id).await?
+        && limits::is_out_of_runs(&flow).await?
+    {
+        return turn_away(event, trigger, &dedupe_key).await;
+    }
+
     let Some(run) = open_run(event, trigger.flow_id, trigger.flow_version_id).await? else {
-        return Ok(());
+        return Ok(None);
     };
     let Some(version) = FlowVersion::find(run.flow_version_id).await? else {
-        return Ok(());
+        return Ok(None);
     };
 
     let mut start = RunFlow { flow_run_id: run.id }
@@ -113,16 +152,47 @@ async fn start(event: &RecordedEvent, trigger: &FlowTrigger) -> laravel::Result<
 
     start.await?;
 
-    Ok(())
+    Ok(None)
+}
+
+/// Records that the event matched the flow and was not run, so the run shows up as what it is.
+async fn turn_away(event: &RecordedEvent, trigger: &FlowTrigger, dedupe_key: &str) -> laravel::Result<Option<FlowRun>> {
+    let now = laravel::now();
+
+    db::table("flow_runs")
+        .insert_or_ignore(values! {
+            id: laravel::str::uuid7(),
+            team_id: event.team_id,
+            flow_id: trigger.flow_id,
+            flow_version_id: trigger.flow_version_id,
+            event_id: event.id,
+            monitor_id: event.monitor_id,
+            incident_id: event.incident_id,
+            dedupe_key: dedupe_key,
+            mode: RunMode::Live,
+            status: RunStatus::Cancelled,
+            reason: limits::FLOW_LIMIT,
+            started_at: now.clone(),
+            finished_at: now,
+        })
+        .await?;
+
+    let run = scope::runs().filter(FlowRun::dedupe_key.eq(dedupe_key)).first().await?;
+
+    Ok(run.filter(|run| run.event_id == event.id && run.reason.as_deref() == Some(limits::FLOW_LIMIT)))
+}
+
+fn dedupe_key(event: &RecordedEvent, flow_id: Uuid) -> String {
+    match event.incident_id {
+        Some(incident_id) => format!("{flow_id}:{incident_id}"),
+        None => format!("{flow_id}:{}", event.id),
+    }
 }
 
 /// Writes the run of a flow for an event, unless the flow already ran for the event's incident.
 /// Returns the run when its workflow is still to be started.
 pub async fn open_run(event: &RecordedEvent, flow_id: Uuid, flow_version_id: Uuid) -> laravel::Result<Option<FlowRun>> {
-    let dedupe_key = match event.incident_id {
-        Some(incident_id) => format!("{flow_id}:{incident_id}"),
-        None => format!("{flow_id}:{}", event.id),
-    };
+    let dedupe_key = dedupe_key(event, flow_id);
 
     db::table("flow_runs")
         .insert_or_ignore(values! {

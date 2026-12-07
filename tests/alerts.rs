@@ -293,6 +293,7 @@ async fn each_channel_kind_receives_the_alert_in_its_own_format(app: Application
         app.job(SendAlert {
             channel_id: channel.id,
             alert: Alert::test(),
+            delivery_id: None,
         })
         .await
         .assert_succeeded();
@@ -342,6 +343,7 @@ async fn email_alert(app: &Application, monitor: &Monitor, incident: &Incident) 
     app.job(SendAlert {
         channel_id: channel.id,
         alert: Alert::for_incident(monitor, incident)?,
+        delivery_id: None,
     })
     .await
     .assert_succeeded();
@@ -416,6 +418,7 @@ async fn a_failing_channel_fails_the_job_so_it_can_retry(app: Application) -> la
     app.job(SendAlert {
         channel_id: channel.id,
         alert: Alert::test(),
+        delivery_id: None,
     })
     .await
     .assert_failed();
@@ -545,6 +548,7 @@ async fn teams_ntfy_and_pagerduty_receive_the_alert_in_their_own_format(app: App
         app.job(SendAlert {
             channel_id: channel.id,
             alert: down.clone(),
+            delivery_id: None,
         })
         .await
         .assert_succeeded();
@@ -596,6 +600,7 @@ async fn a_recovery_resolves_the_pagerduty_incident_the_outage_opened(app: Appli
     app.job(SendAlert {
         channel_id: channel.id,
         alert: Alert::for_incident(&monitor, &incident)?,
+        delivery_id: None,
     })
     .await
     .assert_succeeded();
@@ -709,6 +714,7 @@ async fn certificate_emails_say_the_monitor_is_still_up(app: Application) -> lar
         app.job(SendAlert {
             channel_id: channel.id,
             alert,
+            delivery_id: None,
         })
         .await
         .assert_succeeded();
@@ -749,6 +755,7 @@ async fn a_renewal_resolves_the_pagerduty_warning_the_certificate_opened(app: Ap
         app.job(SendAlert {
             channel_id: channel.id,
             alert,
+            delivery_id: None,
         })
         .await
         .assert_succeeded();

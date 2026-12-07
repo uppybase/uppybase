@@ -93,6 +93,8 @@ pub fn automation(flow: &Flow) -> Value {
         "enabled": flow.enabled,
         "origin": flow.origin,
         "stop_on_resolve": flow.stop_on_resolve,
+        "max_alerts_per_run": flow.max_alerts_per_run,
+        "max_runs_per_hour": flow.max_runs_per_hour,
     })
 }
 
@@ -358,7 +360,7 @@ fn fold_round(step: &mut RunStep, round: &FlowRunStep) {
     };
 
     if let Some(Value::Object(sent)) = &round.output {
-        for key in ["sent_to", "would_send_to", "suppressed"] {
+        for key in ["sent_to", "would_send_to", "held", "held_by"] {
             if let Some(names) = sent.get(key) {
                 output.insert(key.to_owned(), names.clone());
             }

@@ -681,22 +681,10 @@ async fn follow_up(at: &At<'_>, notify: &NotifyAlerted) -> laravel::Result<Outco
             .await;
         };
 
-        if scene.run.mode == RunMode::Test {
-            let names = effects::would_be_alerted(&scene.run).await?;
-
-            return leave(
-                &scene.run,
-                at,
-                StepStatus::Succeeded,
-                "next",
-                Some(json!({ "would_send_to": names })),
-            )
-            .await;
-        }
-
-        let channels = match scene.run.incident_id {
-            Some(incident_id) => effects::alerted_channels(incident_id).await?,
-            None => Vec::new(),
+        let channels = match (scene.run.mode, scene.run.incident_id) {
+            (RunMode::Test, _) => effects::would_be_alerted(&scene.run).await?,
+            (RunMode::Live, Some(incident_id)) => effects::alerted_channels(incident_id).await?,
+            (RunMode::Live, None) => Vec::new(),
         };
         let kind = subject.delivery_kind(Purpose::Follow);
         let output = effects::send(&scene.run, &at.node.id, kind, &alert, channels).await?;

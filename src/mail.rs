@@ -189,6 +189,31 @@ impl Mailable for AlertingFailed {
     }
 }
 
+/// Tells the admins the installation reached its alert limit, so they know alerts are missing and why.
+pub struct AlertsPaused {
+    pub sender: Option<Address>,
+    /// The alerts per hour the installation allows.
+    pub limit: i32,
+}
+
+impl Mailable for AlertsPaused {
+    fn build(&self) -> laravel::Result<Message> {
+        Ok(from(&self.sender)
+            .subject(format!("Alerts are paused on uppybase at {}", installation()))
+            .text(format!(
+                "uppybase at {} has sent {} alerts within an hour, which is the most it is set to send. \
+                 Further alerts are held back until fewer than that were sent in the past hour; \
+                 each channel then gets one message saying how many it missed and about which monitors.\n\n\
+                 Monitors are still being checked, and their state is up to date in the app.\n\n\
+                 If this many alerts are expected, raise the limit or turn it off here:\n\
+                 {}/settings/alerting",
+                installation(),
+                self.limit,
+                laravel::config().app.url.trim_end_matches('/'),
+            )))
+    }
+}
+
 fn from(sender: &Option<Address>) -> Message {
     match sender {
         Some(sender) => Message::new().from(sender.clone()),

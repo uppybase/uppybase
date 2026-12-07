@@ -6,14 +6,16 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::http::handlers::monitors;
+use crate::automations::limits;
+use crate::http::handlers::{alerting_settings, monitors};
 use crate::mail::{self, AlertMail};
 use crate::models::{ChannelConfig, Incident, Monitor, MonitorStatus, NotificationChannel, Probe};
 
 /// What a channel is told, already worded so every channel says the same thing.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Alert {
-    /// `monitor.down`, `monitor.still_down`, `monitor.up`, `certificate.expiring`, `certificate.renewed` or `test`.
+    /// `monitor.down`, `monitor.still_down`, `monitor.up`, `certificate.expiring`, `certificate.renewed`,
+    /// `alerts.held` or `test`.
     pub event: String,
     pub title: String,
     pub body: String,
@@ -182,13 +184,41 @@ impl Alert {
         }
     }
 
+    /// Tells a channel how many alerts a limit kept from it, and about which monitors.
+    pub fn held_back(count: usize, monitors: &[String]) -> laravel::Result<Self> {
+        let title = match count {
+            1 => "1 alert was held back".to_owned(),
+            count => format!("{count} alerts were held back"),
+        };
+        let about = match monitors {
+            [] => String::new(),
+            monitors => format!(" They were about: {}.", limits::listed(monitors)),
+        };
+
+        Ok(Self {
+            event: "alerts.held".into(),
+            title,
+            body: format!(
+                "uppybase did not send them because an alert limit was reached.{about} \
+                 The limits can be changed under Settings, Alerting."
+            ),
+            url: Some(route!(alerting_settings::edit)?),
+            monitor: None,
+            occurred_at: laravel::now().timestamp(),
+            checks: None,
+            downtime: None,
+            incident_id: None,
+            certificate_of: None,
+        })
+    }
+
     fn is_down(&self) -> bool {
         self.event == "monitor.down" || self.event == "monitor.still_down"
     }
 
     /// Something to act on while the monitor is still up.
     fn is_warning(&self) -> bool {
-        self.event == "certificate.expiring"
+        self.event == "certificate.expiring" || self.event == "alerts.held"
     }
 
     fn is_recovery(&self) -> bool {
@@ -349,6 +379,7 @@ fn pagerduty_event(routing_key: &str, alert: &Alert) -> serde_json::Value {
     let dedup_key = match (alert.incident_id, alert.certificate_of) {
         (Some(id), _) => format!("uppybase-{id}"),
         (None, Some(monitor_id)) => format!("uppybase-certificate-{monitor_id}"),
+        (None, None) if alert.event == "alerts.held" => "uppybase-alerts-held".into(),
         (None, None) => "uppybase-test".into(),
     };
 
