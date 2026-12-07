@@ -638,6 +638,18 @@ async fn announce(at: &At<'_>, notify: &Notify) -> laravel::Result<Outcome> {
             .await;
         }
 
+        // An outage is not brought up again, by an alert held back or an escalation, while its monitor is left alone...
+        if at.plan.follows_incident() && !at.past_resolve && is_left_alone(&scene.monitor).await? {
+            return leave(
+                &scene.run,
+                at,
+                StepStatus::Skipped,
+                "next",
+                Some(json!({ "reason": "quiet" })),
+            )
+            .await;
+        }
+
         let channels = effects::channels(&notify.targets, &scene.monitor).await?;
 
         if channels.is_empty() && matches!(notify.targets, Targets::Channels { .. }) {
@@ -768,9 +780,7 @@ async fn remind_again(at: &At<'_>, remind: &Remind, round: u32) -> laravel::Resu
 }
 
 async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) -> laravel::Result<()> {
-    let is_live = scene.run.mode == RunMode::Live;
-    // Reminders used to come from checks, which a paused monitor or one under maintenance does not get...
-    let is_quiet = is_live && (scene.monitor.paused || maintenance::current().await?.covers(scene.monitor.id));
+    let is_quiet = scene.run.mode == RunMode::Live && is_left_alone(&scene.monitor).await?;
     let subject = scene.subject(at);
     let alert = subject.alert(Purpose::Remind, remind.message.as_ref())?;
 
@@ -788,6 +798,11 @@ async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) 
     };
 
     write_step(&scene.run, &at.node.id, step, status, None, Some(output), None).await
+}
+
+/// Alerts used to come from checks, which a paused monitor or one under maintenance does not get.
+async fn is_left_alone(monitor: &Monitor) -> laravel::Result<bool> {
+    Ok(monitor.paused || maintenance::current().await?.covers(monitor.id))
 }
 
 /// How long a remind node waits between rounds, or `None` when it follows a monitor that has no reminders set.

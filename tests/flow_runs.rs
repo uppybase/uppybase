@@ -10,8 +10,8 @@ use app::automations::templates::Chain;
 use app::jobs::SendAlert;
 use app::mail::AlertingFailed;
 use app::models::{
-    AlertDelivery, DeliveryKind, DeliveryStatus, Flow, FlowOrigin, FlowRun, FlowRunStep, Incident, Monitor,
-    MonitorStatus, NotificationChannel, RecordedEvent, RunMode, RunStatus, StepStatus, Tag, User,
+    AlertDelivery, DeliveryKind, DeliveryStatus, Flow, FlowOrigin, FlowRun, FlowRunStep, Incident, MaintenanceWindow,
+    Monitor, MonitorStatus, NotificationChannel, RecordedEvent, RunMode, RunStatus, StepStatus, Tag, User,
 };
 use app::workflows::RunFlow;
 use laravel::model::{create, update};
@@ -754,6 +754,43 @@ async fn a_notify_after_the_resolve_says_the_monitor_is_up_again(app: Applicatio
         AlertDelivery::query().first_or_fail().await?.kind,
         DeliveryKind::Recovery
     );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_escalation_is_not_sent_while_the_monitor_is_paused_or_under_maintenance(
+    app: Application,
+) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let mut chain = alert_wait_and_follow_up();
+    chain.back_to("wait", "timeout");
+    chain.add("escalate", NodeKind::Notify, config(MONITOR_CHANNELS));
+    let flow = flow(chain.into_graph()).await?;
+    NotificationChannel::factory().create().await?;
+
+    let (mut paused, _, event) = outage("API").await?;
+    let (first, first_workflow) = start(&app, &flow, &event).await?;
+    update!(paused { paused: true }).await?;
+
+    let (_, _, event) = outage("Shop").await?;
+    let (second, second_workflow) = start(&app, &flow, &event).await?;
+    create!(MaintenanceWindow::factory() { all_monitors: true }).await?;
+    queue.assert_pushed_times::<SendAlert>(2);
+
+    app.travel(15.minutes());
+    first_workflow.advance().await.assert_completed();
+    second_workflow.advance().await.assert_completed();
+
+    queue.assert_pushed_times::<SendAlert>(2);
+    for run in [first, second] {
+        let escalate = FlowRunStep::query()
+            .filter(FlowRunStep::flow_run_id.eq(run.id) & FlowRunStep::node_id.eq("escalate"))
+            .first_or_fail()
+            .await?;
+        assert_eq!(escalate.status, StepStatus::Skipped);
+        assert_eq!(escalate.output, Some(json!({ "reason": "quiet" })));
+    }
 
     Ok(())
 }
