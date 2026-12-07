@@ -2,7 +2,8 @@
 //! what steps returned, so a run replayed after a sleep, a deploy or a crash takes the same path.
 
 use std::collections::{HashMap, HashSet};
-use std::future::Future;
+use std::future::{Future, IntoFuture};
+use std::pin::Pin;
 
 use laravel::db;
 use laravel::model::{create, update};
@@ -29,6 +30,8 @@ use crate::models::{
     RunStatus, StepStatus,
 };
 
+type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
 /// What a waiting run can be told from outside.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -51,14 +54,15 @@ pub enum Driver<'a> {
 }
 
 impl Driver<'_> {
-    async fn step<T, W>(&self, name: String, work: W) -> laravel::Result<T>
+    // Steps are boxed as they are handed over: nested inline, a walk's future outgrows a thread's stack...
+    fn step<'s, T, W>(&'s self, name: String, work: W) -> BoxFuture<'s, laravel::Result<T>>
     where
-        W: Future<Output = laravel::Result<T>> + Send,
-        T: Serialize + DeserializeOwned + Send,
+        W: Future<Output = laravel::Result<T>> + Send + 's,
+        T: Serialize + DeserializeOwned + Send + 's,
     {
         match self {
-            Driver::Durable(run) => run.step(name, work).await,
-            Driver::Inline(_) => work.await,
+            Driver::Durable(run) => run.step(name, work).into_future(),
+            Driver::Inline(_) => Box::pin(work),
         }
     }
 
@@ -150,7 +154,7 @@ struct At<'a> {
 /// Walks the graph from its trigger. Several nodes on one handle run one after another, top to bottom.
 pub async fn run(flow_run_id: Uuid, driver: &Driver<'_>) -> laravel::Result<()> {
     let loaded = driver
-        .step("load".into(), load(flow_run_id, driver.workflow_run_id()))
+        .step("load".into(), Box::pin(load(flow_run_id, driver.workflow_run_id())))
         .await?;
     let Some(plan) = loaded else {
         return Ok(());
@@ -180,7 +184,7 @@ pub async fn run(flow_run_id: Uuid, driver: &Driver<'_>) -> laravel::Result<()> 
             escalated,
         };
 
-        let Outcome::Took { handle } = visit(driver, &at, &mut steps).await? else {
+        let Outcome::Took { handle } = Box::pin(visit(driver, &at, &mut steps)).await? else {
             return Ok(());
         };
 
@@ -196,7 +200,42 @@ pub async fn run(flow_run_id: Uuid, driver: &Driver<'_>) -> laravel::Result<()> 
         );
     }
 
-    driver.step("finish".into(), finish(flow_run_id)).await
+    driver.step("finish".into(), Box::pin(finish(flow_run_id))).await
+}
+
+/// What a step does at its node.
+enum Work<'a> {
+    Pass,
+    Decide(&'a Condition),
+    Hold(u32),
+    Release,
+    AwaitResolve,
+    StopWaiting(Option<Signal>),
+    Announce(&'a Notify),
+    FollowUp(&'a NotifyAlerted),
+    StartReminding(&'a Remind),
+    RemindAgain(&'a Remind, u32),
+    Reject(String),
+    StopAtLimit,
+}
+
+// The step's future is built and boxed here, off the walk's own stack: built in place, a debug
+// build's frames for all of these add up to more than a worker thread has...
+fn work<'a>(at: &'a At<'a>, work: Work<'a>) -> BoxFuture<'a, laravel::Result<Outcome>> {
+    match work {
+        Work::Pass => Box::pin(pass(at)),
+        Work::Decide(condition) => Box::pin(decide(at, condition)),
+        Work::Hold(seconds) => Box::pin(hold(at, seconds)),
+        Work::Release => Box::pin(release(at)),
+        Work::AwaitResolve => Box::pin(await_resolve(at)),
+        Work::StopWaiting(signal) => Box::pin(stop_waiting(at, signal)),
+        Work::Announce(notify) => Box::pin(announce(at, notify)),
+        Work::FollowUp(notify) => Box::pin(follow_up(at, notify)),
+        Work::StartReminding(remind) => Box::pin(start_reminding(at, remind)),
+        Work::RemindAgain(remind, round) => Box::pin(remind_again(at, remind, round)),
+        Work::Reject(error) => Box::pin(reject(at, error)),
+        Work::StopAtLimit => Box::pin(stop_at_limit(at)),
+    }
 }
 
 async fn visit(driver: &Driver<'_>, at: &At<'_>, steps: &mut usize) -> laravel::Result<Outcome> {
@@ -204,7 +243,7 @@ async fn visit(driver: &Driver<'_>, at: &At<'_>, steps: &mut usize) -> laravel::
 
     *steps += 1;
     if *steps > MAX_STEPS {
-        return driver.step(format!("{id}:limit"), stop_at_limit(at)).await;
+        return driver.step(format!("{id}:limit"), work(at, Work::StopAtLimit)).await;
     }
 
     let config = match at.node.kind().ok_or_else(|| "unknown node type".to_owned()) {
@@ -212,12 +251,13 @@ async fn visit(driver: &Driver<'_>, at: &At<'_>, steps: &mut usize) -> laravel::
         Err(error) => Err(error),
     };
 
-    match config {
-        Err(error) => driver.step(id.to_owned(), reject(at, error)).await,
-        Ok(Config::Trigger { .. }) => driver.step(id.to_owned(), pass(at)).await,
-        Ok(Config::Condition(condition)) => driver.step(id.to_owned(), decide(at, &condition)).await,
+    match &config {
+        Err(error) => driver.step(id.to_owned(), work(at, Work::Reject(error.clone()))).await,
+        Ok(Config::Trigger { .. }) => driver.step(id.to_owned(), work(at, Work::Pass)).await,
+        Ok(Config::Condition(condition)) => driver.step(id.to_owned(), work(at, Work::Decide(condition))).await,
         Ok(Config::Delay(delay)) => {
-            let Outcome::Parked { seconds } = driver.step(id.to_owned(), hold(at, delay.seconds)).await? else {
+            let held = driver.step(id.to_owned(), work(at, Work::Hold(delay.seconds))).await?;
+            let Outcome::Parked { seconds } = held else {
                 return Ok(Outcome::Ended);
             };
 
@@ -225,22 +265,26 @@ async fn visit(driver: &Driver<'_>, at: &At<'_>, steps: &mut usize) -> laravel::
                 driver.sleep(id, seconds).await?;
             }
 
-            driver.step(format!("{id}:left"), release(at)).await
+            driver.step(format!("{id}:left"), work(at, Work::Release)).await
         }
         Ok(Config::WaitForResolve(wait)) => {
-            let entered = driver.step(id.to_owned(), await_resolve(at)).await?;
+            let entered = driver.step(id.to_owned(), work(at, Work::AwaitResolve)).await?;
             let Outcome::Parked { .. } = entered else {
                 return Ok(entered);
             };
 
             let signal = driver.wait(at.run_id, id, wait.timeout_seconds).await?;
 
-            driver.step(format!("{id}:left"), stop_waiting(at, signal)).await
+            driver
+                .step(format!("{id}:left"), work(at, Work::StopWaiting(signal)))
+                .await
         }
-        Ok(Config::Notify(notify)) => driver.step(id.to_owned(), announce(at, &notify)).await,
-        Ok(Config::NotifyAlerted(notify)) => driver.step(id.to_owned(), follow_up(at, &notify)).await,
+        Ok(Config::Notify(notify)) => driver.step(id.to_owned(), work(at, Work::Announce(notify))).await,
+        Ok(Config::NotifyAlerted(notify)) => driver.step(id.to_owned(), work(at, Work::FollowUp(notify))).await,
         Ok(Config::Remind(remind)) => {
-            let mut outcome = driver.step(format!("{id}#0"), start_reminding(at, &remind)).await?;
+            let mut outcome = driver
+                .step(format!("{id}#0"), work(at, Work::StartReminding(remind)))
+                .await?;
             let mut inbox = driver.inbox(at.run_id, id);
             let mut round = 0;
 
@@ -248,7 +292,7 @@ async fn visit(driver: &Driver<'_>, at: &At<'_>, steps: &mut usize) -> laravel::
                 round += 1;
                 *steps += 1;
                 if *steps > MAX_STEPS {
-                    return driver.step(format!("{id}:limit"), stop_at_limit(at)).await;
+                    return driver.step(format!("{id}:limit"), work(at, Work::StopAtLimit)).await;
                 }
 
                 // A signal only cuts the pause short; the step looks at the incident itself...
@@ -257,7 +301,7 @@ async fn visit(driver: &Driver<'_>, at: &At<'_>, steps: &mut usize) -> laravel::
                 }
 
                 outcome = driver
-                    .step(format!("{id}#{round}"), remind_again(at, &remind, round))
+                    .step(format!("{id}#{round}"), work(at, Work::RemindAgain(remind, round)))
                     .await?;
             }
 
@@ -976,7 +1020,7 @@ pub async fn test(
     })
     .await?;
 
-    if let Err(error) = self::run(run.id, &Driver::Inline(decisions)).await {
+    if let Err(error) = Box::pin(self::run(run.id, &Driver::Inline(decisions))).await {
         fail(run.id, error.to_string()).await?;
     }
 

@@ -13,7 +13,7 @@ pub struct RunFlow {
 #[workflow(name = "automations.run_flow")]
 impl RunFlow {
     async fn handle(self, run: &Run) -> laravel::Result<()> {
-        runtime::run(self.flow_run_id, &Driver::Durable(run)).await
+        Box::pin(runtime::run(self.flow_run_id, &Driver::Durable(run))).await
     }
 
     async fn failed(self, error: &laravel::Error) -> laravel::Result<()> {

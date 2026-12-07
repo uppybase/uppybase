@@ -85,6 +85,15 @@ pub async fn record(
     monitor: &Monitor,
     incident: Option<&Incident>,
 ) -> laravel::Result<RecordedEvent> {
+    let recorded = store(event, monitor, incident).await?;
+
+    MatchFlows { event_id: recorded.id }.dispatch().await?;
+
+    Ok(recorded)
+}
+
+/// Stores an event without starting anything on it.
+pub async fn store(event: EventType, monitor: &Monitor, incident: Option<&Incident>) -> laravel::Result<RecordedEvent> {
     let payload = Payload {
         monitor: Some(MonitorSnapshot {
             name: monitor.name.clone(),
@@ -102,7 +111,7 @@ pub async fn record(
             .map(|expires_at| CertificateSnapshot { expires_at }),
     };
 
-    let recorded = create!(RecordedEvent {
+    create!(RecordedEvent {
         team_id: scope::team_id(),
         kind: event.name(),
         subject_type: "monitor",
@@ -112,14 +121,10 @@ pub async fn record(
         payload: serde_json::to_value(payload)?,
         occurred_at: laravel::now(),
     })
-    .await?;
-
-    MatchFlows { event_id: recorded.id }.dispatch().await?;
-
-    Ok(recorded)
+    .await
 }
 
-/// The id events of a kind carry for their subject, for the samples the editor offers.
+/// The latest events of these types, for the samples the editor offers.
 pub async fn recent(types: &[EventType], limit: u64) -> laravel::Result<Vec<RecordedEvent>> {
     let names: Vec<&str> = types.iter().map(|event| event.name()).collect();
 

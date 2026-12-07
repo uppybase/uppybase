@@ -77,31 +77,7 @@ pub async fn triggers_for(event: EventType, monitor: &Monitor) -> laravel::Resul
 }
 
 async fn start(event: &RecordedEvent, trigger: &FlowTrigger) -> laravel::Result<()> {
-    let dedupe_key = match event.incident_id {
-        Some(incident_id) => format!("{}:{incident_id}", trigger.flow_id),
-        None => format!("{}:{}", trigger.flow_id, event.id),
-    };
-
-    db::table("flow_runs")
-        .insert_or_ignore(values! {
-            id: laravel::str::uuid7(),
-            team_id: trigger.team_id,
-            flow_id: trigger.flow_id,
-            flow_version_id: trigger.flow_version_id,
-            event_id: event.id,
-            monitor_id: event.monitor_id,
-            incident_id: event.incident_id,
-            dedupe_key: dedupe_key.as_str(),
-            mode: RunMode::Live,
-            status: RunStatus::Running,
-            started_at: laravel::now(),
-        })
-        .await?;
-
-    // Reading the row back, instead of trusting the insert's count, lets a retry of this job start
-    // the workflow of a run that an earlier try only got as far as inserting...
-    let run = scope::runs().filter(FlowRun::dedupe_key.eq(dedupe_key)).first().await?;
-    let Some(run) = run.filter(|run| run.event_id == event.id && run.workflow_run_id.is_none() && run.is_live()) else {
+    let Some(run) = open_run(event, trigger.flow_id, trigger.flow_version_id).await? else {
         return Ok(());
     };
     let Some(version) = FlowVersion::find(run.flow_version_id).await? else {
@@ -121,8 +97,39 @@ async fn start(event: &RecordedEvent, trigger: &FlowTrigger) -> laravel::Result<
     Ok(())
 }
 
+/// Writes the run of a flow for an event, unless the flow already ran for the event's incident.
+/// Returns the run when its workflow is still to be started.
+pub async fn open_run(event: &RecordedEvent, flow_id: Uuid, flow_version_id: Uuid) -> laravel::Result<Option<FlowRun>> {
+    let dedupe_key = match event.incident_id {
+        Some(incident_id) => format!("{flow_id}:{incident_id}"),
+        None => format!("{flow_id}:{}", event.id),
+    };
+
+    db::table("flow_runs")
+        .insert_or_ignore(values! {
+            id: laravel::str::uuid7(),
+            team_id: event.team_id,
+            flow_id: flow_id,
+            flow_version_id: flow_version_id,
+            event_id: event.id,
+            monitor_id: event.monitor_id,
+            incident_id: event.incident_id,
+            dedupe_key: dedupe_key.as_str(),
+            mode: RunMode::Live,
+            status: RunStatus::Running,
+            started_at: laravel::now(),
+        })
+        .await?;
+
+    // Reading the row back, instead of trusting the insert's count, lets a retry of the job start
+    // the workflow of a run that an earlier try only got as far as inserting...
+    let run = scope::runs().filter(FlowRun::dedupe_key.eq(dedupe_key)).first().await?;
+
+    Ok(run.filter(|run| run.event_id == event.id && run.workflow_run_id.is_none() && run.is_live()))
+}
+
 /// The nodes that listen for a signal while they wait.
-fn signalled_nodes(graph: &Graph) -> impl Iterator<Item = &str> {
+pub fn signalled_nodes(graph: &Graph) -> impl Iterator<Item = &str> {
     graph
         .nodes
         .iter()
