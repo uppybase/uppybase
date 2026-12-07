@@ -77,6 +77,11 @@ pub fn validate(graph: &Graph, references: &References) -> Vec<GraphIssue> {
         if !seen.insert(node.id.as_str()) {
             issues.push(GraphIssue::node(node, "duplicate_node"));
         }
+
+        // A run names its steps after the node, with `:` and `#` setting apart what it adds...
+        if node.id.is_empty() || node.id.contains([':', '#']) {
+            issues.push(GraphIssue::node(node, "invalid_node_id"));
+        }
     }
 
     let configs = configs(graph, &mut issues);

@@ -26,8 +26,8 @@ use crate::automations::notices;
 use crate::automations::scope;
 use crate::automations::validation::{MAX_REMINDER_ROUNDS, MAX_STEPS};
 use crate::models::{
-    AlertDelivery, DeliveryStatus, Flow, FlowRun, FlowRunStep, FlowVersion, Incident, Monitor, RecordedEvent, RunMode,
-    RunStatus, StepStatus,
+    AlertDelivery, DeliveryStatus, Flow, FlowRun, FlowRunStep, FlowVersion, HoldReason, Incident, Monitor,
+    RecordedEvent, RunMode, RunStatus, StepStatus,
 };
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -151,22 +151,27 @@ struct At<'a> {
     escalated: bool,
 }
 
+// The run's own steps. A node's steps are named after its id, which holds no colon, so these stay apart.
+const LOAD: &str = ":load";
+const FINISH: &str = ":finish";
+
 /// Walks the graph from its trigger. Several nodes on one handle run one after another, top to bottom.
 pub async fn run(flow_run_id: Uuid, driver: &Driver<'_>) -> laravel::Result<()> {
     let loaded = driver
-        .step("load".into(), Box::pin(load(flow_run_id, driver.workflow_run_id())))
+        .step(LOAD.into(), Box::pin(load(flow_run_id, driver.workflow_run_id())))
         .await?;
     let Some(plan) = loaded else {
         return Ok(());
     };
 
     let graph = &plan.graph;
-    let mut pending = vec![plan.trigger.as_str()];
+    // Each node waits with what its own path has been through: a branch drawn next to a wait is not
+    // past the resolve that wait saw...
+    let mut pending = vec![(plan.trigger.as_str(), false, false)];
     let mut visited = HashSet::new();
     let mut steps = 0;
-    let (mut past_resolve, mut escalated) = (false, false);
 
-    while let Some(id) = pending.pop() {
+    while let Some((id, past_resolve, escalated)) = pending.pop() {
         let Some(node) = graph.node(id) else {
             continue;
         };
@@ -188,19 +193,19 @@ pub async fn run(flow_run_id: Uuid, driver: &Driver<'_>) -> laravel::Result<()> 
             return Ok(());
         };
 
-        past_resolve |= handle == "resolved";
-        escalated |= handle == "timeout";
+        let past_resolve = past_resolve || handle == "resolved";
+        let escalated = escalated || handle == "timeout";
 
         pending.extend(
             graph
                 .targets(id, &handle)
                 .into_iter()
                 .rev()
-                .map(|target| target.id.as_str()),
+                .map(|target| (target.id.as_str(), past_resolve, escalated)),
         );
     }
 
-    driver.step("finish".into(), Box::pin(finish(flow_run_id))).await
+    driver.step(FINISH.into(), Box::pin(finish(flow_run_id))).await
 }
 
 /// What a step does at its node.
@@ -633,6 +638,18 @@ async fn announce(at: &At<'_>, notify: &Notify) -> laravel::Result<Outcome> {
             .await;
         }
 
+        // An outage is not brought up again, by an alert held back or an escalation, while its monitor is left alone...
+        if at.plan.follows_incident() && !at.past_resolve && is_left_alone(&scene.monitor).await? {
+            return leave(
+                &scene.run,
+                at,
+                StepStatus::Skipped,
+                "next",
+                Some(json!({ "reason": "quiet" })),
+            )
+            .await;
+        }
+
         let channels = effects::channels(&notify.targets, &scene.monitor).await?;
 
         if channels.is_empty() && matches!(notify.targets, Targets::Channels { .. }) {
@@ -732,12 +749,11 @@ async fn remind_again(at: &At<'_>, remind: &Remind, round: u32) -> laravel::Resu
             .exists()
             .await?;
 
-        if !scene.is_resolved && !is_sent {
-            send_reminder(&scene, at, remind, &step).await?;
-        }
+        let is_spent = !scene.is_resolved && !is_sent && send_reminder(&scene, at, remind, &step).await?;
 
         let is_last = remind.max_times.is_some_and(|max| round >= max)
             || round >= MAX_REMINDER_ROUNDS
+            || is_spent
             || scene.run.mode == RunMode::Test;
         let next = interval(remind, &scene).filter(|_| !scene.is_resolved && !is_last);
 
@@ -762,10 +778,10 @@ async fn remind_again(at: &At<'_>, remind: &Remind, round: u32) -> laravel::Resu
     .await
 }
 
-async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) -> laravel::Result<()> {
-    let is_live = scene.run.mode == RunMode::Live;
-    // Reminders used to come from checks, which a paused monitor or one under maintenance does not get...
-    let is_quiet = is_live && (scene.monitor.paused || maintenance::current().await?.covers(scene.monitor.id));
+/// Sends one reminder. Returns whether the run has used up the alerts it may send, after which every
+/// further round would only be held back and summed up, window after window.
+async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) -> laravel::Result<bool> {
+    let is_quiet = scene.run.mode == RunMode::Live && is_left_alone(&scene.monitor).await?;
     let subject = scene.subject(at);
     let alert = subject.alert(Purpose::Remind, remind.message.as_ref())?;
 
@@ -782,7 +798,18 @@ async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) 
         None => (StepStatus::Skipped, json!({ "reason": "quiet" })),
     };
 
-    write_step(&scene.run, &at.node.id, step, status, None, Some(output), None).await
+    let is_spent = scene.run.mode == RunMode::Live
+        && output["held_by"] == json!(HoldReason::FlowLimit)
+        && output["sent_to"].as_array().is_some_and(Vec::is_empty);
+
+    write_step(&scene.run, &at.node.id, step, status, None, Some(output), None).await?;
+
+    Ok(is_spent)
+}
+
+/// Alerts used to come from checks, which a paused monitor or one under maintenance does not get.
+async fn is_left_alone(monitor: &Monitor) -> laravel::Result<bool> {
+    Ok(monitor.paused || maintenance::current().await?.covers(monitor.id))
 }
 
 /// How long a remind node waits between rounds, or `None` when it follows a monitor that has no reminders set.
@@ -1023,8 +1050,13 @@ async fn warn_if_silent(run: &FlowRun, error: &str) -> laravel::Result<()> {
         return Ok(());
     }
 
+    // Another flow may have told someone of the same outage, which is as good...
+    let about = match run.incident_id {
+        Some(incident_id) => AlertDelivery::incident_id.eq(incident_id),
+        None => AlertDelivery::flow_run_id.eq(run.id),
+    };
     let has_alerted = scope::deliveries()
-        .filter(AlertDelivery::flow_run_id.eq(run.id) & AlertDelivery::status.eq(DeliveryStatus::Sent))
+        .filter(about & AlertDelivery::status.eq(DeliveryStatus::Sent))
         .exists()
         .await?;
 

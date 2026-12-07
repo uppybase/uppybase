@@ -180,3 +180,18 @@ async fn a_monitor_that_recovered_meanwhile_needs_no_warning(app: Application) -
 
     Ok(())
 }
+
+#[laravel::test]
+async fn an_outage_nobody_hears_of_is_one_warning_however_often_it_is_matched(app: Application) -> laravel::Result<()> {
+    let mail = mail::fake();
+    User::factory().create().await?;
+    Flow::query().delete().await?;
+    let monitor = create!(Monitor::factory() { status: MonitorStatus::Down }).await?;
+
+    let event = go_down(&app, &monitor).await?;
+    app.job(MatchFlows { event_id: event.id }).await.assert_succeeded();
+
+    mail.assert_queued_times::<AlertingFailed>(1);
+
+    Ok(())
+}

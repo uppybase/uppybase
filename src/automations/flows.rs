@@ -230,12 +230,19 @@ pub async fn archive(flow: &mut Flow, user: Option<Uuid>) -> laravel::Result<()>
 }
 
 async fn stop_runs(flow: &Flow, reason: &str) -> laravel::Result<()> {
+    stop(FlowRun::flow_id.eq(flow.id), reason).await
+}
+
+/// Stops the runs about a monitor that is being deleted. Nothing would end them before their
+/// longest wait is over: the incident they wait on goes with the monitor.
+pub async fn stop_runs_about(monitor_id: Uuid) -> laravel::Result<()> {
+    stop(FlowRun::monitor_id.eq(monitor_id), "monitor_deleted").await
+}
+
+async fn stop(which: db::Condition, reason: &str) -> laravel::Result<()> {
     let runs = scope::runs()
-        .filter(
-            FlowRun::flow_id.eq(flow.id)
-                & FlowRun::mode.eq(RunMode::Live)
-                & FlowRun::status.is_in([RunStatus::Running, RunStatus::Waiting]),
-        )
+        .filter(which)
+        .filter(FlowRun::mode.eq(RunMode::Live) & FlowRun::status.is_in([RunStatus::Running, RunStatus::Waiting]))
         .pluck(FlowRun::id)
         .await?;
 

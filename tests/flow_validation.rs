@@ -101,6 +101,23 @@ fn edges_must_join_nodes_by_handles_they_have() {
 }
 
 #[test]
+fn a_node_id_cannot_read_like_a_step_the_run_adds() {
+    let references = References::default();
+
+    // A delay called `wait` leaves in a step called `wait:left`, and a reminder's rounds are `remind#1` and on.
+    for id in ["wait:left", "remind#1", ""] {
+        let mut chain = Chain::default();
+        chain.add("trigger", NodeKind::MonitorDown, None);
+        chain.add(id, NodeKind::Notify, monitor_channels());
+
+        assert_eq!(
+            found(&chain.into_graph(), &references),
+            [(id.to_owned(), "invalid_node_id")]
+        );
+    }
+}
+
+#[test]
 fn a_loop_is_reported_on_the_nodes_in_it() {
     let mut chain = alerting();
     chain.add("delay", NodeKind::Delay, None);

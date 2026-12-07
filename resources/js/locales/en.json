@@ -1557,6 +1557,7 @@
             "unknown_channel": "A channel this sends to no longer exists.",
             "disabled_channel": "A channel this sends to is turned off.",
             "unknown_node": "This step is not supported any more.",
+            "invalid_node_id": "This step has an id the engine can't use. Remove it and add it again.",
             "invalid_edge": "This connection is not allowed.",
             "invalid_config": "Some of this step's settings are not valid.",
             "too_many_nodes": "A flow holds at most {max} steps.",

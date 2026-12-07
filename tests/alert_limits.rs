@@ -3,6 +3,8 @@ use app::automations::catalog::NodeKind;
 use app::automations::events::{self, EventType};
 use app::automations::flows::{self, NewFlow};
 use app::automations::limits;
+use app::automations::matching;
+use app::automations::runtime;
 use app::automations::templates::Chain;
 use app::jobs::{MatchFlows, SendAlert};
 use app::mail::{AlertMail, AlertingFailed, AlertsPaused};
@@ -10,6 +12,7 @@ use app::models::{
     AlertDelivery, AlertSummary, AlertingSettings, ChannelConfig, DeliveryKind, DeliveryStatus, Flow, FlowOrigin,
     FlowRun, HoldReason, Incident, Monitor, MonitorStatus, NotificationChannel, RunStatus, User,
 };
+use app::workflows::RunFlow;
 use laravel::http::client;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -508,6 +511,103 @@ async fn an_alert_is_tried_as_often_as_its_channel_says_and_then_marked_failed(
         AlertDelivery::find_or_fail(second.id).await?.status,
         DeliveryStatus::Failed
     );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_alert_to_a_channel_turned_off_meanwhile_is_not_recorded_as_sent(app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    let mut channel = NotificationChannel::factory().create().await?;
+    let delivery = create!(AlertDelivery {
+        notification_channel_id: channel.id,
+        kind: DeliveryKind::Alert,
+        status: DeliveryStatus::Sent,
+        sent_at: laravel::now(),
+    })
+    .await?;
+    update!(channel { enabled: false }).await?;
+
+    app.job(SendAlert {
+        channel_id: channel.id,
+        alert: Alert::test(),
+        delivery_id: Some(delivery.id),
+    })
+    .await
+    .assert_succeeded();
+
+    http.assert_nothing_sent();
+    let delivery = AlertDelivery::find_or_fail(delivery.id).await?;
+    assert_eq!(delivery.status, DeliveryStatus::Failed);
+    assert!(delivery.error.is_some_and(|error| error.contains("turned off")));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_run_that_has_used_up_its_alerts_stops_reminding(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    Flow::query().delete().await?;
+    let mut chain = Chain::default();
+    chain.add("trigger", NodeKind::MonitorDown, None);
+    chain.add(
+        "notify",
+        NodeKind::Notify,
+        Some(json!({ "targets": { "kind": "monitor_channels" }, "message": null })),
+    );
+    chain.add(
+        "remind",
+        NodeKind::Remind,
+        Some(json!({
+            "targets": { "kind": "monitor_channels" },
+            "interval_seconds": 600,
+            "max_times": null,
+            "message": null,
+        })),
+    );
+    let mut flow = flows::create(NewFlow {
+        name: "Remind".into(),
+        graph: chain.into_graph(),
+        origin: FlowOrigin::Custom,
+        template_key: None,
+        created_by: None,
+    })
+    .await?;
+    assert!(flows::publish(&mut flow, None).await?.is_ok(), "the graph has issues");
+    update!(flow {
+        max_alerts_per_run: Some(2)
+    })
+    .await?;
+    install_limit(None).await?;
+    channel("Ops", None).await?;
+
+    let monitor = create!(Monitor::factory() { name: "API", status: MonitorStatus::Down }).await?;
+    let incident = create!(Incident {
+        monitor: &monitor,
+        cause: "Unexpected status 503",
+        started_at: laravel::now(),
+    })
+    .await?;
+    let event = events::store(EventType::MonitorDown, &monitor, Some(&incident)).await?;
+    let run = matching::open_run(&event, flow.id, flow.published_version_id.expect("a published flow"))
+        .await?
+        .expect("a new run");
+    let workflow = app
+        .workflow(RunFlow { flow_run_id: run.id })
+        .claim(runtime::token(run.id, "remind"))
+        .await;
+
+    // The alert and one reminder go out; the second reminder is held, and no round follows it.
+    for _ in 0..6 {
+        app.travel(10.minutes());
+        workflow.advance().await;
+        limits::send_due_summaries().await?;
+    }
+
+    assert_eq!(FlowRun::find_or_fail(run.id).await?.status, RunStatus::Completed);
+    assert_eq!(held(HoldReason::FlowLimit).await?, 1);
+    queue.assert_pushed_times::<SendAlert>(3);
+    assert_eq!(summaries(&queue).len(), 1);
 
     Ok(())
 }

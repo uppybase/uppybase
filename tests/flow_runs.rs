@@ -10,8 +10,8 @@ use app::automations::templates::Chain;
 use app::jobs::SendAlert;
 use app::mail::AlertingFailed;
 use app::models::{
-    AlertDelivery, DeliveryKind, DeliveryStatus, Flow, FlowOrigin, FlowRun, FlowRunStep, Incident, Monitor,
-    MonitorStatus, NotificationChannel, RecordedEvent, RunMode, RunStatus, StepStatus, Tag, User,
+    AlertDelivery, DeliveryKind, DeliveryStatus, Flow, FlowOrigin, FlowRun, FlowRunStep, Incident, MaintenanceWindow,
+    Monitor, MonitorStatus, NotificationChannel, RecordedEvent, RunMode, RunStatus, StepStatus, Tag, User,
 };
 use app::workflows::RunFlow;
 use laravel::model::{create, update};
@@ -663,6 +663,210 @@ async fn a_resumed_signal_reaches_a_wait_that_is_not_there_yet(app: Application)
         .await
         .assert_completed();
     assert_eq!(status(&run).await?, RunStatus::Completed);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_branch_beside_a_wait_is_not_past_the_resolve_the_wait_saw(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let mut chain = alert_wait_and_follow_up();
+    chain.back_to("notify", "next");
+    chain.add(
+        "remind",
+        NodeKind::Remind,
+        config(
+            r#"{ "targets": { "kind": "monitor_channels" }, "interval_seconds": 600, "max_times": null, "message": null }"#,
+        ),
+    );
+    let flow = flow(chain.into_graph()).await?;
+    NotificationChannel::factory().create().await?;
+    let (mut monitor, mut incident, event) = outage("API").await?;
+
+    let (run, workflow) = start(&app, &flow, &event).await?;
+    resolve(&mut monitor, &mut incident).await?;
+    matching::settle(incident.id).await?;
+
+    // The wait's own branch tells of the recovery; the reminders drawn below it have nothing left to say.
+    let run = FlowRun::find_or_fail(run.id).await?;
+    assert_eq!(run.status, RunStatus::Cancelled);
+    assert_eq!(run.reason.as_deref(), Some("resolved"));
+
+    app.travel(10.minutes());
+    workflow.advance().await;
+    queue.assert_pushed_times::<SendAlert>(2);
+    queue.assert_pushed_where::<SendAlert>(|job| job.alert.event == "monitor.up");
+    queue.assert_not_pushed_where::<SendAlert>(|job| job.alert.event == "monitor.still_down");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn nodes_may_be_called_what_the_run_calls_its_own_steps(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let mut chain = Chain::default();
+    chain.add("load", NodeKind::MonitorDown, None);
+    chain.add("finish", NodeKind::Notify, config(MONITOR_CHANNELS));
+    let flow = flow(chain.into_graph()).await?;
+    NotificationChannel::factory().create().await?;
+    let (_, _, event) = outage("API").await?;
+
+    let (run, workflow) = start(&app, &flow, &event).await?;
+
+    workflow.assert_completed();
+    let run = FlowRun::find_or_fail(run.id).await?;
+    assert_eq!(run.error, None);
+    assert_eq!(run.status, RunStatus::Completed);
+    queue.assert_pushed_times::<SendAlert>(1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_notify_after_the_resolve_says_the_monitor_is_up_again(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let mut chain = Chain::default();
+    chain.add("trigger", NodeKind::MonitorDown, None);
+    chain.add(
+        "wait",
+        NodeKind::WaitForResolve,
+        config(r#"{ "timeout_seconds": 900 }"#),
+    );
+    chain.branch("resolved");
+    chain.add("notify", NodeKind::Notify, config(MONITOR_CHANNELS));
+    let flow = flow(chain.into_graph()).await?;
+    NotificationChannel::factory().create().await?;
+    let (mut monitor, mut incident, event) = outage("API").await?;
+
+    let (run, _workflow) = start(&app, &flow, &event).await?;
+    app.travel(3.minutes());
+    resolve(&mut monitor, &mut incident).await?;
+    matching::settle(incident.id).await?;
+
+    assert_eq!(status(&run).await?, RunStatus::Completed);
+    queue.assert_pushed_times::<SendAlert>(1);
+    queue.assert_pushed_where::<SendAlert>(|job| {
+        job.alert.event == "monitor.up"
+            && job.alert.title == "API is up again"
+            && job.alert.body == "Recovered after 3m."
+    });
+    assert_eq!(
+        AlertDelivery::query().first_or_fail().await?.kind,
+        DeliveryKind::Recovery
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_escalation_is_not_sent_while_the_monitor_is_paused_or_under_maintenance(
+    app: Application,
+) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let mut chain = alert_wait_and_follow_up();
+    chain.back_to("wait", "timeout");
+    chain.add("escalate", NodeKind::Notify, config(MONITOR_CHANNELS));
+    let flow = flow(chain.into_graph()).await?;
+    NotificationChannel::factory().create().await?;
+
+    let (mut paused, _, event) = outage("API").await?;
+    let (first, first_workflow) = start(&app, &flow, &event).await?;
+    update!(paused { paused: true }).await?;
+
+    let (_, _, event) = outage("Shop").await?;
+    let (second, second_workflow) = start(&app, &flow, &event).await?;
+    create!(MaintenanceWindow::factory() { all_monitors: true }).await?;
+    queue.assert_pushed_times::<SendAlert>(2);
+
+    app.travel(15.minutes());
+    first_workflow.advance().await.assert_completed();
+    second_workflow.advance().await.assert_completed();
+
+    queue.assert_pushed_times::<SendAlert>(2);
+    for run in [first, second] {
+        let escalate = FlowRunStep::query()
+            .filter(FlowRunStep::flow_run_id.eq(run.id) & FlowRunStep::node_id.eq("escalate"))
+            .first_or_fail()
+            .await?;
+        assert_eq!(escalate.status, StepStatus::Skipped);
+        assert_eq!(escalate.output, Some(json!({ "reason": "quiet" })));
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_failing_run_is_no_news_when_another_flow_alerted_and_two_are_one_warning(
+    app: Application,
+) -> laravel::Result<()> {
+    let _queue = queue::fake().only::<SendAlert>();
+    let mail = mail::fake();
+    User::factory().create().await?;
+    let failing = flow_whose_channel_was_deleted(notify_a_channel_that_is_gone()).await?;
+    let mut alerting = flows::create(NewFlow {
+        name: "Alerts".into(),
+        graph: down_then_notify().into_graph(),
+        origin: FlowOrigin::Custom,
+        template_key: None,
+        created_by: None,
+    })
+    .await?;
+    assert!(flows::publish(&mut alerting, None).await?.is_ok());
+    NotificationChannel::factory().create().await?;
+
+    let (_, _, event) = outage("API").await?;
+    start(&app, &alerting, &event).await?;
+    let (run, _) = start(&app, &failing, &event).await?;
+
+    assert_eq!(status(&run).await?, RunStatus::Failed);
+    mail.assert_queued_times::<AlertingFailed>(0);
+
+    // Without the flow that alerts, both runs of an outage fail, and the admins hear of the outage once.
+    flows::enable(&mut alerting, false, None).await?;
+    let mut also_failing = flows::create(NewFlow {
+        name: "Fails too".into(),
+        graph: flows::published(&failing).await?.expect("a published version").graph,
+        origin: FlowOrigin::Custom,
+        template_key: None,
+        created_by: None,
+    })
+    .await?;
+    update!(also_failing {
+        published_version_id: failing.published_version_id
+    })
+    .await?;
+    let (_, _, event) = outage("Shop").await?;
+    start(&app, &failing, &event).await?;
+    let version_id = failing.published_version_id.expect("a published flow");
+    let second = matching::open_run(&event, also_failing.id, version_id)
+        .await?
+        .expect("a new run");
+    app.workflow(RunFlow { flow_run_id: second.id }).await;
+
+    assert_eq!(status(&second).await?, RunStatus::Failed);
+    mail.assert_queued_times::<AlertingFailed>(1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn deleting_a_monitor_stops_the_runs_that_wait_on_it(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let flow = flow(alert_wait_and_follow_up().into_graph()).await?;
+    NotificationChannel::factory().create().await?;
+    let (monitor, _, event) = outage("API").await?;
+    let (run, workflow) = start(&app, &flow, &event).await?;
+
+    app::actions::monitors::delete(monitor).await?;
+
+    let run = FlowRun::find_or_fail(run.id).await?;
+    assert_eq!(run.status, RunStatus::Cancelled);
+    assert_eq!(run.reason.as_deref(), Some("monitor_deleted"));
+    assert!(run.waiting_for.is_none());
+
+    app.travel(15.minutes());
+    workflow.advance().await;
+    queue.assert_pushed_times::<SendAlert>(1);
 
     Ok(())
 }
