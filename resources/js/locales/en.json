@@ -1487,7 +1487,10 @@
             "untitled": "Untitled automation",
             "more": "More",
             "runs": "Runs",
-            "narrow": "Editing needs a wider screen. Here you can look at the flow and turn it on or off."
+            "narrow": "Editing needs a wider screen. Here you can look at the flow and turn it on or off.",
+            "rule": "A quick rule. Changes you publish here turn it into a custom automation.",
+            "ruleChanged": "Publishing these changes turns this quick rule into a custom automation.",
+            "editAsRule": "Edit as a rule"
         },
         "save": {
             "saved": "Saved",
