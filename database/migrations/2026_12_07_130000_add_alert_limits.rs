@@ -38,6 +38,12 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
         })
         .await?;
 
+    // The default flows stand in for what monitors did before automations, which reminded for as long
+    // as an outage lasted; the install and channel limits still bound them.
+    tx.query("UPDATE flows SET max_alerts_per_run = NULL WHERE origin = 'default'")
+        .statement()
+        .await?;
+
     tx.schema()
         .alter("alert_deliveries", |table| {
             table.string("held_by").nullable();

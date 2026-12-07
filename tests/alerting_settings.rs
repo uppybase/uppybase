@@ -97,7 +97,7 @@ async fn the_page_says_since_when_the_limit_holds_alerts_back(app: Application) 
     .await?;
 
     let page = app.get("/settings/alerting").acting_as(&admin).await.assert_inertia();
-    page.has("usage.tripped_at");
+    page.component("settings/Alerting").has("usage.tripped_at");
 
     // A trip lasts an hour.
     app.travel(41.minutes());

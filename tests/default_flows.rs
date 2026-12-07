@@ -66,6 +66,8 @@ async fn an_installation_starts_with_the_alerting_monitors_always_had(_app: Appl
             .iter()
             .all(|flow| { flow.enabled && flow.origin == FlowOrigin::Default && flow.published_version_id.is_some() })
     );
+    // They remind for as long as an outage lasts, as monitors always did.
+    assert!(flows.iter().all(|flow| flow.max_alerts_per_run.is_none()));
 
     for flow in &flows {
         let version = app::automations::flows::published(flow)

@@ -67,7 +67,7 @@ export default function Alerting({ settings, usage, channels }: AlertingProps) {
                         <span>{t('alerting.global.before')}</span>
                         <CountInput
                             value={limit ?? lastLimit}
-                            max={1_000_000}
+                            min={10}
                             label={t('alerting.global.toggle')}
                             onChange={(value) => {
                                 setLastLimit(value);
