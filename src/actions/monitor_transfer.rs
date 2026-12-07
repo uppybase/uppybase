@@ -1,6 +1,6 @@
 use laravel::model::update;
 use laravel::time::Timestamp;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::actions::monitors::{self, MonitorSettings};
@@ -59,8 +59,15 @@ pub struct ExportedMonitor {
 #[derive(Serialize, Deserialize)]
 struct ExportedTag {
     name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "known_color")]
     color: Option<TagColor>,
+}
+
+/// A color this version does not have is left out, so the tag is given one like any new tag rather than failing the entry.
+fn known_color<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<TagColor>, D::Error> {
+    let color = Option::<Value>::deserialize(deserializer)?;
+
+    Ok(color.and_then(|color| serde_json::from_value(color).ok()))
 }
 
 fn default_interval() -> i32 {

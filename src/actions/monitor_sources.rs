@@ -72,6 +72,10 @@ fn kuma_monitor(entry: &Value, groups: &HashMap<i64, String>) -> Result<Value, S
     let retry_interval = number(entry, &["retryInterval"])
         .filter(|_| retries > 0)
         .map(|seconds| seconds.clamp(10, 3600));
+    // Uptime Kuma repeats an alert every so many failed checks; here that is a number of minutes.
+    let reminder = number(entry, &["resendInterval"])
+        .filter(|checks| *checks > 0)
+        .map(|checks| ((checks * interval + 59) / 60).clamp(1, 10_080));
     let tags: Vec<Value> = entry
         .get("tags")
         .and_then(Value::as_array)
@@ -94,6 +98,7 @@ fn kuma_monitor(entry: &Value, groups: &HashMap<i64, String>) -> Result<Value, S
         "timeout_seconds": timeout(number(entry, &["timeout"]), interval),
         "retries": retries,
         "retry_interval_seconds": retry_interval,
+        "reminder_minutes": reminder,
         "inverted": flag(entry, "upsideDown").unwrap_or(false),
         "paused": !flag(entry, "active").unwrap_or(true),
         "tags": tags,

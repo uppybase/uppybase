@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, HashMap};
 
-use laravel::inertia::{self, Page, props};
+use laravel::inertia::{self, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -41,8 +42,43 @@ struct Event {
     cause: Option<String>,
 }
 
+/// The filters of the monitor overview, which lived at this address before the dashboard did.
+#[laravel::query]
+pub struct OverviewFilters {
+    tag: Option<String>,
+    group: Option<String>,
+    environment: Option<String>,
+}
+
+impl OverviewFilters {
+    /// The overview with the same filters, when a bookmark from before the move carries any.
+    fn overview(&self) -> Option<String> {
+        let filters: Vec<String> = [
+            ("tag", &self.tag),
+            ("group", &self.group),
+            ("environment", &self.environment),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| {
+            let value = value.as_deref()?;
+
+            Some(format!("{name}={}", utf8_percent_encode(value, NON_ALPHANUMERIC)))
+        })
+        .collect();
+
+        (!filters.is_empty()).then(|| format!("/monitors?{}", filters.join("&")))
+    }
+}
+
 #[laravel::auth::page(home)]
-pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
+pub async fn show(
+    Authenticated(user): Authenticated<User>,
+    Query(filters): Query<OverviewFilters>,
+) -> laravel::Result<Response> {
+    if let Some(overview) = filters.overview() {
+        return Ok(Redirect::to(overview).into_response());
+    }
+
     let monitors = Monitor::query().order_by(Monitor::name.asc()).get().await?;
     let ids: Vec<Uuid> = monitors.iter().map(|monitor| monitor.id).collect();
     let current = maintenance::current().await?;
@@ -100,7 +136,8 @@ pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<P
             events => recent_events(&monitors).await?,
             maintenance => maintenance_ahead().await?,
         },
-    ))
+    )
+    .into_response())
 }
 
 /// The mean of every monitor's uptime over its buckets, leaving out monitors without checks there.

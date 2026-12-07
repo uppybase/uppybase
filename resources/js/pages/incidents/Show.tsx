@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { channelIcons } from '@/components/channel-icon';
 import { CheckList } from '@/components/check-list';
+import { IncidentChart } from '@/components/incident-chart';
 import { StatusDot } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
 import { useLive } from '@/hooks/use-live';
@@ -91,6 +92,23 @@ export default function Show({ incident, timeline, results }: Props) {
                     detail={`${formatCount(failed)} ${t('incidents.show.failed').toLowerCase()}`}
                 />
             </dl>
+
+            {results.some((result) => result.up && result.response_time_ms !== null) && (
+                <section className="mt-3 rounded-xl border bg-card">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b px-5 py-3">
+                        <h2 className="text-sm font-semibold">{t('incidents.show.chart.title')}</h2>
+                        <span className="text-xs text-subtle">{t('incidents.show.chart.hint')}</span>
+                    </div>
+                    <div className="px-5 py-4">
+                        <IncidentChart
+                            results={results}
+                            startedAt={incident.started_at}
+                            resolvedAt={incident.resolved_at}
+                            label={t('incidents.show.chart.title')}
+                        />
+                    </div>
+                </section>
+            )}
 
             <Timeline incident={incident} steps={timeline} />
 

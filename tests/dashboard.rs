@@ -105,3 +105,21 @@ async fn the_monitor_overview_lives_under_monitors(app: Application) -> laravel:
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_bookmark_of_the_old_overview_lands_on_the_filtered_overview(app: Application) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+
+    app.get("/?group=Client%20sites&tag=production")
+        .acting_as(&viewer)
+        .await
+        .assert_redirect_to("/monitors?tag=production&group=Client%20sites");
+
+    app.get("/?range=7d")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .component("dashboard/Show");
+
+    Ok(())
+}

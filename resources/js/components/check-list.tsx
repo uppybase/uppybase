@@ -104,7 +104,10 @@ export function CheckList({ results, rowClassName, isScrolling = false, collapse
     const slowest = Math.max(1, ...results.map(total));
     // The time and the outcome read from the left; the figures line up along the right edge.
     const columns =
-        'grid grid-cols-[auto_10.5rem_minmax(0,1fr)_4.5rem] items-center gap-x-4 px-5 sm:grid-cols-[auto_10.5rem_minmax(0,1fr)_5rem_4.5rem]';
+        'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 px-5 sm:grid-cols-[auto_10.5rem_minmax(0,1fr)_5rem_4.5rem]';
+    // On a phone the outcome has no room beside the time, so it takes a line of its own below it.
+    const outcome = 'max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-2';
+    const figure = 'max-sm:col-start-3 max-sm:row-start-1';
 
     return (
         <div className="text-sm">
@@ -117,7 +120,7 @@ export function CheckList({ results, rowClassName, isScrolling = false, collapse
             >
                 <span aria-hidden className="size-2.5" />
                 <span>{t('monitors.show.columns.time')}</span>
-                <span>{t('monitors.show.columns.result')}</span>
+                <span className="max-sm:hidden">{t('monitors.show.columns.result')}</span>
                 <span className="text-right sm:col-span-2">{t('monitors.show.columns.response')}</span>
             </div>
             <ul className="divide-y">
@@ -130,12 +133,15 @@ export function CheckList({ results, rowClassName, isScrolling = false, collapse
                     }
 
                     return (
-                        <li key={oldest.id} className={cn(columns, 'py-2.5 transition-colors', rowClassName?.(newest))}>
+                        <li
+                            key={oldest.id}
+                            className={cn(columns, 'gap-y-1 py-2.5 transition-colors', rowClassName?.(newest))}
+                        >
                             <StatusDot status="down" still />
                             <span className="font-mono text-muted-foreground">
                                 <time dateTime={newest.checked_at}>{formatDateTime(newest.checked_at)}</time>
                             </span>
-                            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className={cn('flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1', outcome)}>
                                 <CheckMessage message={newest.message} statusCode={newest.status_code} up={false} />
                                 <button
                                     type="button"
@@ -150,7 +156,9 @@ export function CheckList({ results, rowClassName, isScrolling = false, collapse
                                 </button>
                             </span>
                             <span aria-hidden className="h-1.5 rounded-full bg-border max-sm:hidden" />
-                            <span className="text-right font-mono tabular-nums">{formatDuration(null)}</span>
+                            <span className={cn('text-right font-mono tabular-nums', figure)}>
+                                {formatDuration(null)}
+                            </span>
                         </li>
                     );
                 })}
@@ -160,18 +168,32 @@ export function CheckList({ results, rowClassName, isScrolling = false, collapse
 
     function row(result: CheckResult) {
         return (
-            <li key={result.id} className={cn(columns, 'gap-y-2 py-2.5 transition-colors', rowClassName?.(result))}>
+            <li
+                key={result.id}
+                className={cn(columns, 'gap-y-1 py-2.5 transition-colors sm:gap-y-2', rowClassName?.(result))}
+            >
                 <StatusDot status={result.up ? (result.degraded ? 'degraded' : 'up') : 'down'} still />
                 <time dateTime={result.checked_at} className="font-mono text-muted-foreground">
                     {formatDateTime(result.checked_at)}
                 </time>
-                <CheckMessage message={result.message} statusCode={result.status_code} up={result.up} />
+                <CheckMessage
+                    message={result.message}
+                    statusCode={result.status_code}
+                    up={result.up}
+                    className={outcome}
+                />
                 {total(result) > 0 ? (
                     <PhaseBar result={result} slowest={slowest} failed={!result.up} className="max-sm:hidden" />
                 ) : (
                     <span aria-hidden className="h-1.5 rounded-full bg-border max-sm:hidden" />
                 )}
-                <span className={cn('text-right font-mono tabular-nums', result.degraded && 'text-status-degraded')}>
+                <span
+                    className={cn(
+                        'text-right font-mono tabular-nums',
+                        figure,
+                        result.degraded && 'text-status-degraded',
+                    )}
+                >
                     {formatDuration(result.response_time_ms)}
                 </span>
                 {result.response && (

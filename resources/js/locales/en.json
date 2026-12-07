@@ -1392,6 +1392,11 @@
             "checks": "Checks around the incident",
             "checksHint": "From ten minutes before it started to ten minutes after it ended.",
             "noChecks": "The checks of this incident are no longer kept.",
+            "chart": {
+                "title": "Response time around the incident",
+                "hint": "The shaded stretch is the outage.",
+                "failed": "Failed"
+            },
             "monitor": "View monitor",
             "stillDown": "Still down",
             "timeline": {

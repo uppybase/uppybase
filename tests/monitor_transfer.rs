@@ -263,6 +263,7 @@ async fn an_uptime_kuma_backup_is_imported_with_groups_and_secrets(app: Applicat
                 "interval": 90,
                 "timeout": 48,
                 "maxretries": 2,
+                "resendInterval": 5,
                 "retryInterval": 30,
                 "upsideDown": false,
                 "active": false,
@@ -316,6 +317,8 @@ async fn an_uptime_kuma_backup_is_imported_with_groups_and_secrets(app: Applicat
     assert_eq!(shop.timeout_seconds, 48);
     assert_eq!(shop.retries, 2);
     assert_eq!(shop.retry_interval_seconds, Some(30));
+    // Every five failed checks, 90 seconds apart.
+    assert_eq!(shop.reminder_minutes, Some(8));
     assert!(shop.paused);
     assert_eq!(shop.group.as_ref().map(|group| group.name.as_str()), Some("Storefront"));
     assert_eq!(
@@ -443,6 +446,29 @@ async fn uptimerobot_monitors_are_imported_from_its_api_and_its_sheet(app: Appli
     assert_eq!(http.url, "https://status.example.org");
     assert_eq!(http.keyword.as_deref(), Some("OK"));
     assert!(!http.keyword_absent);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_tag_in_a_color_this_version_lacks_is_still_imported(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+
+    app.post("/settings/import")
+        .acting_as(&admin)
+        .from("/settings/import")
+        .json(json!({
+            "monitors": [{
+                "name": "Website",
+                "probe": { "type": "http", "url": "https://example.org" },
+                "tags": [{ "name": "production", "color": "chartreuse" }],
+            }],
+        }))
+        .await
+        .assert_redirect_to("/settings/import");
+
+    app.assert_database_count("monitors", 1).await;
+    app.assert_database_count("tags", 1).await;
 
     Ok(())
 }
