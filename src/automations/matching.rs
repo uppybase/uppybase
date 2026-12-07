@@ -76,6 +76,25 @@ pub async fn triggers_for(event: EventType, monitor: &Monitor) -> laravel::Resul
         .await
 }
 
+/// The monitors being watched whose outage no enabled flow would hear of.
+pub async fn silent_monitors() -> laravel::Result<Vec<Monitor>> {
+    let monitors = Monitor::query()
+        .filter(Monitor::paused.eq(false))
+        .order_by(Monitor::name.asc())
+        .order_by(Monitor::id.asc())
+        .get()
+        .await?;
+    let mut silent = Vec::new();
+
+    for monitor in monitors {
+        if triggers_for(EventType::MonitorDown, &monitor).await?.is_empty() {
+            silent.push(monitor);
+        }
+    }
+
+    Ok(silent)
+}
+
 async fn start(event: &RecordedEvent, trigger: &FlowTrigger) -> laravel::Result<()> {
     let Some(run) = open_run(event, trigger.flow_id, trigger.flow_version_id).await? else {
         return Ok(());

@@ -1,4 +1,5 @@
 use laravel::model::create;
+use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -124,12 +125,53 @@ pub async fn store(event: EventType, monitor: &Monitor, incident: Option<&Incide
     .await
 }
 
-/// The latest events of these types, for the samples the editor offers.
+/// Makes up an event for trying a flow when nothing real has happened yet. It starts no flows, and is
+/// kept apart from real history by its subject.
+pub async fn sample(event: EventType, monitor: &Monitor) -> laravel::Result<RecordedEvent> {
+    let now = laravel::now().timestamp();
+    let incident = match event {
+        EventType::MonitorDown | EventType::MonitorUp => Some(IncidentSnapshot {
+            cause: Some("Unexpected status 503".into()),
+            started_at: now.minus(5.minutes()),
+            resolved_at: (event == EventType::MonitorUp).then_some(now),
+        }),
+        EventType::CertificateExpiring | EventType::CertificateRenewed => None,
+    };
+    let certificate = match event {
+        EventType::CertificateExpiring => Some(now.plus(7.days())),
+        EventType::CertificateRenewed => Some(now.plus(90.days())),
+        EventType::MonitorDown | EventType::MonitorUp => None,
+    };
+    let payload = Payload {
+        monitor: Some(MonitorSnapshot {
+            name: monitor.name.clone(),
+            kind: monitor.probe.kind(),
+            target: monitor.probe.target(),
+        }),
+        incident,
+        certificate: certificate.map(|expires_at| CertificateSnapshot { expires_at }),
+    };
+
+    create!(RecordedEvent {
+        team_id: scope::team_id(),
+        kind: event.name(),
+        subject_type: SAMPLE,
+        subject_id: Some(monitor.id),
+        monitor_id: Some(monitor.id),
+        payload: serde_json::to_value(payload)?,
+        occurred_at: laravel::now(),
+    })
+    .await
+}
+
+const SAMPLE: &str = "sample";
+
+/// The latest real events of these types, for the samples the editor offers.
 pub async fn recent(types: &[EventType], limit: u64) -> laravel::Result<Vec<RecordedEvent>> {
     let names: Vec<&str> = types.iter().map(|event| event.name()).collect();
 
     scope::events()
-        .filter(RecordedEvent::kind.is_in(names))
+        .filter(RecordedEvent::kind.is_in(names) & RecordedEvent::subject_type.ne(SAMPLE))
         .order_by(RecordedEvent::occurred_at.desc())
         .order_by(RecordedEvent::id.desc())
         .limit(limit)

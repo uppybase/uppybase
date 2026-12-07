@@ -15,3 +15,4 @@ pub mod runtime;
 pub mod scope;
 pub mod templates;
 pub mod validation;
+pub mod views;

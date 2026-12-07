@@ -4,13 +4,15 @@ use laravel::prelude::*;
 use laravel::session::StartSession;
 
 use crate::http::handlers::{
-    accepted_invitations, announcements, api_key_rotations, api_keys, api_reference, backup_bucket_tests,
-    backup_downloads, backup_recovery_keys, backup_settings, backups, command_palette, environments, group_pauses,
-    groups, incidents, invitation_resends, invitations, mail_settings, mail_settings_tests, maintenance_windows,
-    monitor_checks, monitor_pauses, monitors, notification_channel_tests, notification_channels, onboarding_dismissals,
-    password_reset_links, password_resets, passwords, profile, public_status_pages, recovery_codes, security, sessions,
-    settings, setup, setup_backups, setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags,
-    two_factor, two_factor_challenges, two_factor_confirmations, user_two_factor, users,
+    accepted_invitations, announcements, api_key_rotations, api_keys, api_reference, automation_activations,
+    automation_publications, automation_rules, automation_runs, automation_test_runs, automation_version_restorations,
+    automations, backup_bucket_tests, backup_downloads, backup_recovery_keys, backup_settings, backups,
+    command_palette, environments, group_pauses, groups, incidents, invitation_resends, invitations, mail_settings,
+    mail_settings_tests, maintenance_windows, monitor_checks, monitor_pauses, monitors, notification_channel_tests,
+    notification_channels, onboarding_dismissals, password_reset_links, password_resets, passwords, profile,
+    public_status_pages, recovery_codes, security, sessions, settings, setup, setup_backups, setup_mail,
+    status_page_badges, status_page_monitor_badges, status_pages, tags, two_factor, two_factor_challenges,
+    two_factor_confirmations, user_two_factor, users,
 };
 use crate::http::middleware::require_admin;
 
@@ -106,6 +108,27 @@ fn admin_routes(route: &mut Router) {
         "/notifications/{notification_channel}/test",
         notification_channel_tests::store,
     );
+
+    route.get("/automations", automations::index);
+    route.get("/automations/create", automations::create);
+    route.post("/automations", automations::store);
+    route.get("/automations/rules/create", automation_rules::create);
+    route.post("/automations/rules", automation_rules::store);
+    route.get("/automations/{flow}/edit", automations::edit);
+    route.put("/automations/{flow}", automations::update);
+    route.delete("/automations/{flow}", automations::destroy);
+    route.post("/automations/{flow}/publication", automation_publications::store);
+    route.post("/automations/{flow}/activation", automation_activations::store);
+    route.delete("/automations/{flow}/activation", automation_activations::destroy);
+    route.post("/automations/{flow}/test-runs", automation_test_runs::store);
+    route.post(
+        "/automations/{flow}/versions/{flow_version}/restoration",
+        automation_version_restorations::store,
+    );
+    route.get("/automations/{flow}/runs", automation_runs::index);
+    route.get("/automations/{flow}/runs/{flow_run}", automation_runs::show);
+    route.get("/automations/{flow}/rule/edit", automation_rules::edit);
+    route.put("/automations/{flow}/rule", automation_rules::update);
 
     route.get("/status-pages", status_pages::index);
     route.get("/status-pages/create", status_pages::create);

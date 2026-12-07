@@ -8,7 +8,7 @@ use crate::automations::graph::{
 use crate::automations::messages::{self, VariableDefinition};
 
 /// Every node a flow can hold. The names are stored in graphs, so they never change.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, laravel::prelude::Enum)]
 pub enum NodeKind {
     #[serde(rename = "trigger.monitor_down")]
     MonitorDown,

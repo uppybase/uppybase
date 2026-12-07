@@ -24,6 +24,16 @@ impl TemplateKey {
         TemplateKey::CertificateExpiring,
     ];
 
+    pub fn name(self) -> &'static str {
+        match self {
+            TemplateKey::Blank => "blank",
+            TemplateKey::DownAndUp => "down_and_up",
+            TemplateKey::RemindUntilResolved => "remind_until_resolved",
+            TemplateKey::EscalateAfter => "escalate_after",
+            TemplateKey::CertificateExpiring => "certificate_expiring",
+        }
+    }
+
     pub fn graph(self) -> Graph {
         let monitor_channels = json!({ "targets": { "kind": "monitor_channels" }, "message": null });
         let mut chain = Chain::default();

@@ -124,7 +124,7 @@ pub async fn issues(graph: &Graph) -> laravel::Result<Vec<GraphIssue>> {
 
 /// Why a flow was not published.
 pub enum Unpublishable {
-    /// The draft is the published version already.
+    /// There is no draft, or it is what is published already.
     NothingToPublish,
     Issues(Vec<GraphIssue>),
 }
@@ -140,6 +140,13 @@ pub async fn publish(flow: &mut Flow, user: Option<Uuid>) -> laravel::Result<Res
     let Some(mut draft) = existing else {
         return Ok(Err(Unpublishable::NothingToPublish));
     };
+
+    if published(flow)
+        .await?
+        .is_some_and(|published| published.graph == draft.graph)
+    {
+        return Ok(Err(Unpublishable::NothingToPublish));
+    }
 
     let issues = issues(&draft.graph).await?;
     if !issues.is_empty() {
@@ -324,8 +331,8 @@ pub async fn update_rule(
 /// Publishes a draft whose graph was checked just before; anything in the way now rolls the save back.
 async fn publish_checked(flow: &mut Flow, user: Option<Uuid>) -> laravel::Result<()> {
     match publish(flow, user).await? {
-        Ok(_) => Ok(()),
-        Err(_) => Err(laravel::Error::msg("the rule could not be published")),
+        Ok(_) | Err(Unpublishable::NothingToPublish) => Ok(()),
+        Err(Unpublishable::Issues(_)) => Err(laravel::Error::msg("the rule could not be published")),
     }
 }
 
