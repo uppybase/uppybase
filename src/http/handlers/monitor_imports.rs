@@ -1,8 +1,10 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::actions::monitor_transfer;
+use crate::actions::monitor_sources;
+use crate::actions::monitor_transfer::{self, Entry};
 use crate::http::toast;
 use crate::models::Monitor;
 
@@ -10,8 +12,30 @@ use crate::models::Monitor;
 #[laravel::input]
 #[validate(authenticated)]
 pub struct ImportFile {
+    /// Which tool wrote the file; this application itself unless given.
+    source: Option<Source>,
     #[validate(required, max_items(500))]
-    pub monitors: Vec<Value>,
+    monitors: Vec<Value>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    #[default]
+    Uppybase,
+    UptimeKuma,
+    Uptimerobot,
+}
+
+impl ImportFile {
+    /// The file's entries in this application's own format, whichever tool wrote them.
+    pub fn entries(self) -> Vec<Entry> {
+        match self.source.unwrap_or_default() {
+            Source::Uppybase => self.monitors.into_iter().map(Entry::Monitor).collect(),
+            Source::UptimeKuma => monitor_sources::uptime_kuma(self.monitors),
+            Source::Uptimerobot => monitor_sources::uptimerobot(self.monitors),
+        }
+    }
 }
 
 pub async fn create() -> laravel::Result<Page> {
@@ -22,7 +46,7 @@ pub async fn create() -> laravel::Result<Page> {
 }
 
 pub async fn store(Valid(file): Valid<ImportFile>) -> laravel::Result<Redirect> {
-    let imported = monitor_transfer::import(file.monitors).await?;
+    let imported = monitor_transfer::import(file.entries()).await?;
 
     toast::success("monitors_imported", &imported.to_string())?;
 

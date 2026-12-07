@@ -155,8 +155,18 @@ pub async fn export() -> laravel::Result<Export> {
     })
 }
 
+/// One entry of an import file, in this application's own format or beyond what it can take over.
+pub enum Entry {
+    Monitor(Value),
+    /// Something another tool monitors in a way this one cannot, with the reason.
+    Unsupported {
+        name: Option<String>,
+        problem: String,
+    },
+}
+
 /// Says for every entry whether it would become a monitor, without creating any.
-pub async fn review(entries: Vec<Value>) -> laravel::Result<Vec<Review>> {
+pub async fn review(entries: Vec<Entry>) -> laravel::Result<Vec<Review>> {
     let channels = NotificationChannel::all().await?;
     // What already exists, and what earlier entries of this file will have created by the time a later one is reached.
     let mut taken: Vec<(String, Probe)> = Monitor::all()
@@ -168,6 +178,13 @@ pub async fn review(entries: Vec<Value>) -> laravel::Result<Vec<Review>> {
     let mut reviews = Vec::with_capacity(entries.len());
 
     for entry in entries {
+        let entry = match entry {
+            Entry::Monitor(entry) => entry,
+            Entry::Unsupported { name, problem } => {
+                reviews.push(Review::invalid(name, None, problem));
+                continue;
+            }
+        };
         let named = entry.get("name").and_then(Value::as_str).map(str::to_string);
 
         let monitor: ExportedMonitor = match serde_json::from_value(entry) {
@@ -250,7 +267,7 @@ pub async fn review(entries: Vec<Value>) -> laravel::Result<Vec<Review>> {
 }
 
 /// Creates a monitor for every entry that is new and valid, and says how many that were.
-pub async fn import(entries: Vec<Value>) -> laravel::Result<usize> {
+pub async fn import(entries: Vec<Entry>) -> laravel::Result<usize> {
     let mut imported = 0;
 
     for review in review(entries).await? {

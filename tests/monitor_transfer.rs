@@ -1,4 +1,6 @@
-use app::models::{HttpAuth, HttpHeader, HttpProbe, Monitor, MonitorGroup, NotificationChannel, Probe, Tag, User};
+use app::models::{
+    HttpAuth, HttpHeader, HttpMethod, HttpProbe, Monitor, MonitorGroup, NotificationChannel, Probe, Tag, User,
+};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -231,6 +233,216 @@ async fn only_admins_move_monitors_in_and_out(app: Application) -> laravel::Resu
         .assert_invalid(&["monitors"]);
 
     app.assert_database_count("monitors", 0).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_uptime_kuma_backup_is_imported_with_groups_and_secrets(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let file = json!({
+        "source": "uptime_kuma",
+        "monitors": [
+            { "id": 1, "name": "Storefront", "type": "group", "active": true },
+            {
+                "id": 2,
+                "parent": 1,
+                "name": "Shop",
+                "type": "keyword",
+                "url": "https://shop.example.com",
+                "method": "post",
+                "headers": "{\"X-Token\": \"s3cret\"}",
+                "body": "{}",
+                "basic_auth_user": "ada",
+                "basic_auth_pass": "pass",
+                "keyword": "Welcome",
+                "invertKeyword": false,
+                "accepted_statuscodes": ["200-299", "401"],
+                "ignoreTls": true,
+                "maxredirects": 3,
+                "interval": 90,
+                "timeout": 48,
+                "maxretries": 2,
+                "retryInterval": 30,
+                "upsideDown": false,
+                "active": false,
+                "tags": [{ "name": "production", "color": "#059669" }],
+            },
+            { "id": 3, "name": "Database", "type": "port", "hostname": "db.internal", "port": 5432, "interval": 10 },
+            { "id": 4, "name": "Resolver", "type": "dns", "hostname": "example.com", "dns_resolve_type": "MX" },
+            { "id": 5, "name": "Cron", "type": "push", "interval": 3600, "timeout": 48 },
+            { "id": 6, "name": "Broker", "type": "mqtt", "hostname": "mqtt.internal" },
+            { "id": 7, "name": "Records", "type": "dns", "hostname": "example.com", "dns_resolve_type": "SRV" },
+        ],
+    });
+
+    app.post("/settings/import/preview")
+        .acting_as(&admin)
+        .from("/settings/import")
+        .json(&file)
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash("importPreview.0.name", "Shop")
+        .flash("importPreview.0.verdict", "new")
+        .flash("importPreview.0.secrets_left_out", false)
+        .flash("importPreview.1.verdict", "new")
+        .flash("importPreview.1.kind", "tcp")
+        .flash("importPreview.2.kind", "dns")
+        .flash("importPreview.3.kind", "push")
+        .flash("importPreview.4.name", "Broker")
+        .flash("importPreview.4.verdict", "invalid")
+        .flash(
+            "importPreview.4.problem",
+            "Uptime Kuma's \"mqtt\" monitors are not supported.",
+        )
+        .flash("importPreview.5.problem", "SRV records cannot be checked.");
+
+    app.post("/settings/import")
+        .acting_as(&admin)
+        .from("/settings/import")
+        .json(&file)
+        .await
+        .assert_redirect_to("/settings/import");
+
+    app.assert_database_count("monitors", 4).await;
+
+    let mut shop = Monitor::first_where(Monitor::name.eq("Shop"))
+        .await?
+        .expect("the monitor is imported");
+    shop.load((Monitor::tags, Monitor::group)).await?;
+
+    assert_eq!(shop.interval_seconds, 90);
+    assert_eq!(shop.timeout_seconds, 48);
+    assert_eq!(shop.retries, 2);
+    assert_eq!(shop.retry_interval_seconds, Some(30));
+    assert!(shop.paused);
+    assert_eq!(shop.group.as_ref().map(|group| group.name.as_str()), Some("Storefront"));
+    assert_eq!(
+        shop.tags.iter().map(|tag| tag.name.as_str()).collect::<Vec<_>>(),
+        ["production"]
+    );
+
+    let Probe::Http(http) = &*shop.probe else {
+        panic!("the monitor is an HTTP monitor");
+    };
+    assert_eq!(http.url, "https://shop.example.com");
+    assert_eq!(http.method, HttpMethod::Post);
+    assert_eq!(http.headers[0].value.as_deref(), Some("s3cret"));
+    assert_eq!(
+        http.auth,
+        Some(HttpAuth::Basic {
+            username: "ada".into(),
+            password: Some("pass".into()),
+        })
+    );
+    assert_eq!(http.keyword.as_deref(), Some("Welcome"));
+    assert!(http.ignore_tls_errors);
+    assert_eq!(http.max_redirects, Some(3));
+    assert!(http.accepts(401) && !http.accepts(500));
+
+    // An interval shorter than this application checks is raised to its shortest.
+    let database = Monitor::first_where(Monitor::name.eq("Database"))
+        .await?
+        .expect("the monitor is imported");
+    assert_eq!(database.interval_seconds, 20);
+    assert_eq!(
+        *database.probe,
+        Probe::Tcp {
+            host: "db.internal".into(),
+            port: 5432
+        }
+    );
+
+    let cron = Monitor::first_where(Monitor::name.eq("Cron"))
+        .await?
+        .expect("the monitor is imported");
+    assert_eq!(*cron.probe, Probe::Push);
+    assert!(cron.push_token.is_some());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn uptimerobot_monitors_are_imported_from_its_api_and_its_sheet(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let file = json!({
+        "source": "uptimerobot",
+        "monitors": [
+            // As `getMonitors` returns them.
+            { "id": 1, "friendly_name": "Website", "url": "https://example.org", "type": 1, "interval": 300, "status": 2 },
+            {
+                "id": 2,
+                "friendly_name": "Login",
+                "url": "https://example.org/login",
+                "type": 2,
+                "keyword_type": 1,
+                "keyword_value": "Error",
+                "http_username": "ada",
+                "http_password": "pass",
+                "interval": 60,
+                "status": 0,
+            },
+            { "id": 3, "friendly_name": "Mail", "url": "mail.example.org", "type": 4, "sub_type": 4, "port": "", "interval": 300 },
+            // As rows of the bulk upload sheet.
+            { "type": "Ping", "url/ip": "https://gateway.example.org/", "friendly name": "Gateway", "interval": "120", "tags": "edge; core" },
+            { "type": "Keyword", "url/ip": "status.example.org", "keyword type": "not exists", "keyword value": "OK" },
+            { "type": "UDP", "url/ip": "dns.example.org", "friendly name": "Resolver" },
+        ],
+    });
+
+    app.post("/settings/import/preview")
+        .acting_as(&admin)
+        .from("/settings/import")
+        .json(&file)
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash("importPreview.0.verdict", "new")
+        .flash("importPreview.2.target", "mail.example.org:25")
+        .flash("importPreview.3.target", "gateway.example.org")
+        .flash("importPreview.4.name", "status.example.org")
+        .flash("importPreview.5.name", "Resolver")
+        .flash("importPreview.5.verdict", "invalid");
+
+    app.post("/settings/import")
+        .acting_as(&admin)
+        .from("/settings/import")
+        .json(&file)
+        .await
+        .assert_redirect_to("/settings/import");
+
+    app.assert_database_count("monitors", 5).await;
+
+    let login = Monitor::first_where(Monitor::name.eq("Login"))
+        .await?
+        .expect("the monitor is imported");
+    assert!(login.paused);
+    assert_eq!(login.interval_seconds, 60);
+    let Probe::Http(http) = &*login.probe else {
+        panic!("the monitor is an HTTP monitor");
+    };
+    // UptimeRobot's keyword type 1 alerts when the keyword is found.
+    assert_eq!(http.keyword.as_deref(), Some("Error"));
+    assert!(http.keyword_absent);
+    assert!(matches!(&http.auth, Some(HttpAuth::Basic { username, .. }) if username == "ada"));
+
+    let mut gateway = Monitor::first_where(Monitor::name.eq("Gateway"))
+        .await?
+        .expect("the monitor is imported");
+    gateway.load(Monitor::tags).await?;
+    assert_eq!(gateway.interval_seconds, 120);
+    assert_eq!(gateway.tags.len(), 2);
+
+    let status = Monitor::first_where(Monitor::name.eq("status.example.org"))
+        .await?
+        .expect("the monitor is imported");
+    let Probe::Http(http) = &*status.probe else {
+        panic!("the monitor is an HTTP monitor");
+    };
+    assert_eq!(http.url, "https://status.example.org");
+    assert_eq!(http.keyword.as_deref(), Some("OK"));
+    assert!(!http.keyword_absent);
 
     Ok(())
 }

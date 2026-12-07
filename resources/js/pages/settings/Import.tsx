@@ -15,6 +15,14 @@ const MAX_MONITORS = 500;
 
 type Verdict = 'new' | 'exists' | 'invalid';
 
+/** The tool that wrote the chosen file. */
+type Source = 'uppybase' | 'uptime_kuma' | 'uptimerobot';
+
+interface ChosenFile {
+    source: Source;
+    monitors: unknown[];
+}
+
 /** What importing one entry of the file would do. */
 interface Review {
     name: string | null;
@@ -63,7 +71,7 @@ Import.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
 function ImportFlow() {
     const flashed = (usePage().flash as { importPreview?: Review[] } | undefined)?.importPreview;
     const input = useRef<HTMLInputElement>(null);
-    const [monitors, setMonitors] = useState<unknown[] | null>(null);
+    const [chosen, setChosen] = useState<ChosenFile | null>(null);
     const [reviews, setReviews] = useState<Review[] | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [isBusy, setBusy] = useState(false);
@@ -76,7 +84,7 @@ function ImportFlow() {
     }, [flashed]);
 
     function reset() {
-        setMonitors(null);
+        setChosen(null);
         setReviews(null);
 
         if (input.current) {
@@ -93,7 +101,7 @@ function ImportFlow() {
 
         reset();
 
-        const found = monitorsIn(await file.text());
+        const found = monitorsIn(await file.text(), file.name);
 
         if (typeof found === 'string') {
             setProblem(found);
@@ -102,12 +110,12 @@ function ImportFlow() {
         }
 
         setProblem(null);
-        setMonitors(found);
+        setChosen(found);
         send('/settings/import/preview', found);
     }
 
-    function send(url: string, entries: unknown[], onSuccess?: () => void) {
-        router.post(url, { monitors: entries } as never, {
+    function send(url: string, file: ChosenFile, onSuccess?: () => void) {
+        router.post(url, file as never, {
             preserveScroll: true,
             preserveState: true,
             onStart: () => setBusy(true),
@@ -126,7 +134,7 @@ function ImportFlow() {
                 <input
                     ref={input}
                     type="file"
-                    accept="application/json,.json"
+                    accept="application/json,text/csv,.json,.csv"
                     className="sr-only"
                     aria-label={t('transfer.import.choose')}
                     onChange={choose}
@@ -142,8 +150,11 @@ function ImportFlow() {
                 </p>
             )}
 
-            {reviews && monitors && (
+            {reviews && chosen && (
                 <>
+                    <p className="text-xs text-subtle">
+                        {t('transfer.import.source.label', { source: t(`transfer.import.source.${chosen.source}`) })}
+                    </p>
                     <p className="text-sm font-medium" aria-live="polite">
                         {t('transfer.import.summary', {
                             new: fresh,
@@ -166,7 +177,7 @@ function ImportFlow() {
                         <Button
                             size="sm"
                             disabled={isBusy || fresh === 0}
-                            onClick={() => send('/settings/import', monitors, reset)}
+                            onClick={() => send('/settings/import', chosen, reset)}
                         >
                             {fresh === 0
                                 ? t('transfer.import.nothing')
@@ -221,8 +232,27 @@ function ReviewRow({ review }: { review: Review }) {
     );
 }
 
-/** The monitors a file holds, or what is wrong with the file. A bare list of monitors is taken too. */
-function monitorsIn(text: string): unknown[] | string {
+/** The monitors a file holds and the tool that wrote it, or what is wrong with the file. */
+function monitorsIn(text: string, fileName: string): ChosenFile | string {
+    const found = fileName.toLowerCase().endsWith('.csv') ? rowsIn(text) : entriesIn(text);
+
+    if (typeof found === 'string') {
+        return found;
+    }
+
+    if (found.monitors.length === 0) {
+        return t('transfer.import.noMonitors');
+    }
+
+    if (found.monitors.length > MAX_MONITORS) {
+        return t('transfer.import.tooMany', { max: MAX_MONITORS });
+    }
+
+    return found;
+}
+
+/** A JSON file's monitors. Each tool keeps them under a key of its own; a bare list is taken as this application's. */
+function entriesIn(text: string): ChosenFile | string {
     let parsed: unknown;
 
     try {
@@ -231,15 +261,78 @@ function monitorsIn(text: string): unknown[] | string {
         return t('transfer.import.notJson');
     }
 
-    const monitors = Array.isArray(parsed) ? parsed : (parsed as { monitors?: unknown } | null)?.monitors;
+    const file = (parsed ?? {}) as { monitors?: unknown; monitorList?: unknown; stat?: unknown };
+    const list = (value: unknown) => (Array.isArray(value) ? (value as unknown[]) : []);
 
-    if (!Array.isArray(monitors) || monitors.length === 0) {
-        return t('transfer.import.noMonitors');
+    if (Array.isArray(parsed)) {
+        return { source: 'uppybase', monitors: parsed };
     }
 
-    if (monitors.length > MAX_MONITORS) {
-        return t('transfer.import.tooMany', { max: MAX_MONITORS });
+    if (file.monitorList !== undefined) {
+        // Older backups hold the monitors as a map by id rather than a list.
+        const monitors = Array.isArray(file.monitorList) ? file.monitorList : Object.values(file.monitorList ?? {});
+
+        return { source: 'uptime_kuma', monitors };
     }
 
-    return monitors;
+    const monitors = list(file.monitors);
+    const isUptimeRobot = file.stat !== undefined || monitors.some((monitor) => 'friendly_name' in Object(monitor));
+
+    return { source: isUptimeRobot ? 'uptimerobot' : 'uppybase', monitors };
+}
+
+/** The rows of UptimeRobot's bulk upload sheet, each keyed by its lowercased column headers. */
+function rowsIn(text: string): ChosenFile {
+    const [headers = [], ...rows] = cellsIn(text);
+    const keys = headers.map((header) => header.trim().toLowerCase());
+
+    const monitors = rows
+        .filter((row) => row.some((cell) => cell.trim() !== ''))
+        .map((row) => Object.fromEntries(keys.map((key, index) => [key, row[index] ?? ''])));
+
+    return { source: 'uptimerobot', monitors };
+}
+
+/** Splits CSV text into rows of cells. A quoted cell may hold commas, line breaks and doubled quotes. */
+function cellsIn(text: string): string[][] {
+    // A sheet saved where the comma is the decimal mark separates its cells with semicolons.
+    const delimiter = text.split(/\r?\n/, 1)[0].includes(',') ? ',' : ';';
+    const rows: string[][] = [[]];
+    let cell = '';
+    let isQuoted = false;
+
+    for (let index = 0; index < text.length; index++) {
+        const character = text[index];
+        const row = rows[rows.length - 1];
+
+        if (isQuoted) {
+            if (character === '"' && text[index + 1] === '"') {
+                cell += '"';
+                index++;
+            } else if (character === '"') {
+                isQuoted = false;
+            } else {
+                cell += character;
+            }
+        } else if (character === '"') {
+            isQuoted = true;
+        } else if (character === delimiter) {
+            row.push(cell);
+            cell = '';
+        } else if (character === '\n' || character === '\r') {
+            if (character === '\r' && text[index + 1] === '\n') {
+                index++;
+            }
+
+            row.push(cell);
+            cell = '';
+            rows.push([]);
+        } else {
+            cell += character;
+        }
+    }
+
+    rows[rows.length - 1].push(cell);
+
+    return rows;
 }

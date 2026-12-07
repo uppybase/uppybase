@@ -1468,7 +1468,7 @@
         },
         "import": {
             "title": "Import",
-            "description": "Choose a file exported from uppybase. You see what will happen before anything is created.",
+            "description": "Choose a file exported from uppybase, an Uptime Kuma backup (JSON), or UptimeRobot monitors as its bulk upload sheet (CSV) or its API returns them (JSON). You see what will happen before anything is created.",
             "choose": "Choose file",
             "another": "Choose another file",
             "notJson": "This file is not valid JSON.",
@@ -1492,7 +1492,13 @@
                 "other": "Import {count} monitors"
             },
             "nothing": "Nothing to import",
-            "cancel": "Cancel"
+            "cancel": "Cancel",
+            "source": {
+                "label": "Read as: {source}",
+                "uppybase": "uppybase export",
+                "uptime_kuma": "Uptime Kuma backup",
+                "uptimerobot": "UptimeRobot monitors"
+            }
         }
     }
 }
