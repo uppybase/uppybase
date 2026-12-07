@@ -229,6 +229,8 @@ async fn the_editor_gets_the_draft_with_everything_to_edit_it(app: Application) 
             "enabled": true,
             "origin": "custom",
             "stop_on_resolve": true,
+            "max_alerts_per_run": 50,
+            "max_runs_per_hour": 200,
         })
     );
     assert_eq!(props["draft"]["number"], 2);
@@ -553,6 +555,8 @@ async fn an_earlier_version_can_be_put_back_as_the_draft(app: Application) -> la
             description: None,
             stop_on_resolve: true,
             graph: longer.clone(),
+            max_alerts_per_run: None,
+            max_runs_per_hour: None,
         },
         None,
     )
@@ -740,6 +744,75 @@ async fn a_quick_rule_saves_as_a_live_automation_and_opens_as_the_form_again(app
         .acting_as(&admin)
         .await
         .assert_status(404);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_automations_limits_can_be_changed_and_taken_off(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let flow = published("Escalate", alert_the_monitors_channels()).await?;
+    let edit = format!("/automations/{}/edit", flow.id);
+    let url = format!("/automations/{}", flow.id);
+    let draft = |extra: Value| {
+        let mut draft = json!({
+            "name": "Escalate",
+            "description": null,
+            "stop_on_resolve": true,
+            "graph": alert_the_monitors_channels(),
+        });
+        draft
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().cloned().unwrap());
+        draft
+    };
+
+    app.put(&url)
+        .acting_as(&admin)
+        .from(&edit)
+        .json(draft(json!({ "max_alerts_per_run": 8, "max_runs_per_hour": 1000 })))
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .equals("automation.max_alerts_per_run", 8)
+        .equals("automation.max_runs_per_hour", 1000);
+
+    // Left out, the limits stay; sent as null, the automation has none.
+    app.put(&url)
+        .acting_as(&admin)
+        .from(&edit)
+        .json(draft(json!({})))
+        .await
+        .assert_redirect_to(&edit);
+    let saved = Flow::find_or_fail(flow.id).await?;
+    assert_eq!(
+        (saved.max_alerts_per_run, saved.max_runs_per_hour),
+        (Some(8), Some(1000))
+    );
+
+    app.put(&url)
+        .acting_as(&admin)
+        .from(&edit)
+        .json(draft(json!({ "max_alerts_per_run": null, "max_runs_per_hour": null })))
+        .await
+        .assert_redirect_to(&edit);
+    let saved = Flow::find_or_fail(flow.id).await?;
+    assert_eq!((saved.max_alerts_per_run, saved.max_runs_per_hour), (None, None));
+
+    for (extra, field) in [
+        (json!({ "max_alerts_per_run": 0 }), "max_alerts_per_run"),
+        (json!({ "max_alerts_per_run": 10_001 }), "max_alerts_per_run"),
+        (json!({ "max_runs_per_hour": 0 }), "max_runs_per_hour"),
+        (json!({ "max_runs_per_hour": 10_001 }), "max_runs_per_hour"),
+    ] {
+        app.put(&url)
+            .acting_as(&admin)
+            .from(&edit)
+            .json(draft(extra))
+            .await
+            .assert_invalid(&[field]);
+    }
 
     Ok(())
 }

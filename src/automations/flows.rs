@@ -91,6 +91,9 @@ pub struct DraftChanges {
     pub description: Option<String>,
     pub stop_on_resolve: bool,
     pub graph: Graph,
+    /// `None` keeps the limit as it is; `Some(None)` takes it away.
+    pub max_alerts_per_run: Option<Option<i32>>,
+    pub max_runs_per_hour: Option<Option<i32>>,
 }
 
 /// Saves the draft as it is, problems included; they only stand in the way of publishing.
@@ -101,15 +104,21 @@ pub async fn save_draft(flow: &mut Flow, changes: DraftChanges, user: Option<Uui
         update!(draft { graph: changes.graph }).await?;
     }
 
+    let max_alerts_per_run = changes.max_alerts_per_run.unwrap_or(flow.max_alerts_per_run);
+    let max_runs_per_hour = changes.max_runs_per_hour.unwrap_or(flow.max_runs_per_hour);
     let is_changed = flow.name != changes.name
         || flow.description != changes.description
-        || flow.stop_on_resolve != changes.stop_on_resolve;
+        || flow.stop_on_resolve != changes.stop_on_resolve
+        || flow.max_alerts_per_run != max_alerts_per_run
+        || flow.max_runs_per_hour != max_runs_per_hour;
 
     if is_changed {
         update!(flow {
             name: changes.name,
             description: changes.description,
             stop_on_resolve: changes.stop_on_resolve,
+            max_alerts_per_run,
+            max_runs_per_hour,
             updated_by: user,
         })
         .await?;

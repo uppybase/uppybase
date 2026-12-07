@@ -1,10 +1,11 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::validation::Sometimes;
 use serde_json::{Value, json};
 
 use crate::actions::notification_channels::{self as channel_actions, ChannelSettings, Destination};
 use crate::http::toast;
-use crate::models::{ChannelKind, NotificationChannel};
+use crate::models::{ChannelKind, NotificationChannel, RateLimit};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -30,6 +31,19 @@ pub struct ChannelForm {
     access_token: Option<String>,
     #[validate(max_length(255))]
     routing_key: Option<String>,
+
+    /// Left out, a channel keeps its limit; sent as null, it has none.
+    rate_limit: Sometimes<Option<RateLimitForm>>,
+    #[validate(between(1, 5), label = "number of attempts")]
+    retry_attempts: Option<i16>,
+}
+
+#[laravel::input]
+pub struct RateLimitForm {
+    #[validate(between(1, 10000), label = "number of alerts")]
+    count: i32,
+    #[validate(between(60, 86400), label = "window")]
+    window_seconds: i32,
 }
 
 pub async fn index() -> laravel::Result<Page> {
@@ -39,13 +53,23 @@ pub async fn index() -> laravel::Result<Page> {
         .get()
         .await?;
 
+    let channels: Vec<Value> = channels.iter().map(NotificationChannel::listing).collect();
+
     Ok(inertia::render("notifications/Index", props! { channels }))
 }
 
 pub async fn create() -> Page {
     inertia::render(
         "notifications/Create",
-        props! { channel => json!({ "name": "", "kind": "slack", "enabled": true }) },
+        props! {
+            channel => json!({
+                "name": "",
+                "kind": "slack",
+                "enabled": true,
+                "rate_limit": { "count": 30, "window_seconds": 600 },
+                "retry_attempts": 3,
+            }),
+        },
     )
 }
 
@@ -92,6 +116,13 @@ impl ChannelForm {
                 access_token: self.access_token,
                 routing_key: self.routing_key,
             }),
+            rate_limit: self.rate_limit.present().map(|limit| {
+                limit.as_ref().map(|limit| RateLimit {
+                    count: limit.count,
+                    window_seconds: limit.window_seconds,
+                })
+            }),
+            retry_attempts: self.retry_attempts,
         }
     }
 }
@@ -103,6 +134,8 @@ fn form_values(channel: &NotificationChannel) -> Value {
         "name": channel.name,
         "kind": channel.kind,
         "enabled": channel.enabled,
+        "rate_limit": channel.rate_limit(),
+        "retry_attempts": channel.retry_attempts,
     });
 
     if let (Some(values), Ok(Value::Object(mut config))) =

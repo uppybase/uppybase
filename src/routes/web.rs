@@ -4,14 +4,14 @@ use laravel::prelude::*;
 use laravel::session::StartSession;
 
 use crate::http::handlers::{
-    accepted_invitations, announcements, api_key_rotations, api_keys, api_reference, automation_activations,
-    automation_publications, automation_rules, automation_runs, automation_test_runs, automation_version_restorations,
-    automations, backup_bucket_tests, backup_downloads, backup_recovery_keys, backup_settings, backups,
-    command_palette, environments, group_pauses, groups, incidents, invitation_resends, invitations, mail_settings,
-    mail_settings_tests, maintenance_windows, monitor_checks, monitor_pauses, monitors, notification_channel_tests,
-    notification_channels, onboarding_dismissals, password_reset_links, password_resets, passwords, profile,
-    public_status_pages, recovery_codes, security, sessions, settings, setup, setup_backups, setup_mail,
-    status_page_badges, status_page_monitor_badges, status_pages, tags, two_factor, two_factor_challenges,
+    accepted_invitations, alerting_settings, announcements, api_key_rotations, api_keys, api_reference,
+    automation_activations, automation_publications, automation_rules, automation_runs, automation_test_runs,
+    automation_version_restorations, automations, backup_bucket_tests, backup_downloads, backup_recovery_keys,
+    backup_settings, backups, command_palette, environments, group_pauses, groups, incidents, invitation_resends,
+    invitations, mail_settings, mail_settings_tests, maintenance_windows, monitor_checks, monitor_pauses, monitors,
+    notification_channel_tests, notification_channels, onboarding_dismissals, password_reset_links, password_resets,
+    passwords, profile, public_status_pages, recovery_codes, security, sessions, settings, setup, setup_backups,
+    setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags, two_factor, two_factor_challenges,
     two_factor_confirmations, user_two_factor, users,
 };
 use crate::http::middleware::require_admin;
@@ -169,6 +169,9 @@ fn admin_routes(route: &mut Router) {
     route.post("/settings/tags", tags::store);
     route.put("/settings/tags/{tag}", tags::update);
     route.delete("/settings/tags/{tag}", tags::destroy);
+
+    route.get("/settings/alerting", alerting_settings::edit);
+    route.put("/settings/alerting", alerting_settings::update);
 
     route.get("/settings/mail", mail_settings::edit);
     route.put("/settings/mail", mail_settings::update);

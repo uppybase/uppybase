@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::actions::notification_channels as channel_actions;
 use crate::http::handlers::notification_channels::ChannelForm;
-use crate::models::{ChannelConfig, ChannelKind, NotificationChannel};
+use crate::models::{ChannelConfig, ChannelKind, NotificationChannel, RateLimit};
 
 /// A channel as the API shows it: webhook URLs and bot tokens are secrets, so only a hint of the destination leaves the server.
 #[derive(Serialize)]
@@ -15,6 +15,9 @@ pub struct ChannelResource {
     kind: ChannelKind,
     enabled: bool,
     destination: String,
+    /// How many alerts the channel takes per window before further ones are held; null holds nothing back.
+    rate_limit: Option<RateLimit>,
+    retry_attempts: i16,
     created_at: Timestamp,
     updated_at: Timestamp,
 }
@@ -23,6 +26,8 @@ impl ChannelResource {
     pub fn new(channel: NotificationChannel) -> Self {
         Self {
             destination: destination(&channel.config),
+            rate_limit: channel.rate_limit(),
+            retry_attempts: channel.retry_attempts,
             id: channel.id,
             name: channel.name,
             kind: channel.kind,

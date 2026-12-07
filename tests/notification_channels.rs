@@ -212,3 +212,138 @@ async fn teams_ntfy_and_pagerduty_channels_can_be_created(app: Application) -> l
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_new_channel_gets_the_standard_limit_and_attempts(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    app.get("/notifications/create")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("channel.rate_limit", json!({ "count": 30, "window_seconds": 600 }))
+        .equals("channel.retry_attempts", 3);
+
+    app.post("/notifications")
+        .acting_as(&user)
+        .json(json!({ "name": "Ops", "kind": "email", "enabled": true, "to": "ops@example.com" }))
+        .await
+        .assert_redirect_to("/notifications");
+
+    let channel = NotificationChannel::query().first_or_fail().await?;
+    assert_eq!(channel.rate_limit_count, Some(30));
+    assert_eq!(channel.rate_limit_window_seconds, 600);
+    assert_eq!(channel.retry_attempts, 3);
+
+    app.get("/notifications")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("channels.0.rate_limit", json!({ "count": 30, "window_seconds": 600 }))
+        .equals("channels.0.retry_attempts", 3)
+        .missing("channels.0.rate_limit_count");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_channels_limit_and_attempts_can_be_set_and_the_limit_taken_off(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let form = |extra: serde_json::Value| {
+        let mut form = json!({ "name": "Ops", "kind": "email", "enabled": true, "to": "ops@example.com" });
+        form.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().cloned().unwrap());
+        form
+    };
+
+    app.post("/notifications")
+        .acting_as(&user)
+        .json(form(
+            json!({ "rate_limit": { "count": 5, "window_seconds": 3600 }, "retry_attempts": 1 }),
+        ))
+        .await
+        .assert_redirect_to("/notifications");
+
+    let channel = NotificationChannel::query().first_or_fail().await?;
+    let url = format!("/notifications/{}", channel.id);
+    assert_eq!(channel.rate_limit_count, Some(5));
+    assert_eq!(channel.rate_limit_window_seconds, 3600);
+    assert_eq!(channel.retry_attempts, 1);
+
+    app.get(format!("{url}/edit"))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("channel.rate_limit", json!({ "count": 5, "window_seconds": 3600 }))
+        .equals("channel.retry_attempts", 1);
+
+    // Leaving both out keeps them.
+    app.put(&url)
+        .acting_as(&user)
+        .json(form(json!({})))
+        .await
+        .assert_redirect_to("/notifications");
+    let channel = NotificationChannel::find_or_fail(channel.id).await?;
+    assert_eq!(channel.rate_limit_count, Some(5));
+    assert_eq!(channel.retry_attempts, 1);
+
+    app.put(&url)
+        .acting_as(&user)
+        .json(form(json!({ "rate_limit": null, "retry_attempts": 5 })))
+        .await
+        .assert_redirect_to("/notifications");
+    let channel = NotificationChannel::find_or_fail(channel.id).await?;
+    assert_eq!(channel.rate_limit_count, None);
+    assert_eq!(channel.retry_attempts, 5);
+
+    app.get(format!("{url}/edit"))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("channel.rate_limit", json!(null));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn limits_and_attempts_out_of_range_are_rejected(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let cases = [
+        (
+            json!({ "rate_limit": { "count": 0, "window_seconds": 600 } }),
+            "rate_limit.count",
+        ),
+        (
+            json!({ "rate_limit": { "count": 10_001, "window_seconds": 600 } }),
+            "rate_limit.count",
+        ),
+        (
+            json!({ "rate_limit": { "count": 30, "window_seconds": 59 } }),
+            "rate_limit.window_seconds",
+        ),
+        (
+            json!({ "rate_limit": { "count": 30, "window_seconds": 86_401 } }),
+            "rate_limit.window_seconds",
+        ),
+        (json!({ "retry_attempts": 0 }), "retry_attempts"),
+        (json!({ "retry_attempts": 6 }), "retry_attempts"),
+    ];
+
+    for (extra, field) in cases {
+        let mut form = json!({ "name": "Ops", "kind": "email", "enabled": true, "to": "ops@example.com" });
+        form.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().cloned().unwrap());
+
+        app.post("/notifications")
+            .acting_as(&user)
+            .json(form)
+            .await
+            .assert_invalid(&[field]);
+    }
+
+    app.assert_database_count("notification_channels", 0).await;
+
+    Ok(())
+}

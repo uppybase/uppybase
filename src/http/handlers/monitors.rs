@@ -838,10 +838,12 @@ async fn environment_options() -> laravel::Result<Vec<MonitorEnvironment>> {
         .await
 }
 
-async fn channel_options() -> laravel::Result<Vec<NotificationChannel>> {
-    NotificationChannel::query()
+async fn channel_options() -> laravel::Result<Vec<Value>> {
+    let channels = NotificationChannel::query()
         .order_by(NotificationChannel::name.asc())
         .order_by(NotificationChannel::id.asc())
         .get()
-        .await
+        .await?;
+
+    Ok(channels.iter().map(NotificationChannel::listing).collect())
 }

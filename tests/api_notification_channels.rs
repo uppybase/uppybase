@@ -312,3 +312,79 @@ async fn viewers_cannot_change_or_test_channels(app: Application) -> laravel::Re
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_channels_limit_and_attempts_are_shown_and_can_be_changed(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let token = token_for(&admin).await?;
+
+    let created = app
+        .post("/api/v1/notification-channels")
+        .token(&token)
+        .json(json!({ "name": "Ops", "kind": "email", "to": "ops@example.com" }))
+        .await;
+    created
+        .assert_created()
+        .assert_json_path("rate_limit.count", 30)
+        .assert_json_path("rate_limit.window_seconds", 600)
+        .assert_json_path("retry_attempts", 3);
+
+    let channel = NotificationChannel::query().first_or_fail().await?;
+    let url = format!("/api/v1/notification-channels/{}", channel.id);
+
+    app.put(&url)
+        .token(&token)
+        .json(json!({
+            "name": "Ops",
+            "kind": "email",
+            "rate_limit": { "count": 5, "window_seconds": 3600 },
+            "retry_attempts": 2,
+        }))
+        .await
+        .assert_ok()
+        .assert_json_path("rate_limit.count", 5)
+        .assert_json_path("rate_limit.window_seconds", 3600)
+        .assert_json_path("retry_attempts", 2);
+
+    // Left out, both stay as they are.
+    app.put(&url)
+        .token(&token)
+        .json(json!({ "name": "Renamed", "kind": "email" }))
+        .await
+        .assert_ok()
+        .assert_json_path("rate_limit.count", 5)
+        .assert_json_path("retry_attempts", 2);
+
+    app.put(&url)
+        .token(&token)
+        .json(json!({ "name": "Renamed", "kind": "email", "rate_limit": null }))
+        .await
+        .assert_ok()
+        .assert_json_path("rate_limit", json!(null))
+        .assert_json_path("retry_attempts", 2);
+    assert_eq!(
+        NotificationChannel::find_or_fail(channel.id).await?.rate_limit_count,
+        None
+    );
+
+    app.get("/api/v1/notification-channels")
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("0.rate_limit", json!(null))
+        .assert_json_path("0.retry_attempts", 2);
+
+    app.put(&url)
+        .token(&token)
+        .json(json!({
+            "name": "Renamed",
+            "kind": "email",
+            "rate_limit": { "count": 0, "window_seconds": 30 },
+            "retry_attempts": 9,
+        }))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["rate_limit.count", "rate_limit.window_seconds", "retry_attempts"]);
+
+    Ok(())
+}

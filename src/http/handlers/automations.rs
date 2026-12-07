@@ -1,7 +1,7 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
-use laravel::validation::invalid;
+use laravel::validation::{Sometimes, invalid};
 use serde_json::{Value, json};
 
 use crate::automations::flows::{self, DraftChanges, NewFlow};
@@ -37,6 +37,11 @@ pub struct AutomationDraft {
     description: Option<String>,
     stop_on_resolve: bool,
     graph: Graph,
+    /// Left out, the automation keeps its limit; sent as null, it has none.
+    #[validate(between(1, 10000), label = "alerts per run")]
+    max_alerts_per_run: Sometimes<Option<i32>>,
+    #[validate(between(1, 10000), label = "runs per hour")]
+    max_runs_per_hour: Sometimes<Option<i32>>,
 }
 
 pub async fn index() -> laravel::Result<Page> {
@@ -149,6 +154,8 @@ pub async fn update(
             description: form.description,
             stop_on_resolve: form.stop_on_resolve,
             graph: form.graph,
+            max_alerts_per_run: form.max_alerts_per_run.present().copied(),
+            max_runs_per_hour: form.max_runs_per_hour.present().copied(),
         },
         Some(user.id),
     )
