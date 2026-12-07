@@ -279,13 +279,15 @@ pub async fn show(mut monitor: Monitor, Query(query): Query<ShowQuery>) -> larav
 
 #[laravel::input]
 #[validate(authenticated)]
+// The host is required for five kinds, and a `required_if` names one, so it is written out for each.
+#[allow(clippy::duplicated_attributes)]
 pub struct MonitorForm {
     #[validate(required, max_length(255))]
     name: String,
     kind: ProbeKind,
     #[validate(required, between(20, 86400))]
     interval_seconds: i32,
-    #[validate(required, between(1, 60))]
+    #[validate(required, between(1, 60), lt(interval_seconds).message("The timeout must be shorter than the interval."))]
     timeout_seconds: i32,
     #[serde(default)]
     #[validate(between(0, 10))]
@@ -299,7 +301,7 @@ pub struct MonitorForm {
     #[validate(between(1, 365))]
     certificate_warning_days: Option<i32>,
 
-    #[validate(url, max_length(2048))]
+    #[validate(required_if(kind, "http").message("The URL field is required."), url, max_length(2048), label = "URL")]
     url: Option<String>,
     method: Option<HttpMethod>,
     #[validate(max_items(20))]
@@ -307,11 +309,11 @@ pub struct MonitorForm {
     #[validate(max_length(10000))]
     body: Option<String>,
     auth_type: Option<AuthKind>,
-    #[validate(max_length(255))]
+    #[validate(required_if(auth_type, "basic").message("The username field is required."), max_length(255), label = "username")]
     auth_username: Option<String>,
     #[validate(max_length(255))]
     auth_password: Option<String>,
-    #[validate(max_length(4096))]
+    #[validate(required_if(auth_type, "bearer").message("The token field is required."), max_length(4096), label = "token")]
     auth_token: Option<String>,
     /// Codes and ranges separated by commas, such as `200-299, 401`.
     #[validate(max_length(255))]
@@ -328,10 +330,18 @@ pub struct MonitorForm {
     #[validate(max_length(255), required_with(json_path))]
     json_value: Option<String>,
     inverted: Option<bool>,
-    #[validate(max_length(255))]
+    #[validate(
+        required_if(kind, "tcp").message("The host field is required."),
+        required_if(kind, "ping").message("The host field is required."),
+        required_if(kind, "dns").message("The host field is required."),
+        required_if(kind, "certificate").message("The host field is required."),
+        required_if(kind, "domain").message("The host field is required."),
+        max_length(255)
+    )]
     host: Option<String>,
-    #[validate(between(1, 65535))]
+    #[validate(required_if(kind, "tcp").message("The port field is required."), between(1, 65535))]
     port: Option<u16>,
+    #[validate(required_if(kind, "dns").message("The record type field is required."))]
     record_type: Option<DnsRecordType>,
     #[validate(max_length(255))]
     expected: Option<String>,

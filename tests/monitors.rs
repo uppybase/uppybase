@@ -295,6 +295,32 @@ async fn invalid_monitors_are_rejected(app: Application) -> laravel::Result<()> 
 }
 
 #[laravel::test]
+async fn a_form_with_several_mistakes_hears_about_all_of_them_at_once(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mut form = http_form();
+    form["name"] = json!("");
+    form["url"] = json!("");
+    form["timeout_seconds"] = json!(60);
+    form["auth_type"] = json!("bearer");
+
+    app.post("/monitors")
+        .acting_as(&user)
+        .json(form)
+        .await
+        .assert_invalid(&["name", "url", "timeout_seconds", "auth_token"]);
+
+    app.post("/monitors")
+        .acting_as(&user)
+        .json(json!({ "name": "", "kind": "tcp", "interval_seconds": 60, "timeout_seconds": 10 }))
+        .await
+        .assert_invalid(&["name", "host", "port"]);
+
+    app.assert_database_count("monitors", 0).await;
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn the_edit_page_prefills_the_form(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let monitor = create!(Monitor::factory().push() { name: "Backup" }).await?;
