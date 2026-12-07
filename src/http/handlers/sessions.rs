@@ -7,7 +7,7 @@ use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::validation::{ValidRequest, invalid};
 
-use crate::http::handlers::{monitors, setup, two_factor_challenges};
+use crate::http::handlers::{dashboard, setup, two_factor_challenges};
 use crate::models::User;
 
 /// Wrong passwords and wrong two-factor codes count against the same limit.
@@ -54,7 +54,7 @@ pub async fn store(auth: Auth<User>, session: Session, login: ValidRequest<Login
     rate_limit::clear(&key).await?;
     auth.login(&user).remember(login.remember).await?;
 
-    Ok(Redirect::intended(monitors::index, ()))
+    Ok(Redirect::intended(dashboard::show, ()))
 }
 
 pub async fn destroy(auth: Auth<User>, inertia: Inertia) -> laravel::Result<Redirect> {

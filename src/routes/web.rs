@@ -5,13 +5,14 @@ use laravel::session::StartSession;
 
 use crate::http::handlers::{
     accepted_invitations, announcements, api_key_rotations, api_keys, api_reference, backup_bucket_tests,
-    backup_downloads, backup_recovery_keys, backup_settings, backups, command_palette, environments, group_pauses,
-    groups, incidents, invitation_resends, invitations, mail_settings, mail_settings_tests, maintenance_windows,
-    monitor_checks, monitor_pauses, monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags,
-    monitor_selections, monitors, notification_channel_tests, notification_channels, onboarding_dismissals,
-    password_reset_links, password_resets, passwords, profile, public_status_pages, recovery_codes, security, sessions,
-    settings, setup, setup_backups, setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags,
-    two_factor, two_factor_challenges, two_factor_confirmations, user_two_factor, users,
+    backup_downloads, backup_recovery_keys, backup_settings, backups, command_palette, dashboard, environments,
+    group_pauses, groups, incidents, invitation_resends, invitations, mail_settings, mail_settings_tests,
+    maintenance_windows, monitor_checks, monitor_pauses, monitor_selection_groups, monitor_selection_pauses,
+    monitor_selection_tags, monitor_selections, monitors, notification_channel_tests, notification_channels,
+    onboarding_dismissals, password_reset_links, password_resets, passwords, profile, public_status_pages,
+    recovery_codes, security, sessions, settings, setup, setup_backups, setup_mail, status_page_badges,
+    status_page_monitor_badges, status_pages, tags, two_factor, two_factor_challenges, two_factor_confirmations,
+    user_two_factor, users,
 };
 use crate::http::middleware::require_admin;
 
@@ -34,7 +35,8 @@ pub fn routes(route: &mut Router) {
     });
 
     route.middleware(Authenticate).group(|route| {
-        route.get("/", monitors::index);
+        route.get("/", dashboard::show);
+        route.get("/monitors", monitors::index);
         route.get("/monitors/{monitor}", monitors::show);
         route.get("/incidents", incidents::index);
         route.get("/incidents/{incident}", incidents::show);

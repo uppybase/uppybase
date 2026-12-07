@@ -209,7 +209,7 @@ export function CommandPalette() {
                                 {t('palette.newMonitor')}
                             </Item>
                         )}
-                        <Item icon={Activity} onSelect={() => run(() => router.visit('/'))}>
+                        <Item icon={Activity} onSelect={() => run(() => router.visit('/monitors'))}>
                             {t('palette.goToMonitors')}
                         </Item>
                         <Item icon={LogOut} onSelect={() => run(() => router.post('/logout'))}>

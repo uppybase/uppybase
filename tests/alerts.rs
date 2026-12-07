@@ -170,7 +170,7 @@ async fn the_form_saves_which_channels_a_monitor_alerts(app: Application) -> lar
             "notification_channel_ids": [chosen.id, laravel::str::uuid7()],
         }))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     assert!(!Monitor::find_or_fail(monitor.id).await?.alert_all_channels);
 

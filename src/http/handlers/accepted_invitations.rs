@@ -4,7 +4,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::create;
 use laravel::prelude::*;
 
-use crate::http::handlers::monitors;
+use crate::http::handlers::dashboard;
 use crate::models::{Invitation, User};
 
 #[laravel::input]
@@ -44,5 +44,5 @@ pub async fn store(
     invitation.delete().await?;
     auth.login(&user).await?;
 
-    Ok(redirect!(monitors::index))
+    Ok(redirect!(dashboard::show))
 }

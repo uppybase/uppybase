@@ -45,7 +45,7 @@ async fn the_dashboard_shares_the_logged_in_user(app: Application) -> laravel::R
         .acting_as(&user)
         .await
         .assert_inertia()
-        .component("monitors/Index")
+        .component("dashboard/Show")
         .equals("auth.user.email", user.email.as_str())
         .missing("auth.user.password");
 

@@ -10,7 +10,7 @@ interface Props {
     children: ReactNode;
 }
 
-export function FormPage({ title, back = { href: '/', label: t('monitors.back') }, children }: Props) {
+export function FormPage({ title, back = { href: '/monitors', label: t('monitors.back') }, children }: Props) {
     return (
         <div className="mx-auto max-w-2xl">
             <Head title={title} />

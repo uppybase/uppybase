@@ -588,7 +588,7 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
 
             <div className="flex items-center justify-end gap-2">
                 <Button variant="ghost" asChild>
-                    <Link href="/">{t('monitors.cancel')}</Link>
+                    <Link href="/monitors">{t('monitors.cancel')}</Link>
                 </Button>
                 <Button type="submit" disabled={form.processing}>
                     {submitLabel}

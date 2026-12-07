@@ -139,7 +139,7 @@ export default function Show({ monitor, range, results, selected, timings, incid
             <Head title={monitor.name} />
 
             <Link
-                href="/"
+                href="/monitors"
                 className="inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
             >
                 <ChevronLeft className="size-4" /> {t('monitors.back')}

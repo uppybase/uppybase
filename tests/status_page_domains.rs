@@ -168,7 +168,7 @@ async fn the_main_host_keeps_its_status_page_address(app: Application) -> larave
         .acting_as(&user)
         .await
         .assert_inertia()
-        .component("monitors/Index");
+        .component("dashboard/Show");
 
     Ok(())
 }

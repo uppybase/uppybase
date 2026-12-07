@@ -33,7 +33,7 @@ export function filterHref(filters: Partial<Filters>): string {
 
     const query = params.toString();
 
-    return query === '' ? '/' : `/?${query}`;
+    return query === '' ? '/monitors' : `/monitors?${query}`;
 }
 
 /** Changing a filter updates the list where it stands instead of animating in a whole new page. */
@@ -91,7 +91,7 @@ export function MonitorFilters({ groups, environments, tags, active }: Props) {
                 {(active.group || active.environment) && (
                     <li>
                         <Link
-                            href="/"
+                            href="/monitors"
                             preserveScroll
                             preserveState
                             className="ml-1 rounded-sm text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"

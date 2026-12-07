@@ -31,7 +31,7 @@ async fn a_monitor_can_be_given_a_new_existing_or_no_environment(app: Applicatio
         .acting_as(&admin)
         .json(ping_form(json!("Production")))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
     let monitor = Monitor::query().first_or_fail().await?;
     assert_eq!(environment_name(monitor.id).await?.as_deref(), Some("Production"));
 
@@ -40,7 +40,7 @@ async fn a_monitor_can_be_given_a_new_existing_or_no_environment(app: Applicatio
         .acting_as(&admin)
         .json(ping_form(json!(" production ")))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
     assert_eq!(environment_name(monitor.id).await?.as_deref(), Some("Production"));
     app.assert_database_count("monitor_environments", 1).await;
 
@@ -48,14 +48,14 @@ async fn a_monitor_can_be_given_a_new_existing_or_no_environment(app: Applicatio
         .acting_as(&admin)
         .json(ping_form(json!("QA")))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
     assert_eq!(environment_name(monitor.id).await?.as_deref(), Some("QA"));
 
     app.put(&url)
         .acting_as(&admin)
         .json(ping_form(json!(null)))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
     assert_eq!(environment_name(monitor.id).await?, None);
     app.assert_database_count("monitor_environments", 2).await;
 
@@ -74,7 +74,7 @@ async fn the_monitor_pages_show_the_environment(app: Application) -> laravel::Re
     let staging = create!(MonitorEnvironment::factory() { name: "Staging" }).await?;
     let monitor = create!(Monitor::factory() { environment_id: Some(staging.id) }).await?;
 
-    app.get("/")
+    app.get("/monitors")
         .acting_as(&admin)
         .await
         .assert_inertia()
@@ -109,7 +109,7 @@ async fn the_overview_filters_by_environment(app: Application) -> laravel::Resul
     create!(Monitor::factory() { name: "API staging", environment_id: Some(staging.id) }).await?;
     create!(Monitor::factory() { name: "Backup" }).await?;
 
-    app.get("/?environment=Staging")
+    app.get("/monitors?environment=Staging")
         .acting_as(&viewer)
         .await
         .assert_inertia()
@@ -118,7 +118,7 @@ async fn the_overview_filters_by_environment(app: Application) -> laravel::Resul
         .has_count("monitors", 1)
         .equals("monitors.0.name", "API staging");
 
-    app.get("/?environment=Unused")
+    app.get("/monitors?environment=Unused")
         .acting_as(&viewer)
         .await
         .assert_inertia()
@@ -165,13 +165,13 @@ async fn the_overview_combines_group_environment_and_tag_filters(app: Applicatio
     .await?;
     other.tags().attach(&edge).await?;
 
-    app.get("/?group=Acme&environment=Production")
+    app.get("/monitors?group=Acme&environment=Production")
         .acting_as(&viewer)
         .await
         .assert_inertia()
         .has_count("monitors", 2);
 
-    app.get("/?group=Acme&environment=Production&tag=edge")
+    app.get("/monitors?group=Acme&environment=Production&tag=edge")
         .acting_as(&viewer)
         .await
         .assert_inertia()
@@ -183,7 +183,7 @@ async fn the_overview_combines_group_environment_and_tag_filters(app: Applicatio
         .has_count("sections", 1)
         .equals("sections.0.monitor_ids", json!([wanted.id]));
 
-    app.get("/?environment=Production&tag=edge")
+    app.get("/monitors?environment=Production&tag=edge")
         .acting_as(&viewer)
         .await
         .assert_inertia()
@@ -295,7 +295,7 @@ async fn a_new_environment_gets_the_color_of_its_usual_name(app: Application) ->
             .acting_as(&admin)
             .json(ping_form(json!(name)))
             .await
-            .assert_redirect_to("/");
+            .assert_redirect_to("/monitors");
     }
 
     let colors: Vec<(String, TagColor)> = MonitorEnvironment::query()
@@ -313,7 +313,7 @@ async fn a_new_environment_gets_the_color_of_its_usual_name(app: Application) ->
         ]
     );
 
-    app.get("/")
+    app.get("/monitors")
         .acting_as(&admin)
         .await
         .assert_inertia()

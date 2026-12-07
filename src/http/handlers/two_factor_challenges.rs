@@ -7,7 +7,7 @@ use laravel::time::Timestamp;
 use laravel::validation::{ValidRequest, invalid};
 use serde::{Deserialize, Serialize};
 
-use crate::http::handlers::monitors;
+use crate::http::handlers::dashboard;
 use crate::http::handlers::sessions::{self, LOGIN_LIMIT};
 use crate::models::User;
 
@@ -79,7 +79,7 @@ pub async fn store(
     rate_limit::clear(&key).await?;
     auth.login(&user).remember(pending.remember).await?;
 
-    Ok(Redirect::intended(monitors::index, ()))
+    Ok(Redirect::intended(dashboard::show, ()))
 }
 
 fn pending(session: &Session) -> Option<PendingLogin> {

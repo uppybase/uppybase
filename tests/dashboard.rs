@@ -1,0 +1,107 @@
+use app::models::{Incident, MaintenanceWindow, Monitor, MonitorStatus, User};
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+#[laravel::test]
+async fn the_dashboard_counts_monitors_and_lists_the_ones_needing_attention(app: Application) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    create!(Monitor::factory() { name: "Website", status: MonitorStatus::Up }).await?;
+    let api = create!(Monitor::factory() { name: "API", status: MonitorStatus::Down }).await?;
+    create!(Monitor::factory() { name: "Checkout", status: MonitorStatus::Up, degraded: true }).await?;
+    create!(Monitor::factory().paused() { name: "Staging", status: MonitorStatus::Down }).await?;
+    let incident = create!(Incident {
+        monitor_id: api.id,
+        cause: "Timed out",
+        started_at: laravel::now().minus(5.minutes()),
+    })
+    .await?;
+
+    app.get("/")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .component("dashboard/Show")
+        .equals("total", 4)
+        .equals("counts.up", 1)
+        .equals("counts.down", 1)
+        .equals("counts.degraded", 1)
+        .equals("counts.paused", 1)
+        .has_count("attention", 2)
+        .equals("attention.0.name", "API")
+        .equals("attention.0.status", "down")
+        .equals("attention.0.incident.id", incident.id.to_string().as_str())
+        .equals("attention.0.incident.cause", "Timed out")
+        .equals("attention.1.name", "Checkout")
+        .equals("attention.1.status", "degraded")
+        .equals("attention.1.incident", json!(null));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_dashboard_lists_what_went_down_and_came_back_in_the_last_day(app: Application) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    let api = create!(Monitor::factory() { name: "API" }).await?;
+    let incident = create!(Incident {
+        monitor_id: api.id,
+        cause: "Unexpected status 503",
+        started_at: laravel::now().minus(2.hours()),
+        resolved_at: laravel::now().minus(1.hour()),
+    })
+    .await?;
+    create!(Incident {
+        monitor_id: api.id,
+        cause: "Timed out",
+        started_at: laravel::now().minus(3.days()),
+        resolved_at: laravel::now().minus(2.days()),
+    })
+    .await?;
+
+    app.get("/")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .has_count("events", 2)
+        .equals("events.0.incident_id", incident.id.to_string().as_str())
+        .equals("events.0.recovered", true)
+        .equals("events.1.recovered", false)
+        .equals("events.1.monitor", "API")
+        .equals("events.1.cause", "Unexpected status 503");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_dashboard_shows_maintenance_in_progress(app: Application) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    let covered = create!(Monitor::factory() { status: MonitorStatus::Down }).await?;
+    let window = create!(MaintenanceWindow::factory() { title: "Switch swap" }).await?;
+    window.monitors().attach(&covered).await?;
+
+    app.get("/")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .equals("counts.maintenance", 1)
+        .has_count("attention", 0)
+        .has_count("maintenance", 1)
+        .equals("maintenance.0.title", "Switch swap")
+        .equals("maintenance.0.active", true)
+        .equals("maintenance.0.monitors", 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_monitor_overview_lives_under_monitors(app: Application) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+
+    app.get("/").await.assert_redirect_to("/login");
+    app.get("/monitors")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .component("monitors/Index");
+
+    Ok(())
+}

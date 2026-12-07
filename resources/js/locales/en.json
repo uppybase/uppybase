@@ -1,5 +1,6 @@
 {
     "nav": {
+        "dashboard": "Dashboard",
         "monitors": "Monitors",
         "account": "Account",
         "logout": "Log out",
@@ -430,12 +431,18 @@
             "tag": "Tag",
             "delete": "Delete",
             "groupDialog": {
-                "title": { "one": "Move 1 monitor to a group", "other": "Move {count} monitors to a group" },
+                "title": {
+                    "one": "Move 1 monitor to a group",
+                    "other": "Move {count} monitors to a group"
+                },
                 "description": "Pick a group or type a new name. Leave it empty to take the monitors out of their group.",
                 "submit": "Move"
             },
             "tagDialog": {
-                "title": { "one": "Tag 1 monitor", "other": "Tag {count} monitors" },
+                "title": {
+                    "one": "Tag 1 monitor",
+                    "other": "Tag {count} monitors"
+                },
                 "label": "Tag",
                 "description": "The tag is added next to the tags the monitors already have.",
                 "placeholder": "production",
@@ -443,9 +450,15 @@
                 "submit": "Add tag"
             },
             "deleteDialog": {
-                "title": { "one": "Delete 1 monitor?", "other": "Delete {count} monitors?" },
+                "title": {
+                    "one": "Delete 1 monitor?",
+                    "other": "Delete {count} monitors?"
+                },
                 "description": "This removes the monitors and their check history. This cannot be undone.",
-                "submit": { "one": "Delete 1 monitor", "other": "Delete {count} monitors" }
+                "submit": {
+                    "one": "Delete 1 monitor",
+                    "other": "Delete {count} monitors"
+                }
             }
         },
         "environment": {
@@ -1379,6 +1392,41 @@
             "noChecks": "The checks of this incident are no longer kept.",
             "monitor": "View monitor",
             "stillDown": "Still down"
+        }
+    },
+    "dashboard": {
+        "title": "Dashboard",
+        "stats": {
+            "monitors": "Monitors",
+            "uptimeDay": "Uptime 24h",
+            "uptimeMonth": "Uptime 30 days",
+            "response": "Avg response 24h"
+        },
+        "attention": {
+            "title": "Needs attention",
+            "none": "All monitors are up.",
+            "down": "Down for {duration}",
+            "degraded": "Responding slowly"
+        },
+        "events": {
+            "title": "Last 24 hours",
+            "all": "All incidents",
+            "none": "Nothing went down in the last 24 hours.",
+            "down": "went down",
+            "recovered": "recovered"
+        },
+        "maintenance": {
+            "title": "Maintenance",
+            "all": "All maintenance",
+            "none": "No maintenance planned.",
+            "schedule": "Schedule maintenance",
+            "active": "In progress until {until}",
+            "starts": "Starts {time}",
+            "allMonitors": "All monitors",
+            "monitors": {
+                "one": "1 monitor",
+                "other": "{count} monitors"
+            }
         }
     }
 }

@@ -10,6 +10,7 @@ pub mod backup_recovery_keys;
 pub mod backup_settings;
 pub mod backups;
 pub mod command_palette;
+pub mod dashboard;
 pub mod environments;
 pub mod group_pauses;
 pub mod groups;

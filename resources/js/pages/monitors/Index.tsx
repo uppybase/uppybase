@@ -1,20 +1,8 @@
 import { Head, Link, router } from '@inertiajs/react';
-import {
-    Activity,
-    ArrowUpDown,
-    Check,
-    ChevronRight,
-    Circle,
-    CircleCheck,
-    Filter,
-    MoreHorizontal,
-    Pause,
-    Play,
-    Plus,
-    TriangleAlert,
-} from 'lucide-react';
+import { Activity, ArrowUpDown, Check, ChevronRight, Filter, MoreHorizontal, Pause, Play, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { EngineWarning, type Engine } from '@/components/engine-warning';
 import { EnvironmentLabel } from '@/components/environment-label';
 import { MonitorRowActions } from '@/components/monitor-actions';
 import { MonitorFilters, filterHref, inPlace } from '@/components/monitor-filters';
@@ -60,16 +48,7 @@ interface Props {
     group: string | null;
     environments: MonitorEnvironment[];
     environment: string | null;
-    engine: { scheduler: boolean; worker: boolean };
-    /** The getting-started list, for an admin who has neither finished nor dismissed it. */
-    onboarding: Onboarding | null;
-}
-
-interface Onboarding {
-    monitor: boolean;
-    channel: boolean;
-    mail: boolean;
-    backups: boolean;
+    engine: Engine;
 }
 
 // The last column holds each row's menu and lines up with the menu of a group heading.
@@ -86,9 +65,8 @@ export default function Index({
     environments,
     environment,
     engine,
-    onboarding,
 }: Props) {
-    useLive(['monitors', 'sections', 'engine', 'onboarding']);
+    useLive(['monitors', 'sections', 'engine']);
     const isAdmin = useIsAdmin();
     const isGrouped = sections.some((section) => section.group !== null);
     const { sort, choose, sorted } = useMonitorSort();
@@ -120,11 +98,8 @@ export default function Index({
 
             {!(engine.scheduler && engine.worker) && <EngineWarning engine={engine} />}
 
-            {onboarding && <GettingStarted onboarding={onboarding} />}
-
             {monitors.length === 0 ? (
-                // The getting-started list already says to add a monitor, so the empty state would repeat it.
-                !onboarding && <EmptyState isAdmin={isAdmin} />
+                <EmptyState isAdmin={isAdmin} />
             ) : (
                 <div className="mt-6 rounded-xl border bg-card">
                     <div
@@ -535,89 +510,6 @@ function EmptyState({ isAdmin }: { isAdmin: boolean }) {
             <h2 className="font-medium">{t('monitors.empty.title')}</h2>
             <p className="max-w-sm text-sm text-muted-foreground">{t('monitors.empty.description')}</p>
             {isAdmin && <NewMonitorButton />}
-        </div>
-    );
-}
-
-const onboardingSteps = [
-    { key: 'monitor', href: '/monitors/create' },
-    { key: 'channel', href: '/notifications/create' },
-    { key: 'mail', href: '/settings/mail' },
-    { key: 'backups', href: '/settings/backups' },
-] as const;
-
-function GettingStarted({ onboarding }: { onboarding: Onboarding }) {
-    const done = onboardingSteps.filter((step) => onboarding[step.key]).length;
-
-    return (
-        <section aria-labelledby="getting-started" className="mt-6 rounded-xl border bg-card">
-            <div className="flex items-start justify-between gap-4 px-5 py-4">
-                <div className="grid gap-1">
-                    <h2 id="getting-started" className="text-sm font-semibold">
-                        {t('onboarding.title')}
-                    </h2>
-                    <p className="text-sm text-muted-foreground">
-                        {t('onboarding.progress', { done: String(done), total: String(onboardingSteps.length) })}
-                    </p>
-                </div>
-                <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => router.post('/onboarding/dismissal', {}, { preserveScroll: true })}
-                >
-                    {t('onboarding.dismiss')}
-                </Button>
-            </div>
-            <ul className="divide-y border-t">
-                {onboardingSteps.map(({ key, href }) => (
-                    <li key={key}>
-                        <Link
-                            href={href}
-                            className="flex items-center gap-3 px-5 py-3 text-sm transition-colors hover:bg-muted/50"
-                        >
-                            {onboarding[key] ? (
-                                <CircleCheck className="size-4 shrink-0 text-status-up" aria-hidden="true" />
-                            ) : (
-                                <Circle className="size-4 shrink-0 text-subtle" aria-hidden="true" />
-                            )}
-                            <span className="grid flex-1 gap-0.5">
-                                <span className={cn('font-medium', onboarding[key] && 'text-muted-foreground')}>
-                                    {t(`onboarding.steps.${key}.title`)}
-                                    {onboarding[key] && <span className="sr-only"> ({t('onboarding.done')})</span>}
-                                </span>
-                                <span className="text-muted-foreground">
-                                    {t(`onboarding.steps.${key}.description`)}
-                                </span>
-                            </span>
-                            <ChevronRight className="size-4 shrink-0 text-subtle" aria-hidden="true" />
-                        </Link>
-                    </li>
-                ))}
-            </ul>
-        </section>
-    );
-}
-
-function EngineWarning({ engine }: { engine: Props['engine'] }) {
-    const reason = !engine.scheduler && !engine.worker ? 'both' : !engine.scheduler ? 'scheduler' : 'worker';
-
-    return (
-        <div
-            role="alert"
-            className="mt-6 flex items-start gap-3 rounded-xl border border-status-degraded/40 bg-status-degraded/10 px-5 py-4"
-        >
-            <TriangleAlert className="mt-0.5 size-5 shrink-0 text-status-degraded" />
-            <div className="grid gap-1 text-sm">
-                <p className="font-medium">{t('monitors.engine.title')}</p>
-                <p className="text-muted-foreground">{t(`monitors.engine.${reason}`)}</p>
-                <p className="text-muted-foreground">
-                    {reason === 'both'
-                        ? t('monitors.engine.hintBoth', { scheduler: 'schedule:work', worker: 'queue:work' })
-                        : reason === 'scheduler'
-                          ? t('monitors.engine.hintScheduler', { command: 'schedule:work' })
-                          : t('monitors.engine.hintWorker', { command: 'queue:work' })}
-                </p>
-            </div>
         </div>
     );
 }
