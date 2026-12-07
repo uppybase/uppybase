@@ -1,0 +1,33 @@
+# Architecture decision records
+
+An ADR records one decision that shapes uppybase: what was decided, what led to it, and what follows from it. Read them before changing the area they cover, so a deliberate choice is not undone by accident.
+
+## When to write one
+
+Write an ADR when a choice is expensive to reverse, or when a reasonable person would have done it differently and will wonder why we did not. Storage, data model, security boundaries, deployment and how a number such as uptime is defined all qualify. Interface details and ordinary bug fixes do not.
+
+## How
+
+1. Copy [0000-template.md](0000-template.md) to the next free number, named after the decision: `0012-store-sessions-in-postgres.md`.
+2. Keep it short. The context and the reason matter most; the code already shows the rest.
+3. Add it to the list below, in the same pull request as the change it describes.
+
+An accepted ADR is not rewritten when the decision changes. Write a new one, and set the old one's status to `Superseded by NNNN`. Fixing a typo or a dead link is fine.
+
+A line marked **To confirm** holds a reason that was reconstructed from the code afterwards and has not been confirmed by whoever made the decision. Replace it with the real reason, or remove the mark once it is confirmed.
+
+## Records
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-uptime-is-time-outside-incidents.md) | Uptime is the time outside incidents | Accepted |
+| [0002](0002-forward-only-migrations.md) | Migrations only go forward | Accepted |
+| [0003](0003-daily-rollups-and-pruned-raw-results.md) | Check results are rolled up by day and the raw rows pruned | Accepted |
+| [0004](0004-uuid-v7-primary-keys.md) | Primary keys are UUID v7 | Accepted |
+| [0005](0005-mail-settings-in-the-app.md) | Outgoing mail is configured in the app | Accepted |
+| [0006](0006-postgres-holds-everything-backups-are-pg-dump.md) | PostgreSQL holds all data and a backup is a `pg_dump` | Accepted |
+| [0007](0007-custom-domains-behind-the-proxy.md) | Custom status page domains rely on the reverse proxy for TLS | Accepted |
+| [0008](0008-web-worker-and-scheduler-processes.md) | Web, queue worker and scheduler are separate processes | Accepted |
+| [0009](0009-unprivileged-icmp-for-ping.md) | Ping checks use unprivileged ICMP sockets | Accepted |
+| [0010](0010-lenient-defaults-for-new-monitors.md) | New monitors retry before alerting, and the host check fails open | Accepted |
+| [0011](0011-imports-convert-to-the-own-format.md) | Imports from other tools convert to the own format first | Accepted |

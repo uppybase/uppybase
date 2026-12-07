@@ -15,6 +15,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia React page components.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
+- `docs/adr/` — Architecture decision records: what was decided, why, and what follows from it.
 
 ## Commands
 
@@ -30,6 +31,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 
 - Check the installed framework docs first. Never guess Laravel for Rust APIs from Laravel PHP or other Rust frameworks—use the `writing-laravel-rust-apps` skill to locate and read the exact Markdown docs for the installed `laravel-rust` version.
 - Check sibling files before adding new code and match the application's existing patterns. Be disciplined about creating new folders—organize cleanly by domain, keep a model's factory and policy in the same file as the model, and group small sets of events or listeners together rather than splitting every type into its own file.
+- Read the decision records in `docs/adr/` before changing an area they cover, and do not undo a recorded decision in passing. When a change makes or reverses a choice that is expensive to undo (storage, data model, security boundaries, deployment, how a figure such as uptime is defined), add a new ADR in the same change as described in `docs/adr/README.md`; never rewrite an accepted one.
 - Never edit or delete a migration that is already on `main`. A schema change is always a new file in `database/migrations/`, even for one column on a table created yesterday: installed databases have run the existing files and will not run them again, so a column added to an old migration never reaches them and the upgrade fails with a 500. Do not fold or squash migrations by hand either.
 - Keep handlers lean and resource-oriented, using standard CRUD actions (`index`, `show`, `create`, `store`, `edit`, `update`, `destroy`). When an operation doesn't fit those verbs, create a focused sub-resource handler module rather than adding custom verb functions to an existing resource.
 - Write expressive, direct, idiomatic Rust. Favor clear domain names, short cohesive functions, and shallow structure over layers of indirection (no speculative repositories or abstract wrappers). Use comments sparingly—only for a non-obvious *why*, never to narrate what the code does.
