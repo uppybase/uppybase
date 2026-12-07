@@ -71,10 +71,24 @@ impl Limits {
 
     /// Which limit, if any, keeps the next alert to this channel back.
     pub async fn check(&self, channel: &NotificationChannel) -> laravel::Result<Option<HoldReason>> {
+        self.check_past(channel, &[]).await
+    }
+
+    /// The same for an alert that some limits make way for.
+    pub async fn check_past(
+        &self,
+        channel: &NotificationChannel,
+        waived: &[HoldReason],
+    ) -> laravel::Result<Option<HoldReason>> {
         let now = laravel::now().timestamp();
         let would_send = self.would_send.len() as u64;
+        let applies = |reason: HoldReason| !waived.contains(&reason);
 
-        if let Some(max) = self.settings.max_alerts_per_hour {
+        if let Some(max) = self
+            .settings
+            .max_alerts_per_hour
+            .filter(|_| applies(HoldReason::GlobalLimit))
+        {
             let sent = sent().filter(AlertDelivery::sent_at.gt(now.minus(AN_HOUR.seconds())));
 
             if sent.count().await? + would_send >= at_least_zero(max) {
@@ -82,7 +96,7 @@ impl Limits {
             }
         }
 
-        if let Some(max) = self.per_run {
+        if let Some(max) = self.per_run.filter(|_| applies(HoldReason::FlowLimit)) {
             let sent = sent().filter(AlertDelivery::flow_run_id.eq(self.run.id));
 
             if sent.count().await? + would_send >= at_least_zero(max) {
@@ -90,7 +104,7 @@ impl Limits {
             }
         }
 
-        if let Some(limit) = channel.rate_limit() {
+        if let Some(limit) = channel.rate_limit().filter(|_| applies(HoldReason::ChannelLimit)) {
             let since = now.minus(i64::from(limit.window_seconds).seconds());
             let sent =
                 sent().filter(AlertDelivery::notification_channel_id.eq(channel.id) & AlertDelivery::sent_at.gt(since));

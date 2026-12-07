@@ -653,3 +653,75 @@ async fn a_reminder_still_being_retried_when_its_incident_resolves_is_dropped(ap
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_recovery_reaches_whoever_heard_of_the_outage_past_the_channel_and_run_limits(
+    app: Application,
+) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    Flow::query().delete().await?;
+    let mut chain = Chain::default();
+    chain.add("trigger", NodeKind::MonitorDown, None);
+    chain.add(
+        "notify",
+        NodeKind::Notify,
+        Some(json!({ "targets": { "kind": "monitor_channels" }, "message": null })),
+    );
+    chain.add(
+        "wait",
+        NodeKind::WaitForResolve,
+        Some(json!({ "timeout_seconds": 900 })),
+    );
+    chain.branch("resolved");
+    chain.add("recovered", NodeKind::NotifyAlerted, None);
+    let mut flow = flows::create(NewFlow {
+        name: "Down and up".into(),
+        graph: chain.into_graph(),
+        origin: FlowOrigin::Custom,
+        template_key: None,
+        created_by: None,
+    })
+    .await?;
+    assert!(flows::publish(&mut flow, None).await?.is_ok(), "the graph has issues");
+    update!(flow {
+        max_alerts_per_run: Some(2)
+    })
+    .await?;
+    install_limit(None).await?;
+    channel("Ops", Some((1, 600))).await?;
+    channel("Pager", None).await?;
+    let recover = async |monitor: &Monitor| -> laravel::Result<()> {
+        let mut incident = monitor.incidents().first_or_fail().await?;
+        update!(incident {
+            resolved_at: laravel::now()
+        })
+        .await?;
+
+        matching::settle(incident.id).await
+    };
+
+    // The two down alerts use up the run's alerts and what Ops takes in ten minutes.
+    let api = go_down(&app, "API").await?;
+    recover(&api).await?;
+
+    let recoveries = |queue: &queue::QueueFake| {
+        queue
+            .pushed::<SendAlert>()
+            .iter()
+            .filter(|job| job.alert.event == "monitor.up")
+            .count()
+    };
+    assert_eq!(recoveries(&queue), 2);
+    app.assert_database_count("alert_summaries", 0).await;
+
+    // The installation's limit is the one a recovery waits behind like any other alert.
+    app.travel(11.minutes());
+    install_limit(Some(6)).await?;
+    let shop = go_down(&app, "Shop").await?;
+    recover(&shop).await?;
+
+    assert_eq!(recoveries(&queue), 2);
+    assert_eq!(held(HoldReason::GlobalLimit).await?, 2);
+
+    Ok(())
+}

@@ -11,8 +11,8 @@ use crate::automations::messages;
 use crate::automations::scope;
 use crate::jobs::SendAlert;
 use crate::models::{
-    AlertDelivery, DeliveryKind, DeliveryStatus, FlowRun, FlowRunStep, Monitor, NotificationChannel, RecordedEvent,
-    RunMode,
+    AlertDelivery, DeliveryKind, DeliveryStatus, FlowRun, FlowRunStep, HoldReason, Monitor, NotificationChannel,
+    RecordedEvent, RunMode,
 };
 
 /// Why a node sends.
@@ -162,6 +162,30 @@ async fn would_have_sent(run: &FlowRun) -> laravel::Result<Vec<String>> {
         .collect())
 }
 
+/// The channels that were sent an alert about the run's incident, not counting ones held back. A
+/// test run has no deliveries, so there it is the channels its earlier steps would have sent to.
+async fn heard_of_the_outage(run: &FlowRun, would_send: &[String]) -> laravel::Result<Vec<Uuid>> {
+    if run.mode == RunMode::Test {
+        return NotificationChannel::query()
+            .filter(NotificationChannel::name.is_in(would_send.to_vec()))
+            .pluck(NotificationChannel::id)
+            .await;
+    }
+
+    let Some(incident_id) = run.incident_id else {
+        return Ok(Vec::new());
+    };
+
+    scope::deliveries()
+        .filter(
+            AlertDelivery::incident_id.eq(incident_id)
+                & AlertDelivery::status.eq(DeliveryStatus::Sent)
+                & AlertDelivery::kind.is_in([DeliveryKind::Alert, DeliveryKind::Escalation, DeliveryKind::Reminder]),
+        )
+        .pluck(AlertDelivery::notification_channel_id)
+        .await
+}
+
 /// Hands an alert to each channel and says what happened as the step's output. A live run writes a
 /// delivery per channel and queues the sending, or holds the alert when a limit is reached; a test
 /// run only says where it would have gone and what would have been held.
@@ -178,13 +202,24 @@ pub async fn send(
     } else {
         Vec::new()
     };
+    let heard = if kind == DeliveryKind::Recovery {
+        heard_of_the_outage(run, &earlier).await?
+    } else {
+        Vec::new()
+    };
     let mut limits = Limits::of(run, earlier).await?;
     let mut sent = Vec::new();
     let mut held = Vec::new();
     let mut held_by = None;
 
     for channel in channels {
-        let reason = limits.check(&channel).await?;
+        // Whoever was told a monitor went down is told it is up again; only the installation's limit stands in the way...
+        let waived: &[HoldReason] = if heard.contains(&channel.id) {
+            &[HoldReason::FlowLimit, HoldReason::ChannelLimit]
+        } else {
+            &[]
+        };
+        let reason = limits.check_past(&channel, waived).await?;
         held_by = held_by.or(reason);
 
         if is_test {
