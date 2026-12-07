@@ -10,7 +10,7 @@ use crate::actions::domains;
 use crate::actions::engine;
 use crate::actions::groups;
 use crate::actions::hosts;
-use crate::actions::logs::{self, Event};
+use crate::actions::logs::{self, Event, Subject};
 use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
 use crate::actions::tags::TagChoice;
@@ -19,14 +19,15 @@ use crate::http::handlers::heartbeats;
 use crate::http::toast;
 use crate::models::{
     CheckResult, DisplayStatus, DnsRecordType, HttpAuth, HttpHeader, HttpMethod, HttpProbe, Incident, JsonAssertion,
-    JsonOperator, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus, NotificationChannel,
-    Occurrence, Probe, ProbeKind, StatusRange, Tag,
+    JsonOperator, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus,
+    NotificationChannel, Occurrence, Probe, ProbeKind, StatusRange, Tag, User,
 };
 
 const BUCKET_SECONDS: i64 = 30 * 60;
 const BUCKETS: i64 = 48;
 const RECENT_RESULTS: u64 = 50;
 const SELECTED_RESULTS: u64 = 200;
+const ACTIVITY_LIMIT: u64 = 8;
 /// Two weeks leaves time to act on a renewal that should have happened by itself.
 const DEFAULT_CERTIFICATE_WARNING_DAYS: i32 = 14;
 const RECENT_INCIDENTS: u64 = 8;
@@ -185,7 +186,11 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
     ))
 }
 
-pub async fn show(mut monitor: Monitor, Query(query): Query<ShowQuery>) -> laravel::Result<Page> {
+pub async fn show(
+    Authenticated(user): Authenticated<User>,
+    mut monitor: Monitor,
+    Query(query): Query<ShowQuery>,
+) -> laravel::Result<Page> {
     monitor
         .load((Monitor::tags, Monitor::group, Monitor::environment))
         .await?;
@@ -273,8 +278,26 @@ pub async fn show(mut monitor: Monitor, Query(query): Query<ShowQuery>) -> larav
             incidents,
             settings,
             maintenance,
+            activity => activity(&user, &monitor).await?,
         },
     ))
+}
+
+/// The latest of what happened to the monitor and who did it. The log is for admins, so viewers get none.
+async fn activity(user: &User, monitor: &Monitor) -> laravel::Result<Option<Vec<LogEntry>>> {
+    if !user.is_admin() {
+        return Ok(None);
+    }
+
+    let entries = LogEntry::query()
+        .filter(LogEntry::subject_kind.eq(Monitor::KIND) & LogEntry::subject_id.eq(monitor.id))
+        .order_by(LogEntry::created_at.desc())
+        .order_by(LogEntry::id.desc())
+        .limit(ACTIVITY_LIMIT)
+        .get()
+        .await?;
+
+    Ok(Some(entries))
 }
 
 #[laravel::input]
