@@ -217,6 +217,7 @@ export interface Channel {
     rate_limit: ChannelRateLimit | null;
     /** How often one alert is tried before it counts as failed, 1 to 5. */
     retry_attempts: number;
+    backup_channel_id: string | null;
 }
 
 /** The flat shape the channel form sends; fields that don't apply to the chosen kind stay empty. */
@@ -235,6 +236,15 @@ export interface ChannelFormData {
     routing_key?: string | null;
     rate_limit: ChannelRateLimit | null;
     retry_attempts: number;
+    /** Where an alert goes when this channel could not deliver it. */
+    backup_channel_id: string | null;
+}
+
+/** A channel another one may fall back to. */
+export interface BackupChoice {
+    id: string;
+    name: string;
+    kind: ChannelKind;
 }
 
 export interface Toast {

@@ -1,3 +1,4 @@
+use app::actions::alerts::Alert;
 use app::automations::catalog::NodeKind;
 use app::automations::events::{self, EventType};
 use app::automations::flows::{self, NewFlow};
@@ -6,12 +7,13 @@ use app::automations::matching;
 use app::automations::templates::{Chain, TemplateKey};
 use app::jobs::SendAlert;
 use app::models::{
-    Flow, FlowOrigin, FlowRun, FlowTrigger, FlowVersion, Incident, Monitor, MonitorStatus, NotificationChannel,
-    RecordedEvent, RunMode, RunStatus, User,
+    AlertDelivery, Flow, FlowOrigin, FlowRun, FlowTrigger, FlowVersion, Incident, Monitor, MonitorStatus,
+    NotificationChannel, RecordedEvent, RunMode, RunStatus, User,
 };
-use laravel::model::create;
-use laravel::queue;
+use laravel::http::client;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
+use laravel::{mail, queue};
 use serde_json::Value;
 
 fn alert_the_monitors_channels() -> Graph {
@@ -634,6 +636,11 @@ async fn runs_are_listed_and_shown_with_what_each_step_did(app: Application) -> 
     assert_eq!(props["trace"]["steps"][1]["node_id"], "notify");
     assert_eq!(props["trace"]["steps"][1]["handle"], "next");
     assert_eq!(props["trace"]["steps"][1]["output"], json!({ "sent_to": ["Ops"] }));
+    // The job that sends it has not run, so the alert is still on its way.
+    assert_eq!(
+        props["trace"]["steps"][1]["deliveries"],
+        json!([{ "channel": "Ops", "status": "queued", "error": null, "backup_for": null }])
+    );
     assert_eq!(props["catalog"].as_array().map(Vec::len), Some(10));
     assert_eq!(props["options"]["channels"].as_array().map(Vec::len), Some(1));
 
@@ -861,6 +868,56 @@ async fn stopping_on_a_resolve_is_drafted_and_takes_effect_when_published(app: A
         .flash("toast.key", "automation_published")
         .equals("published.number", 2)
         .equals("published.stop_on_resolve", false);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_run_shows_which_alert_went_to_a_backup_channel(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    Flow::query().delete().await?;
+    let _http = client::fake().with("hooks.example.com/*", 500);
+    let _mail = mail::fake();
+    let queue = queue::fake().only::<SendAlert>();
+    let backup = create!(NotificationChannel::factory() { name: "Mail", enabled: false }).await?;
+    let slack = create!(NotificationChannel::factory() {
+        name: "Slack",
+        retry_attempts: 1_i16,
+        backup_channel_id: Some(backup.id),
+    })
+    .await?;
+    let flow = published("Down alerts", alert_the_monitors_channels()).await?;
+    let (_, event) = outage("API").await?;
+    matching::match_flows(&event).await?;
+    let run = FlowRun::query().first_or_fail().await?;
+    let delivery = AlertDelivery::query().first_or_fail().await?;
+    // The backup was off when the outage began, so the alert went to Slack alone.
+    assert_eq!(delivery.notification_channel_id, slack.id);
+    let mut backup = backup;
+    update!(backup { enabled: true }).await?;
+
+    app.job(SendAlert {
+        channel_id: slack.id,
+        alert: Alert::test(),
+        delivery_id: Some(delivery.id),
+    })
+    .await
+    .assert_failed();
+    queue.assert_pushed_where::<SendAlert>(|job| job.channel_id == backup.id);
+
+    let show = page(&app, &admin, &format!("/automations/{}/runs/{}", flow.id, run.id)).await;
+    let deliveries = &show["props"]["trace"]["steps"][1]["deliveries"];
+    assert_eq!(deliveries[0]["channel"], "Slack");
+    assert_eq!(deliveries[0]["status"], "failed");
+    assert!(
+        deliveries[0]["error"]
+            .as_str()
+            .is_some_and(|error| error.contains("500"))
+    );
+    assert_eq!(
+        deliveries[1],
+        json!({ "channel": "Mail", "status": "queued", "error": null, "backup_for": "Slack" })
+    );
 
     Ok(())
 }

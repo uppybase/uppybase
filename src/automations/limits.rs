@@ -69,6 +69,20 @@ impl Limits {
         })
     }
 
+    /// The limits of an alert passed on to a backup channel after its run's step was done: the
+    /// installation's and the channel's.
+    pub async fn outside_a_run() -> laravel::Result<Self> {
+        Ok(Self {
+            settings: AlertingSettings::current().await?,
+            per_run: None,
+            run: FlowRunRef {
+                id: laravel::str::Uuid::nil(),
+                is_test: false,
+            },
+            would_send: Vec::new(),
+        })
+    }
+
     /// Which limit, if any, keeps the next alert to this channel back.
     pub async fn check(&self, channel: &NotificationChannel) -> laravel::Result<Option<HoldReason>> {
         self.check_past(channel, &[]).await
@@ -196,10 +210,10 @@ pub async fn used_up(run: &FlowRun) -> laravel::Result<Option<i32>> {
     Ok((sent >= at_least_zero(max)).then_some(max))
 }
 
-/// The alerts that count towards a limit: those sent, without the summaries, which no limit holds.
+/// The alerts that count towards a limit: those sent or on their way, without the summaries, which no limit holds.
 fn sent() -> laravel::db::Builder<AlertDelivery> {
     scope::deliveries()
-        .filter(AlertDelivery::status.eq(DeliveryStatus::Sent) & AlertDelivery::kind.ne(DeliveryKind::Summary))
+        .filter(AlertDelivery::status.is_in(DeliveryStatus::OUT) & AlertDelivery::kind.ne(DeliveryKind::Summary))
 }
 
 fn at_least_zero(limit: i32) -> u64 {
@@ -304,7 +318,7 @@ async fn send_summary(mut summary: AlertSummary) -> laravel::Result<()> {
         team_id: summary.team_id,
         notification_channel_id: channel.id,
         kind: DeliveryKind::Summary,
-        status: DeliveryStatus::Sent,
+        status: DeliveryStatus::Queued,
         sent_at: now,
     })
     .await?;

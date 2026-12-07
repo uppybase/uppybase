@@ -13,17 +13,19 @@ import { Label } from '@/components/ui/label';
 import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import type { ChannelFormData, ChannelRateLimit } from '@/types';
+import type { BackupChoice, ChannelFormData, ChannelRateLimit } from '@/types';
 
 const defaultRateLimit: ChannelRateLimit = { count: 30, window_seconds: 600 };
 const attemptChoices = ['1', '2', '3', '4', '5'] as const;
 
 interface Props {
     channel: ChannelFormData;
+    /** The other channels, which this one may fall back to. */
+    backups: BackupChoice[];
     submitLabel: string;
 }
 
-export function ChannelForm({ channel, submitLabel }: Props) {
+export function ChannelForm({ channel, backups, submitLabel }: Props) {
     const form = useForm<ChannelFormData>({
         to: '',
         webhook_url: '',
@@ -37,6 +39,7 @@ export function ChannelForm({ channel, submitLabel }: Props) {
         // Older servers may not send these yet; a channel then starts with the defaults.
         rate_limit: channel.rate_limit === undefined ? defaultRateLimit : channel.rate_limit,
         retry_attempts: channel.retry_attempts ?? 3,
+        backup_channel_id: channel.backup_channel_id ?? null,
     });
     const { data, errors } = form;
     const [lastRateLimit, setLastRateLimit] = useState(data.rate_limit ?? defaultRateLimit);
@@ -275,6 +278,33 @@ export function ChannelForm({ channel, submitLabel }: Props) {
                             {t('notifications.form.attemptsHint')}
                         </p>
                     )}
+                </div>
+
+                <div className="grid content-start gap-2">
+                    <Label htmlFor="backup_channel_id">{t('notifications.form.backup')}</Label>
+                    <select
+                        id="backup_channel_id"
+                        name="backup_channel_id"
+                        value={data.backup_channel_id ?? ''}
+                        disabled={backups.length === 0}
+                        aria-describedby="backup_channel_id-hint"
+                        aria-invalid={errors.backup_channel_id ? true : undefined}
+                        onChange={(event) => form.setData('backup_channel_id', event.target.value || null)}
+                        className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60 aria-invalid:border-destructive sm:max-w-xs dark:bg-input/30"
+                    >
+                        <option value="">{t('notifications.form.backupNone')}</option>
+                        {backups.map((backup) => (
+                            <option key={backup.id} value={backup.id}>
+                                {backup.name} ({t(`notifications.kind.${backup.kind}`)})
+                            </option>
+                        ))}
+                    </select>
+                    {errors.backup_channel_id && <p className="text-sm text-destructive">{errors.backup_channel_id}</p>}
+                    <p id="backup_channel_id-hint" className="text-sm text-muted-foreground">
+                        {backups.length === 0
+                            ? t('notifications.form.backupEmpty')
+                            : t('notifications.form.backupHint')}
+                    </p>
                 </div>
             </Section>
 

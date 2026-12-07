@@ -112,7 +112,7 @@ pub async fn channels(targets: &Targets, monitor: &Monitor) -> laravel::Result<V
 /// The enabled channels that were sent anything about an incident.
 pub async fn alerted_channels(incident_id: Uuid) -> laravel::Result<Vec<NotificationChannel>> {
     let alerted = scope::deliveries()
-        .filter(AlertDelivery::incident_id.eq(incident_id) & AlertDelivery::status.eq(DeliveryStatus::Sent))
+        .filter(AlertDelivery::incident_id.eq(incident_id) & AlertDelivery::status.is_in(DeliveryStatus::OUT))
         .pluck(AlertDelivery::notification_channel_id)
         .await?;
 
@@ -179,7 +179,7 @@ async fn heard_of_the_outage(run: &FlowRun, would_send: &[String]) -> laravel::R
     scope::deliveries()
         .filter(
             AlertDelivery::incident_id.eq(incident_id)
-                & AlertDelivery::status.eq(DeliveryStatus::Sent)
+                & AlertDelivery::status.is_in(DeliveryStatus::OUT)
                 & AlertDelivery::kind.is_in([DeliveryKind::Alert, DeliveryKind::Escalation, DeliveryKind::Reminder]),
         )
         .pluck(AlertDelivery::notification_channel_id)
@@ -244,7 +244,7 @@ pub async fn send(
             status: if reason.is_some() {
                 DeliveryStatus::Held
             } else {
-                DeliveryStatus::Sent
+                DeliveryStatus::Queued
             },
             held_by: reason,
             sent_at: laravel::now(),

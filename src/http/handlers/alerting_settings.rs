@@ -20,7 +20,7 @@ pub async fn edit() -> laravel::Result<Page> {
     let now = laravel::now().timestamp();
     let sent_last_hour = scope::deliveries()
         .filter(
-            AlertDelivery::status.eq(DeliveryStatus::Sent)
+            AlertDelivery::status.is_in(DeliveryStatus::OUT)
                 & AlertDelivery::kind.ne(DeliveryKind::Summary)
                 & AlertDelivery::sent_at.gt(now.minus(1.hours())),
         )
@@ -41,19 +41,26 @@ pub async fn edit() -> laravel::Result<Page> {
         held_last_day.insert(name.to_owned(), json!(held));
     }
 
-    let channels: Vec<Value> = NotificationChannel::query()
+    let channels = NotificationChannel::query()
         .order_by(NotificationChannel::name.asc())
         .order_by(NotificationChannel::id.asc())
         .get()
-        .await?
+        .await?;
+    let channels: Vec<Value> = channels
         .iter()
         .map(|channel| {
+            let backup = channel
+                .backup_channel_id
+                .and_then(|id| channels.iter().find(|backup| backup.id == id))
+                .map(|backup| &backup.name);
+
             json!({
                 "id": channel.id,
                 "name": channel.name,
                 "kind": channel.kind,
                 "rate_limit": channel.rate_limit(),
                 "retry_attempts": channel.retry_attempts,
+                "backup": backup,
             })
         })
         .collect();

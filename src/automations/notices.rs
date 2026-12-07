@@ -3,8 +3,8 @@ use laravel::mail as mailer;
 use laravel::prelude::*;
 
 use crate::automations::events::Payload;
-use crate::mail::{self, AlertingFailed, AlertsPaused};
-use crate::models::{RecordedEvent, Role, User};
+use crate::mail::{self, AlertingFailed, AlertsPaused, ChannelFailed, Fallback};
+use crate::models::{NotificationChannel, RecordedEvent, Role, User};
 
 /// Emails every admin that a monitor went down without anyone being alerted. A failure to send it
 /// is only logged: it must not undo or retry the work that found the problem.
@@ -58,6 +58,41 @@ async fn email_admins_of_the_pause(limit: i32) -> laravel::Result<()> {
             .queue(AlertsPaused {
                 sender: sender.clone(),
                 limit,
+            })
+            .await?;
+    }
+
+    Ok(())
+}
+
+/// Emails every admin that a channel could not deliver an alert, at most once per channel an hour:
+/// a channel that is down fails every alert, and one email says as much as a hundred.
+pub async fn channel_failed(channel: &NotificationChannel, error: &str, fallback: Fallback) {
+    let key = format!("alerting:channel_failed:{}", channel.id);
+    if matches!(cache::add(&key, true, 1.hours()).await, Ok(false)) {
+        return;
+    }
+
+    if let Err(error) = email_admins_of_the_failure(channel, error, fallback).await {
+        tracing::warn!(%error, "the admins could not be emailed that a channel failed to deliver");
+    }
+}
+
+async fn email_admins_of_the_failure(
+    channel: &NotificationChannel,
+    error: &str,
+    fallback: Fallback,
+) -> laravel::Result<()> {
+    let sender = mail::sender().await?;
+    let admins = User::query().filter(User::role.eq(Role::Admin)).get().await?;
+
+    for admin in &admins {
+        mailer::to(admin)
+            .queue(ChannelFailed {
+                sender: sender.clone(),
+                channel: channel.name.clone(),
+                error: error.to_owned(),
+                fallback: fallback.clone(),
             })
             .await?;
     }

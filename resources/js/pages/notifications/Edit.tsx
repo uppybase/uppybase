@@ -17,16 +17,27 @@ import { Button } from '@/components/ui/button';
 import { AppLayout } from '@/layouts/app-layout';
 import { FormPage } from '@/layouts/form-page';
 import { t } from '@/lib/i18n';
-import type { ChannelFormData } from '@/types';
+import type { BackupChoice, ChannelFormData } from '@/types';
 
-export default function Edit({ channel }: { channel: ChannelFormData & { id: string } }) {
+export default function Edit({
+    channel,
+    backups,
+}: {
+    channel: ChannelFormData & { id: string };
+    backups: BackupChoice[];
+}) {
     return (
         <FormPage
             title={t('notifications.edit_.title')}
             back={{ href: '/notifications', label: t('notifications.back') }}
         >
             <div className="grid gap-6">
-                <ChannelForm key={channel.id} channel={channel} submitLabel={t('notifications.edit_.submit')} />
+                <ChannelForm
+                    key={channel.id}
+                    channel={channel}
+                    backups={backups}
+                    submitLabel={t('notifications.edit_.submit')}
+                />
 
                 <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5">
                     <div className="grid gap-1">

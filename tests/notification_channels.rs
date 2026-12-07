@@ -1,5 +1,6 @@
 use app::models::{ChannelConfig, ChannelKind, NotificationChannel, User};
 use laravel::http::client;
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -344,6 +345,92 @@ async fn limits_and_attempts_out_of_range_are_rejected(app: Application) -> lara
     }
 
     app.assert_database_count("notification_channels", 0).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_channel_can_fall_back_on_another_and_loses_it_when_that_one_is_deleted(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mail = create!(NotificationChannel::factory() { name: "Mail" }).await?;
+    let slack = create!(NotificationChannel::factory() { name: "Slack" }).await?;
+    let url = format!("/notifications/{}", slack.id);
+    let form = |backup: serde_json::Value| json!({ "name": "Slack", "kind": "email", "to": "ops@example.com", "backup_channel_id": backup });
+
+    // The form offers every other channel.
+    app.get(format!("{url}/edit"))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("channel.backup_channel_id", json!(null))
+        .equals("backups", json!([{ "id": mail.id, "name": "Mail", "kind": "webhook" }]));
+
+    app.put(&url)
+        .acting_as(&user)
+        .json(form(json!(mail.id)))
+        .await
+        .assert_redirect_to("/notifications");
+    assert_eq!(
+        NotificationChannel::find_or_fail(slack.id).await?.backup_channel_id,
+        Some(mail.id)
+    );
+
+    app.get(format!("{url}/edit"))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("channel.backup_channel_id", json!(mail.id));
+
+    app.delete(format!("/notifications/{}", mail.id))
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/notifications");
+    assert_eq!(
+        NotificationChannel::find_or_fail(slack.id).await?.backup_channel_id,
+        None
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_channel_cannot_back_itself_up_or_close_a_loop_of_backups(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mut a = create!(NotificationChannel::factory() { name: "A" }).await?;
+    let b = create!(NotificationChannel::factory() { name: "B" }).await?;
+    let c = create!(NotificationChannel::factory() { name: "C" }).await?;
+    update!(a {
+        backup_channel_id: Some(b.id)
+    })
+    .await?;
+    let form = |backup: serde_json::Value| json!({ "name": "Channel", "kind": "email", "to": "ops@example.com", "backup_channel_id": backup });
+
+    for (channel, backup) in [
+        (&a, json!(a.id)),
+        // A already falls back on B.
+        (&b, json!(a.id)),
+        (&c, json!(laravel::str::uuid7())),
+    ] {
+        app.put(format!("/notifications/{}", channel.id))
+            .acting_as(&user)
+            .json(form(backup))
+            .await
+            .assert_invalid(&["backup_channel_id"]);
+    }
+
+    // B → C → A → B would loop through three.
+    update!(NotificationChannel::query().filter(NotificationChannel::id.eq(c.id)) {
+        backup_channel_id: Some(a.id)
+    })
+    .await?;
+    app.put(format!("/notifications/{}", b.id))
+        .acting_as(&user)
+        .json(form(json!(c.id)))
+        .await
+        .assert_invalid(&["backup_channel_id"]);
+    assert_eq!(NotificationChannel::find_or_fail(b.id).await?.backup_channel_id, None);
 
     Ok(())
 }
