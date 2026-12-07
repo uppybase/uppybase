@@ -188,3 +188,84 @@
     appearance: none;
     margin: 0;
 }
+
+/* The automations canvas: React Flow's base styles, dressed in the app's tokens. */
+.automation-flow {
+    --xy-background-color: transparent;
+    --xy-node-border-radius: var(--radius-md);
+    --xy-selection-background-color: var(--brand-soft);
+    --xy-selection-border: 1px dashed var(--brand);
+    --xy-minimap-background-color: var(--surface);
+    --xy-minimap-mask-background-color: rgb(0 0 0 / 0.08);
+    --xy-minimap-node-background-color: var(--border-strong);
+    --xy-attribution-background-color: transparent;
+    background: transparent;
+}
+
+.automation-flow .react-flow__attribution a {
+    color: var(--text-subtle);
+    font-size: 10px;
+}
+
+.automation-flow .react-flow__node {
+    border-radius: var(--radius-md);
+}
+
+.automation-flow .react-flow__node:focus-visible {
+    outline: none;
+}
+
+.automation-flow .react-flow__node:focus-visible > div {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 45%, transparent);
+}
+
+.automation-flow .flow-handle {
+    width: 10px;
+    height: 10px;
+    border-radius: 9999px;
+    border: 1.5px solid var(--border-strong);
+    background: var(--surface);
+    transition:
+        border-color 150ms,
+        background-color 150ms,
+        transform 150ms;
+}
+
+.automation-flow .react-flow__handle.connectingfrom,
+.automation-flow .react-flow__handle.valid,
+.automation-flow .flow-handle:hover {
+    border-color: var(--brand);
+    background: var(--brand);
+}
+
+.automation-flow .react-flow__handle.connectingto:not(.valid) {
+    border-color: var(--status-down);
+}
+
+/* While connecting, the inputs that would accept the edge light up. */
+.automation-flow .react-flow__handle.connectionindicator {
+    cursor: crosshair;
+}
+
+.automation-flow .flow-edge-taken {
+    stroke-dasharray: 6 5;
+    animation: flow-dash 900ms linear infinite;
+}
+
+.automation-flow .react-flow__minimap {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+
+@keyframes flow-dash {
+    to {
+        stroke-dashoffset: -11;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .automation-flow .flow-edge-taken {
+        animation: none;
+    }
+}
