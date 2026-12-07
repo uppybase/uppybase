@@ -415,6 +415,39 @@
             "only": "Show only this group",
             "show": "Show every monitor in {name}"
         },
+        "selection": {
+            "label": "Actions for the selected monitors",
+            "select": "Select {name}",
+            "selectGroup": "Select every monitor in {name}",
+            "selectAll": "Select every monitor",
+            "count": "{count} selected",
+            "all": "Select all {count}",
+            "clear": "Clear selection",
+            "tooMany": "Select at most {max} at once.",
+            "pause": "Pause",
+            "resume": "Resume",
+            "group": "Group",
+            "tag": "Tag",
+            "delete": "Delete",
+            "groupDialog": {
+                "title": { "one": "Move 1 monitor to a group", "other": "Move {count} monitors to a group" },
+                "description": "Pick a group or type a new name. Leave it empty to take the monitors out of their group.",
+                "submit": "Move"
+            },
+            "tagDialog": {
+                "title": { "one": "Tag 1 monitor", "other": "Tag {count} monitors" },
+                "label": "Tag",
+                "description": "The tag is added next to the tags the monitors already have.",
+                "placeholder": "production",
+                "hint": "Pick a tag or type a new name to create one.",
+                "submit": "Add tag"
+            },
+            "deleteDialog": {
+                "title": { "one": "Delete 1 monitor?", "other": "Delete {count} monitors?" },
+                "description": "This removes the monitors and their check history. This cannot be undone.",
+                "submit": { "one": "Delete 1 monitor", "other": "Delete {count} monitors" }
+            }
+        },
         "environment": {
             "label": "Environment",
             "placeholder": "No environment",
@@ -524,6 +557,11 @@
         "monitor_created": "{name} created",
         "monitor_updated": "{name} saved",
         "monitor_deleted": "{name} deleted",
+        "monitors_deleted": "Monitors deleted: {name}",
+        "monitors_paused": "Monitors paused: {name}. They will not be checked until resumed.",
+        "monitors_resumed": "Monitors resumed: {name}",
+        "monitors_grouped": "Monitors moved: {name}",
+        "monitors_tagged": "Monitors tagged: {name}",
         "channel_created": "{name} created",
         "channel_updated": "{name} saved",
         "channel_deleted": "{name} deleted",

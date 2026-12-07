@@ -18,9 +18,11 @@ import type { ReactNode } from 'react';
 import { EnvironmentLabel } from '@/components/environment-label';
 import { MonitorRowActions } from '@/components/monitor-actions';
 import { MonitorFilters, filterHref, inPlace } from '@/components/monitor-filters';
+import { SelectionBar, useMonitorSelection, type MonitorSelection } from '@/components/monitor-selection';
 import { StatusDot, displayStatus, statusLabel, type DisplayStatus } from '@/components/status-dot';
 import { TagList } from '@/components/tag-chip';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { WithTooltip } from '@/components/ui/tooltip';
 import {
     DropdownMenu,
@@ -72,7 +74,7 @@ interface Onboarding {
 
 // The last column holds each row's menu and lines up with the menu of a group heading.
 const columns =
-    'grid items-center gap-x-6 md:grid-cols-[minmax(0,1.3fr)_minmax(0,2fr)_4.5rem_4.5rem_5.5rem_2rem] md:pr-3';
+    'grid items-center gap-x-6 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.8fr)_4.5rem_4.5rem_5.5rem_2rem] md:pr-3';
 
 export default function Index({
     monitors,
@@ -91,6 +93,10 @@ export default function Index({
     const isGrouped = sections.some((section) => section.group !== null);
     const { sort, choose, sorted } = useMonitorSort();
     const ordered = sorted(monitors);
+    const listed = ordered.map((monitor) => monitor.id);
+    const picked = useMonitorSelection(listed);
+    // Only admins act on monitors, so only they get checkboxes.
+    const selection = isAdmin ? picked : null;
 
     return (
         <>
@@ -124,7 +130,16 @@ export default function Index({
                     <div
                         className={`${columns} border-b px-5 py-2.5 text-xs font-medium tracking-wide text-subtle uppercase max-md:hidden`}
                     >
-                        <span>{t('monitors.columns.monitor')}</span>
+                        <span className="flex items-center gap-3">
+                            {selection && (
+                                <SelectBox
+                                    ids={listed}
+                                    selection={selection}
+                                    label={t('monitors.selection.selectAll')}
+                                />
+                            )}
+                            {t('monitors.columns.monitor')}
+                        </span>
                         <span>{t('monitors.columns.history')}</span>
                         <span className="text-right">{t('monitors.columns.uptime')}</span>
                         <span className="text-right">{t('monitors.columns.response')}</span>
@@ -137,16 +152,40 @@ export default function Index({
                         className="animate-in duration-200 fade-in motion-reduce:animate-none"
                     >
                         {isGrouped ? (
-                            <Sections sections={sections} monitors={ordered} sort={sort} isAdmin={isAdmin} />
+                            <Sections
+                                sections={sections}
+                                monitors={ordered}
+                                sort={sort}
+                                isAdmin={isAdmin}
+                                selection={selection}
+                            />
                         ) : (
                             <ul className="divide-y">
                                 {ordered.map((monitor) => (
-                                    <MonitorRow key={monitor.id} monitor={monitor} isAdmin={isAdmin} />
+                                    <MonitorRow
+                                        key={monitor.id}
+                                        monitor={monitor}
+                                        isAdmin={isAdmin}
+                                        selection={selection}
+                                    />
                                 ))}
                             </ul>
                         )}
                     </div>
                 </div>
+            )}
+
+            {selection && (
+                <>
+                    {/* Room under the list, so the bar never covers the last row. */}
+                    {selection.ids.length > 0 && <div aria-hidden className="h-20" />}
+                    <SelectionBar
+                        selection={selection}
+                        listed={listed}
+                        groups={groups.map(({ name }) => name)}
+                        tags={tags.map(({ name }) => name)}
+                    />
+                </>
             )}
         </>
     );
@@ -159,11 +198,13 @@ function Sections({
     monitors,
     sort,
     isAdmin,
+    selection,
 }: {
     sections: Section[];
     monitors: MonitorSummary[];
     sort: MonitorSort;
     isAdmin: boolean;
+    selection: MonitorSelection | null;
 }) {
     const { isCollapsed, toggle } = useCollapsedSections();
     // A group goes where its first monitor goes, so the one with the outage is not below the fold. By name the
@@ -193,6 +234,7 @@ function Sections({
                         // The monitors arrive in the order the viewer chose; a section keeps that order.
                         members={monitors.filter((monitor) => section.monitor_ids.includes(monitor.id))}
                         isAdmin={isAdmin}
+                        selection={selection}
                         isCollapsed={isCollapsed(key)}
                         onToggle={() => toggle(key)}
                     />
@@ -207,6 +249,7 @@ function GroupSection({
     section,
     members,
     isAdmin,
+    selection,
     isCollapsed,
     onToggle,
 }: {
@@ -214,6 +257,7 @@ function GroupSection({
     section: Section;
     members: MonitorSummary[];
     isAdmin: boolean;
+    selection: MonitorSelection | null;
     isCollapsed: boolean;
     onToggle: () => void;
 }) {
@@ -227,6 +271,14 @@ function GroupSection({
     return (
         <section aria-label={name}>
             <div className="flex min-h-11 items-center gap-2 bg-surface-raised/40 py-1.5 pr-3 pl-4">
+                {selection && (
+                    <SelectBox
+                        ids={members.map((monitor) => monitor.id)}
+                        selection={selection}
+                        label={t('monitors.selection.selectGroup', { name })}
+                        className="ml-1"
+                    />
+                )}
                 <h2 className="min-w-0 flex-1">
                     <button
                         type="button"
@@ -256,7 +308,7 @@ function GroupSection({
             </div>
             <ul id={listId} hidden={isCollapsed} className="divide-y border-t">
                 {members.map((monitor) => (
-                    <MonitorRow key={monitor.id} monitor={monitor} isAdmin={isAdmin} />
+                    <MonitorRow key={monitor.id} monitor={monitor} isAdmin={isAdmin} selection={selection} />
                 ))}
             </ul>
         </section>
@@ -317,7 +369,15 @@ const flashColors: Record<DisplayStatus, string> = {
     degraded: 'bg-status-degraded/15',
 };
 
-function MonitorRow({ monitor, isAdmin }: { monitor: MonitorSummary; isAdmin: boolean }) {
+function MonitorRow({
+    monitor,
+    isAdmin,
+    selection,
+}: {
+    monitor: MonitorSummary;
+    isAdmin: boolean;
+    selection: MonitorSelection | null;
+}) {
     const status = displayStatus(monitor);
     const uptime = formatUptime(monitor.uptime);
     const statusChanges = useChangeCount(status);
@@ -326,7 +386,10 @@ function MonitorRow({ monitor, isAdmin }: { monitor: MonitorSummary; isAdmin: bo
 
     return (
         <li
-            className={`${columns} group/row relative gap-y-3 px-5 py-4 transition-colors duration-200 hover:bg-surface-raised/50 has-[[data-state=open]]:bg-surface-raised/50`}
+            className={cn(
+                `${columns} group/row relative gap-y-3 px-5 py-4 transition-colors duration-200 hover:bg-surface-raised/50 has-[[data-state=open]]:bg-surface-raised/50`,
+                selection?.isSelected(monitor.id) && 'bg-brand-soft hover:bg-brand/15',
+            )}
         >
             {statusChanges > 0 && (
                 <span
@@ -340,6 +403,15 @@ function MonitorRow({ monitor, isAdmin }: { monitor: MonitorSummary; isAdmin: bo
             )}
 
             <div className="flex min-w-0 items-center gap-3 max-md:pr-9">
+                {selection && (
+                    <SelectBox
+                        ids={[monitor.id]}
+                        selection={selection}
+                        label={t('monitors.selection.select', { name: monitor.name })}
+                        // Above the row's link layer, so ticking the box never opens the monitor.
+                        className="relative z-10"
+                    />
+                )}
                 <StatusDot status={status} />
                 <div className="min-w-0">
                     <div className="flex items-center gap-2">
@@ -557,5 +629,31 @@ function NewMonitorButton() {
                 <Plus /> {t('monitors.new')}
             </Link>
         </Button>
+    );
+}
+
+/** Ticks one monitor or a whole set; a set that is partly picked shows a dash. */
+function SelectBox({
+    ids,
+    selection,
+    label,
+    className,
+}: {
+    ids: string[];
+    selection: MonitorSelection;
+    label: string;
+    className?: string;
+}) {
+    const count = ids.filter(selection.isSelected).length;
+    const checked = count === 0 ? false : count === ids.length ? true : 'indeterminate';
+
+    return (
+        <Checkbox
+            aria-label={label}
+            checked={checked}
+            disabled={ids.length === 0}
+            onCheckedChange={() => selection.toggle(ids, checked !== true)}
+            className={className}
+        />
     );
 }
