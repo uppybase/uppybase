@@ -721,3 +721,39 @@ async fn nodes_may_be_called_what_the_run_calls_its_own_steps(app: Application) 
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_notify_after_the_resolve_says_the_monitor_is_up_again(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let mut chain = Chain::default();
+    chain.add("trigger", NodeKind::MonitorDown, None);
+    chain.add(
+        "wait",
+        NodeKind::WaitForResolve,
+        config(r#"{ "timeout_seconds": 900 }"#),
+    );
+    chain.branch("resolved");
+    chain.add("notify", NodeKind::Notify, config(MONITOR_CHANNELS));
+    let flow = flow(chain.into_graph()).await?;
+    NotificationChannel::factory().create().await?;
+    let (mut monitor, mut incident, event) = outage("API").await?;
+
+    let (run, _workflow) = start(&app, &flow, &event).await?;
+    app.travel(3.minutes());
+    resolve(&mut monitor, &mut incident).await?;
+    matching::settle(incident.id).await?;
+
+    assert_eq!(status(&run).await?, RunStatus::Completed);
+    queue.assert_pushed_times::<SendAlert>(1);
+    queue.assert_pushed_where::<SendAlert>(|job| {
+        job.alert.event == "monitor.up"
+            && job.alert.title == "API is up again"
+            && job.alert.body == "Recovered after 3m."
+    });
+    assert_eq!(
+        AlertDelivery::query().first_or_fail().await?.kind,
+        DeliveryKind::Recovery
+    );
+
+    Ok(())
+}

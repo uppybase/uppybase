@@ -45,7 +45,10 @@ impl Subject<'_> {
         let is_resolved = self.outage.is_some_and(|outage| outage.resolved_at.is_some());
 
         let alert = match (self.event_type, purpose, self.outage) {
-            (EventType::MonitorDown, Purpose::Follow, Some(outage)) if is_resolved => Alert::recovery(monitor, outage)?,
+            // A notify node is only reached after the resolve on a path that waited for it...
+            (EventType::MonitorDown, Purpose::Follow | Purpose::Announce, Some(outage)) if is_resolved => {
+                Alert::recovery(monitor, outage)?
+            }
             (EventType::MonitorDown, Purpose::Remind | Purpose::Follow, Some(outage)) => {
                 Alert::reminder(monitor, outage)?
             }
@@ -78,6 +81,7 @@ impl Subject<'_> {
         match (purpose, self.event_type) {
             (Purpose::Remind, _) => DeliveryKind::Reminder,
             (Purpose::Follow, _) if is_resolved => DeliveryKind::Recovery,
+            (Purpose::Announce, EventType::MonitorDown) if is_resolved => DeliveryKind::Recovery,
             (Purpose::Follow, _) => DeliveryKind::Reminder,
             (Purpose::Announce, EventType::MonitorUp | EventType::CertificateRenewed) => DeliveryKind::Recovery,
             (Purpose::Announce, _) if self.escalated => DeliveryKind::Escalation,
