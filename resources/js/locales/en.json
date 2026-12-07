@@ -374,7 +374,15 @@
             "latest": "Latest {count}",
             "checkNow": "Check now",
             "duplicate": "Duplicate",
-            "p95": "P95 {duration}"
+            "more": "More actions",
+            "p95": "P95 {duration}",
+            "repeats": "{count}× since {time}",
+            "outage": {
+                "label": "Current outage",
+                "title": "Down for {duration}",
+                "since": "Since {time}",
+                "view": "View incident"
+            }
         },
         "tags": {
             "label": "Tags",
@@ -487,7 +495,7 @@
             "threshold": "Slow above {duration}"
         },
         "sort": {
-            "label": "Sort",
+            "current": "Sort: {sort}",
             "name": "Name",
             "status": "Needs attention first",
             "response": "Slowest first",
@@ -648,7 +656,8 @@
         "view": "View page",
         "edit": "Edit",
         "draft": "Draft",
-        "monitors": "Monitors: {count}",
+        "monitor": "{count} monitor",
+        "monitors": "{count} monitors",
         "empty": {
             "title": "No status pages yet",
             "description": "Create a page to share the status of your services with customers or your team."
@@ -676,6 +685,8 @@
             "noMonitors": "Create a monitor first to add it to a page.",
             "order": "Order on the page",
             "orderHint": "Monitors in a group stay together, in the place of the group's first monitor. Monitors without a group come last.",
+            "up": "Move up",
+            "down": "Move down",
             "moveUp": "Move {name} up",
             "moveDown": "Move {name} down",
             "appearance": "Appearance",
@@ -844,6 +855,7 @@
             "unknown": "Status unknown"
         },
         "updated": "Updated {time}",
+        "affected": "Affected: {monitors}",
         "monitor": {
             "up": "Operational",
             "down": "Down",
@@ -1301,6 +1313,19 @@
             "duration": "Duration"
         },
         "ongoing": "Ongoing",
+        "ongoingFor": "Ongoing · {duration}",
+        "filters": {
+            "label": "Filter incidents",
+            "monitor": "Monitor",
+            "allMonitors": "All monitors",
+            "period": "Period",
+            "allTime": "All time"
+        },
+        "periods": {
+            "7d": "Last 7 days",
+            "30d": "Last 30 days",
+            "90d": "Last 90 days"
+        },
         "unknown": "Check failed",
         "back": "Incidents",
         "latest": "Showing the latest {count}.",

@@ -239,6 +239,7 @@ export interface StatusPageSummary {
     published: boolean;
     monitors_count: number;
     custom_domain: string | null;
+    overall: OverallStatus;
 }
 
 export interface StatusPageFormData {

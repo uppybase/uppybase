@@ -1,3 +1,6 @@
+import { ChevronRight } from 'lucide-react';
+import { Fragment, useState } from 'react';
+
 import { CheckMessage } from '@/components/check-message';
 import { StatusDot } from '@/components/status-dot';
 import { formatDateTime, formatDuration } from '@/lib/format';
@@ -60,9 +63,44 @@ interface Props {
     rowClassName?: (result: CheckResult) => string;
     /** The list sits in a box that scrolls, so the column names stay in view. */
     isScrolling?: boolean;
+    /** Fold a run of failures with the same outcome into one row that opens on a click. */
+    collapseRepeats?: boolean;
 }
 
-export function CheckList({ results, rowClassName, isScrolling = false }: Props) {
+/** A run this long or longer folds; two in a row still read fine on their own. */
+const MIN_RUN = 3;
+
+/** Consecutive results grouped by failures with the same message, newest first like the list itself. */
+export function runsOf(results: CheckResult[]): CheckResult[][] {
+    const runs: CheckResult[][] = [];
+
+    for (const result of results) {
+        const last = runs.at(-1);
+        const previous = last?.at(-1);
+
+        if (last && previous && repeats(previous, result)) {
+            last.push(result);
+        } else {
+            runs.push([result]);
+        }
+    }
+
+    return runs;
+}
+
+function repeats(a: CheckResult, b: CheckResult): boolean {
+    return (
+        !a.up &&
+        !b.up &&
+        a.message === b.message &&
+        a.status_code === b.status_code &&
+        a.response === null &&
+        b.response === null
+    );
+}
+
+export function CheckList({ results, rowClassName, isScrolling = false, collapseRepeats = false }: Props) {
+    const [opened, setOpened] = useState<Set<string>>(new Set());
     const slowest = Math.max(1, ...results.map(total));
     // The time and the outcome read from the left; the figures line up along the right edge.
     const columns =
@@ -83,42 +121,70 @@ export function CheckList({ results, rowClassName, isScrolling = false }: Props)
                 <span className="text-right sm:col-span-2">{t('monitors.show.columns.response')}</span>
             </div>
             <ul className="divide-y">
-                {results.map((result) => (
-                    <li
-                        key={result.id}
-                        className={cn(columns, 'gap-y-2 py-2.5 transition-colors', rowClassName?.(result))}
-                    >
-                        <StatusDot status={result.up ? (result.degraded ? 'degraded' : 'up') : 'down'} still />
-                        <time dateTime={result.checked_at} className="font-mono text-muted-foreground">
-                            {formatDateTime(result.checked_at)}
-                        </time>
-                        <CheckMessage message={result.message} statusCode={result.status_code} up={result.up} />
-                        {total(result) > 0 ? (
-                            <PhaseBar result={result} slowest={slowest} failed={!result.up} className="max-sm:hidden" />
-                        ) : (
+                {(collapseRepeats ? runsOf(results) : results.map((result) => [result])).map((run) => {
+                    const [newest] = run;
+                    const oldest = run[run.length - 1];
+
+                    if (run.length < MIN_RUN || opened.has(oldest.id)) {
+                        return <Fragment key={oldest.id}>{run.map(row)}</Fragment>;
+                    }
+
+                    return (
+                        <li key={oldest.id} className={cn(columns, 'py-2.5 transition-colors', rowClassName?.(newest))}>
+                            <StatusDot status="down" still />
+                            <span className="font-mono text-muted-foreground">
+                                <time dateTime={newest.checked_at}>{formatDateTime(newest.checked_at)}</time>
+                            </span>
+                            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                                <CheckMessage message={newest.message} statusCode={newest.status_code} up={false} />
+                                <button
+                                    type="button"
+                                    onClick={() => setOpened((current) => new Set(current).add(oldest.id))}
+                                    className="inline-flex items-center gap-0.5 rounded-full border px-2 text-xs text-muted-foreground outline-none hover:bg-surface-raised hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                >
+                                    {t('monitors.show.repeats', {
+                                        count: run.length,
+                                        time: formatDateTime(oldest.checked_at),
+                                    })}
+                                    <ChevronRight className="size-3" />
+                                </button>
+                            </span>
                             <span aria-hidden className="h-1.5 rounded-full bg-border max-sm:hidden" />
-                        )}
-                        <span
-                            className={cn(
-                                'text-right font-mono tabular-nums',
-                                result.degraded && 'text-status-degraded',
-                            )}
-                        >
-                            {formatDuration(result.response_time_ms)}
-                        </span>
-                        {result.response && (
-                            <details className="col-span-full min-w-0">
-                                <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
-                                    {t('monitors.show.savedResponse')}
-                                </summary>
-                                <pre className="mt-2 max-h-64 overflow-auto rounded-md border bg-background p-3 font-mono text-xs break-all whitespace-pre-wrap">
-                                    {result.response}
-                                </pre>
-                            </details>
-                        )}
-                    </li>
-                ))}
+                            <span className="text-right font-mono tabular-nums">{formatDuration(null)}</span>
+                        </li>
+                    );
+                })}
             </ul>
         </div>
     );
+
+    function row(result: CheckResult) {
+        return (
+            <li key={result.id} className={cn(columns, 'gap-y-2 py-2.5 transition-colors', rowClassName?.(result))}>
+                <StatusDot status={result.up ? (result.degraded ? 'degraded' : 'up') : 'down'} still />
+                <time dateTime={result.checked_at} className="font-mono text-muted-foreground">
+                    {formatDateTime(result.checked_at)}
+                </time>
+                <CheckMessage message={result.message} statusCode={result.status_code} up={result.up} />
+                {total(result) > 0 ? (
+                    <PhaseBar result={result} slowest={slowest} failed={!result.up} className="max-sm:hidden" />
+                ) : (
+                    <span aria-hidden className="h-1.5 rounded-full bg-border max-sm:hidden" />
+                )}
+                <span className={cn('text-right font-mono tabular-nums', result.degraded && 'text-status-degraded')}>
+                    {formatDuration(result.response_time_ms)}
+                </span>
+                {result.response && (
+                    <details className="col-span-full min-w-0">
+                        <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+                            {t('monitors.show.savedResponse')}
+                        </summary>
+                        <pre className="mt-2 max-h-64 overflow-auto rounded-md border bg-background p-3 font-mono text-xs break-all whitespace-pre-wrap">
+                            {result.response}
+                        </pre>
+                    </details>
+                )}
+            </li>
+        );
+    }
 }

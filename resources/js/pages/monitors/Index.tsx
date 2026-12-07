@@ -21,6 +21,7 @@ import { MonitorFilters, filterHref, inPlace } from '@/components/monitor-filter
 import { StatusDot, displayStatus, statusLabel, type DisplayStatus } from '@/components/status-dot';
 import { TagList } from '@/components/tag-chip';
 import { Button } from '@/components/ui/button';
+import { WithTooltip } from '@/components/ui/tooltip';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -172,7 +173,12 @@ function Sections({
 
         return first === -1 ? monitors.length : first;
     };
-    const arranged = sort === 'name' ? sections : sections.toSorted((a, b) => position(a) - position(b));
+    const ordered = sort === 'name' ? sections : sections.toSorted((a, b) => position(a) - position(b));
+    // Monitors without a group are what is left over, so they close the list instead of splitting the groups.
+    const arranged = [
+        ...ordered.filter((section) => section.group !== null),
+        ...ordered.filter((section) => section.group === null),
+    ];
 
     return (
         <div className="divide-y">
@@ -371,6 +377,12 @@ function MonitorRow({ monitor, isAdmin }: { monitor: MonitorSummary; isAdmin: bo
                         )}
                         {monitor.target && <span className="truncate">{monitor.target}</span>}
                     </div>
+                    {/* The figure columns are gone on a phone, so the two that matter most follow the target. */}
+                    {monitor.last_checked_at && (
+                        <p className="mt-0.5 font-mono text-xs text-muted-foreground tabular-nums md:hidden">
+                            {uptime} · {formatDuration(monitor.avg_response_ms)}
+                        </p>
+                    )}
                 </div>
             </div>
 
@@ -398,13 +410,17 @@ function MonitorRow({ monitor, isAdmin }: { monitor: MonitorSummary; isAdmin: bo
 }
 
 function SortMenu({ sort, onChoose }: { sort: MonitorSort; onChoose: (sort: MonitorSort) => void }) {
+    const label = t('monitors.sort.current', { sort: t(`monitors.sort.${sort}`) });
+
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" aria-label={t('monitors.sort.label')}>
-                    <ArrowUpDown /> {sort === 'name' ? t('monitors.sort.label') : t(`monitors.sort.${sort}`)}
-                </Button>
-            </DropdownMenuTrigger>
+            <WithTooltip label={label}>
+                <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="icon-sm" aria-label={label}>
+                        <ArrowUpDown />
+                    </Button>
+                </DropdownMenuTrigger>
+            </WithTooltip>
             <DropdownMenuContent align="end" className="min-w-52">
                 {monitorSorts.map((option) => (
                     <DropdownMenuItem key={option} onSelect={() => onChoose(option)}>

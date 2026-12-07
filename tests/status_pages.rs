@@ -148,7 +148,7 @@ async fn guests_cannot_manage_status_pages(app: Application) -> laravel::Result<
 #[laravel::test]
 async fn a_status_page_can_be_created_with_monitors(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
-    let monitor = Monitor::factory().create().await?;
+    let monitor = create!(Monitor::factory() { status: MonitorStatus::Down }).await?;
 
     app.post("/status-pages")
         .acting_as(&user)
@@ -173,7 +173,8 @@ async fn a_status_page_can_be_created_with_monitors(app: Application) -> laravel
         .assert_inertia()
         .component("status-pages/Index")
         .equals("pages.0.slug", "acme")
-        .equals("pages.0.monitors_count", 1);
+        .equals("pages.0.monitors_count", 1)
+        .equals("pages.0.overall", "major_outage");
 
     Ok(())
 }

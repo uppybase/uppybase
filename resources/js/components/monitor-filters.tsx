@@ -66,7 +66,7 @@ export function MonitorFilters({ groups, environments, tags, active }: Props) {
                             icon={FolderClosed}
                             label={t('monitors.filters.group')}
                             allLabel={t('monitors.filters.allGroups')}
-                            options={groups}
+                            options={groups.map((group) => ({ value: group, label: group }))}
                             value={active.group}
                             hrefFor={(group) => filterHref({ ...active, group })}
                         />
@@ -78,7 +78,7 @@ export function MonitorFilters({ groups, environments, tags, active }: Props) {
                             icon={Layers}
                             label={t('monitors.filters.environment')}
                             allLabel={t('monitors.filters.allEnvironments')}
-                            options={environments}
+                            options={environments.map((environment) => ({ value: environment, label: environment }))}
                             value={active.environment}
                             hrefFor={(environment) => filterHref({ ...active, environment })}
                         />
@@ -105,7 +105,8 @@ export function MonitorFilters({ groups, environments, tags, active }: Props) {
     );
 }
 
-function FilterMenu({
+/** A pill that opens a menu of choices, one of which can be active; picking "all" clears it. */
+export function FilterMenu({
     icon: Icon,
     label,
     allLabel,
@@ -116,22 +117,23 @@ function FilterMenu({
     icon: LucideIcon;
     label: string;
     allLabel: string;
-    options: string[];
+    options: { value: string; label: string }[];
     value: string | null;
     hrefFor: (value: string | null) => string;
 }) {
     const visit = (next: string | null) => router.visit(hrefFor(next), inPlace);
+    const current = options.find((option) => option.value === value);
 
     return (
         <DropdownMenu>
             <DropdownMenuTrigger
-                className={cn(pill, value && 'border-transparent bg-brand-soft text-brand hover:text-brand')}
+                className={cn(pill, current && 'border-transparent bg-brand-soft text-brand hover:text-brand')}
             >
                 <Icon className="size-3.5 shrink-0" />
-                {value ? (
+                {current ? (
                     <span className="truncate">
                         <span className="sr-only">{label}: </span>
-                        {value}
+                        {current.label}
                     </span>
                 ) : (
                     label
@@ -145,9 +147,9 @@ function FilterMenu({
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 {options.map((option) => (
-                    <DropdownMenuItem key={option} onSelect={() => visit(option)}>
-                        <Check className={cn(option !== value && 'invisible')} />
-                        <span className="truncate">{option}</span>
+                    <DropdownMenuItem key={option.value} onSelect={() => visit(option.value)}>
+                        <Check className={cn(option.value !== value && 'invisible')} />
+                        <span className="truncate">{option.label}</span>
                     </DropdownMenuItem>
                 ))}
             </DropdownMenuContent>

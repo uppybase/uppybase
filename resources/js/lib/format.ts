@@ -121,7 +121,8 @@ export function formatSpan(fromTimestamp: string, toTimestamp: string): string {
         return `${Math.round(seconds / 60)}m`;
     }
 
-    return `${Math.floor(seconds / 3600)}h ${Math.round((seconds % 3600) / 60)}m`;
+    // Rounding the minutes down keeps 1h 59m 40s from reading as 1h 60m.
+    return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
 }
 
 export function formatBytes(bytes: number): string {

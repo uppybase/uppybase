@@ -1,7 +1,8 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { CircleCheck } from 'lucide-react';
+import { CalendarRange, CircleCheck, Activity } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { FilterMenu, inPlace } from '@/components/monitor-filters';
 import { Segmented } from '@/components/segmented';
 import { StatusDot } from '@/components/status-dot';
 import { useLive } from '@/hooks/use-live';
@@ -10,11 +11,44 @@ import { formatDateTime, formatSpan } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import type { IncidentSummary } from '@/types';
 
+type Period = '7d' | '30d' | '90d';
+
 interface Props {
     incidents: IncidentSummary[];
     /** Whether only unresolved incidents are listed. */
     open: boolean;
     openCount: number;
+    /** Every monitor, to narrow the list to one. */
+    monitors: { id: string; name: string }[];
+    monitor: string | null;
+    period: Period | null;
+}
+
+interface Filters {
+    open: boolean;
+    monitor: string | null;
+    period: Period | null;
+}
+
+/** The list narrowed to these filters; they live in the URL so reloads and polling keep them. */
+function incidentsHref({ open, monitor, period }: Filters): string {
+    const params = new URLSearchParams();
+
+    if (open) {
+        params.set('open', '1');
+    }
+
+    if (monitor) {
+        params.set('monitor', monitor);
+    }
+
+    if (period) {
+        params.set('period', period);
+    }
+
+    const query = params.toString();
+
+    return query === '' ? '/incidents' : `/incidents?${query}`;
 }
 
 /** The server lists at most this many. */
@@ -22,8 +56,14 @@ const LISTED = 100;
 
 const columns = 'grid items-center gap-x-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_11rem_6rem]';
 
-export default function Index({ incidents, open, openCount }: Props) {
+export default function Index({ incidents, open, openCount, monitors, monitor, period }: Props) {
     useLive(['incidents', 'openCount']);
+
+    const active: Filters = { open, monitor, period };
+    const periods = (['7d', '30d', '90d'] as const).map((value) => ({
+        value,
+        label: t(`incidents.periods.${value}`),
+    }));
 
     const filters = [
         { value: 'all', label: t('incidents.all') },
@@ -44,14 +84,31 @@ export default function Index({ incidents, open, openCount }: Props) {
                     value={open ? 'open' : 'all'}
                     options={filters}
                     onChange={(next) =>
-                        router.get('/incidents', next === 'open' ? { open: 1 } : {}, {
-                            preserveScroll: true,
-                            preserveState: true,
-                            replace: true,
-                        })
+                        router.visit(incidentsHref({ ...active, open: next === 'open' }), { ...inPlace, replace: true })
                     }
                 />
             </div>
+
+            {monitors.length > 0 && (
+                <nav aria-label={t('incidents.filters.label')} className="mt-4 flex flex-wrap items-center gap-1.5">
+                    <FilterMenu
+                        icon={Activity}
+                        label={t('incidents.filters.monitor')}
+                        allLabel={t('incidents.filters.allMonitors')}
+                        options={monitors.map(({ id, name }) => ({ value: id, label: name }))}
+                        value={monitor}
+                        hrefFor={(next) => incidentsHref({ ...active, monitor: next })}
+                    />
+                    <FilterMenu
+                        icon={CalendarRange}
+                        label={t('incidents.filters.period')}
+                        allLabel={t('incidents.filters.allTime')}
+                        options={periods}
+                        value={period}
+                        hrefFor={(next) => incidentsHref({ ...active, period: next as Period | null })}
+                    />
+                </nav>
+            )}
 
             {incidents.length === 0 ? (
                 <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
@@ -102,8 +159,10 @@ export default function Index({ incidents, open, openCount }: Props) {
                                     {incident.resolved_at ? (
                                         formatSpan(incident.started_at, incident.resolved_at)
                                     ) : (
-                                        <span className="rounded-full border border-status-down/40 px-1.5 py-0.5 font-sans text-[11px] text-status-down">
-                                            {t('incidents.ongoing')}
+                                        <span className="rounded-full border border-status-down/40 px-1.5 py-0.5 font-sans text-[11px] whitespace-nowrap text-status-down">
+                                            {t('incidents.ongoingFor', {
+                                                duration: formatSpan(incident.started_at, new Date().toISOString()),
+                                            })}
                                         </span>
                                     )}
                                 </span>

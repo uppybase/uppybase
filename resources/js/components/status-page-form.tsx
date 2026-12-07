@@ -8,6 +8,7 @@ import { Section } from '@/components/section';
 import { Segmented } from '@/components/segmented';
 import { TextAreaField } from '@/components/text-area-field';
 import { Button } from '@/components/ui/button';
+import { WithTooltip } from '@/components/ui/tooltip';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { keepErrorsInView } from '@/lib/form';
@@ -134,26 +135,30 @@ export function StatusPageForm({ page, monitors, appHost, submitLabel }: Props) 
                                         <span className="truncate text-xs text-subtle">{monitor.group}</span>
                                     )}
                                     <span className="ml-auto flex shrink-0">
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon-sm"
-                                            disabled={index === 0}
-                                            aria-label={t('statusPages.form.moveUp', { name: monitor.name })}
-                                            onClick={() => move(index, -1)}
-                                        >
-                                            <ArrowUp />
-                                        </Button>
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="icon-sm"
-                                            disabled={index === placed.length - 1}
-                                            aria-label={t('statusPages.form.moveDown', { name: monitor.name })}
-                                            onClick={() => move(index, 1)}
-                                        >
-                                            <ArrowDown />
-                                        </Button>
+                                        <WithTooltip label={t('statusPages.form.up')}>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon-sm"
+                                                disabled={index === 0}
+                                                aria-label={t('statusPages.form.moveUp', { name: monitor.name })}
+                                                onClick={() => move(index, -1)}
+                                            >
+                                                <ArrowUp />
+                                            </Button>
+                                        </WithTooltip>
+                                        <WithTooltip label={t('statusPages.form.down')}>
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon-sm"
+                                                disabled={index === placed.length - 1}
+                                                aria-label={t('statusPages.form.moveDown', { name: monitor.name })}
+                                                onClick={() => move(index, 1)}
+                                            >
+                                                <ArrowDown />
+                                            </Button>
+                                        </WithTooltip>
                                     </span>
                                 </li>
                             ))}

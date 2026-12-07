@@ -57,6 +57,7 @@ export default function Show({ page, status }: Props) {
 
     const banner = banners[status.overall];
     const Icon = banner.icon;
+    const affected = status.monitors.filter((monitor) => displayStatus(monitor) === 'down').map(({ name }) => name);
 
     return (
         <div className="mx-auto min-h-screen max-w-3xl px-4 py-10 sm:px-6 sm:py-16">
@@ -83,12 +84,19 @@ export default function Show({ page, status }: Props) {
 
             <div className={cn('mt-8 flex items-center gap-3 rounded-xl border px-5 py-4', banner.className)}>
                 <Icon className="size-6 shrink-0" />
-                <p className="text-lg font-semibold text-foreground">
-                    {status.overall === 'maintenance'
-                        ? t('maintenance.public.overall')
-                        : t(`status.overall.${status.overall}`)}
-                </p>
-                <p className="ml-auto text-sm text-muted-foreground">
+                <div className="grid min-w-0 gap-0.5">
+                    <p className="text-lg font-semibold text-foreground">
+                        {status.overall === 'maintenance'
+                            ? t('maintenance.public.overall')
+                            : t(`status.overall.${status.overall}`)}
+                    </p>
+                    {affected.length > 0 && (
+                        <p className="text-sm text-muted-foreground">
+                            {t('status.affected', { monitors: affected.join(', ') })}
+                        </p>
+                    )}
+                </div>
+                <p className="ml-auto shrink-0 text-sm text-muted-foreground">
                     {t('status.updated', { time: formatRelative(status.generated_at) })}
                 </p>
             </div>

@@ -3,6 +3,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use serde_json::{Value, json};
 
+use crate::actions::maintenance;
 use crate::actions::status_pages::{self as status_page_actions, StatusPageSettings};
 use crate::http::handlers::{status_page_badges, status_page_monitor_badges};
 use crate::http::middleware::host_of;
@@ -47,19 +48,20 @@ pub async fn index() -> laravel::Result<Page> {
         .get()
         .await?;
 
-    let pages: Vec<Value> = pages
-        .iter()
-        .map(|page| {
-            json!({
-                "id": page.id,
-                "name": page.name,
-                "slug": page.slug,
-                "published": page.published,
-                "custom_domain": page.custom_domain,
-                "monitors_count": page.monitors.count(),
-            })
-        })
-        .collect();
+    let maintenance = maintenance::current().await?;
+    let mut summaries: Vec<Value> = Vec::with_capacity(pages.len());
+    for page in &pages {
+        summaries.push(json!({
+            "id": page.id,
+            "name": page.name,
+            "slug": page.slug,
+            "published": page.published,
+            "custom_domain": page.custom_domain,
+            "monitors_count": page.monitors.count(),
+            "overall": status_page_actions::current_overall(page, &maintenance).await?,
+        }));
+    }
+    let pages = summaries;
 
     Ok(inertia::render("status-pages/Index", props! { pages }))
 }

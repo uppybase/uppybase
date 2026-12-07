@@ -22,6 +22,7 @@ import { Segmented } from '@/components/segmented';
 import { TagInput } from '@/components/tag-input';
 import { TextAreaField } from '@/components/text-area-field';
 import { Button } from '@/components/ui/button';
+import { WithTooltip } from '@/components/ui/tooltip';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -339,20 +340,22 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
                                     className="font-mono"
                                     autoComplete="off"
                                 />
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    aria-label={t('monitors.form.removeHeader')}
-                                    onClick={() =>
-                                        form.setData(
-                                            'headers',
-                                            headers.filter((_, at) => at !== index),
-                                        )
-                                    }
-                                >
-                                    <X />
-                                </Button>
+                                <WithTooltip label={t('monitors.form.removeHeader')}>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-label={t('monitors.form.removeHeader')}
+                                        onClick={() =>
+                                            form.setData(
+                                                'headers',
+                                                headers.filter((_, at) => at !== index),
+                                            )
+                                        }
+                                    >
+                                        <X />
+                                    </Button>
+                                </WithTooltip>
                             </div>
                         ))}
                         <div>

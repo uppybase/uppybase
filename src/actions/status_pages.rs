@@ -87,6 +87,11 @@ pub async fn public_status(page: &StatusPage) -> laravel::Result<PublicStatus> {
     cache::remember(&page.cache_key(), 30.seconds(), async || summarize(page).await).await
 }
 
+/// The headline state of a page without the history behind it, for listing many pages at once.
+pub async fn current_overall(page: &StatusPage, maintenance: &Maintenance) -> laravel::Result<Overall> {
+    Ok(overall(&in_page_order(page).await?, maintenance))
+}
+
 /// Planned maintenance changes what every page shows, so all cached payloads are dropped.
 pub async fn forget_all() -> laravel::Result<()> {
     for page in StatusPage::query().get().await? {

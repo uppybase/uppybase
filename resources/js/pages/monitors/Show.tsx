@@ -1,10 +1,12 @@
 import { Head, Link, router } from '@inertiajs/react';
 import {
+    ArrowRight,
     ChevronLeft,
     CircleCheck,
     Copy,
     ExternalLink,
     FolderClosed,
+    MoreHorizontal,
     Pause,
     Pencil,
     Play,
@@ -25,6 +27,14 @@ import { Segmented } from '@/components/segmented';
 import { StatusDot, displayStatus, statusLabel } from '@/components/status-dot';
 import { TagList } from '@/components/tag-chip';
 import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { WithTooltip } from '@/components/ui/tooltip';
 import { UptimeBar } from '@/components/uptime-bar';
 import { useArrivals } from '@/hooks/use-arrivals';
 import { useChangeCount } from '@/hooks/use-change-count';
@@ -82,6 +92,7 @@ export default function Show({ monitor, range, results, selected, timings, incid
     const isAdmin = useIsAdmin();
     const isArrival = useArrivals(results.map((result) => result.id));
     const status = displayStatus(monitor);
+    const ongoing = incidents.find((incident) => incident.resolved_at === null);
     const uptime = formatUptime(monitor.uptime);
     const url = `/monitors/${monitor.id}`;
 
@@ -155,7 +166,7 @@ export default function Show({ monitor, range, results, selected, timings, incid
                                 <Link
                                     href={filterHref({ group: monitor.group.name })}
                                     aria-label={t('monitors.group.show', { name: monitor.group.name })}
-                                    className="flex min-w-0 shrink-[99] items-center gap-1 rounded-sm font-sans text-foreground outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                    className="flex max-w-[45%] min-w-0 shrink-0 items-center gap-1 rounded-sm font-sans text-foreground outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
                                 >
                                     <FolderClosed className="size-3.5 shrink-0 text-muted-foreground" />
                                     <span className="truncate">{monitor.group.name}</span>
@@ -173,7 +184,7 @@ export default function Show({ monitor, range, results, selected, timings, incid
                     <TagList tags={monitor.tags} className="mt-2" />
                 </div>
                 {isAdmin && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         <Button variant="outline" size="sm" disabled={monitor.paused} onClick={() => checkNow(monitor)}>
                             <RefreshCw /> {t('monitors.show.checkNow')}
                         </Button>
@@ -181,32 +192,33 @@ export default function Show({ monitor, range, results, selected, timings, incid
                             {monitor.paused ? <Play /> : <Pause />}
                             {t(monitor.paused ? 'monitors.show.resume' : 'monitors.show.pause')}
                         </Button>
-                        <Button variant="outline" size="sm" asChild>
-                            <Link href={`${url}/edit`}>
-                                <Pencil /> {t('monitors.show.edit')}
-                            </Link>
-                        </Button>
-                        <Button variant="outline" size="icon-sm" asChild>
-                            <Link
-                                href={duplicateHref(monitor)}
-                                aria-label={t('monitors.show.duplicate')}
-                                title={t('monitors.show.duplicate')}
-                            >
-                                <Copy />
-                            </Link>
-                        </Button>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            onClick={() => setIsDeleting(true)}
-                        >
-                            <Trash2 /> {t('monitors.show.delete')}
-                        </Button>
+                        <DropdownMenu>
+                            <WithTooltip label={t('monitors.show.more')}>
+                                <DropdownMenuTrigger asChild>
+                                    <Button variant="outline" size="icon-sm" aria-label={t('monitors.show.more')}>
+                                        <MoreHorizontal />
+                                    </Button>
+                                </DropdownMenuTrigger>
+                            </WithTooltip>
+                            <DropdownMenuContent align="end" className="min-w-40">
+                                <DropdownMenuItem onSelect={() => router.visit(`${url}/edit`)}>
+                                    <Pencil /> {t('monitors.show.edit')}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => router.visit(duplicateHref(monitor))}>
+                                    <Copy /> {t('monitors.show.duplicate')}
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem variant="destructive" onSelect={() => setIsDeleting(true)}>
+                                    <Trash2 /> {t('monitors.show.delete')}
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
                         <DeleteMonitorDialog monitor={monitor} open={isDeleting} onOpenChange={setIsDeleting} />
                     </div>
                 )}
             </div>
+
+            {status === 'down' && ongoing && <Outage incident={ongoing} />}
 
             {maintenance.length > 0 && <PlannedMaintenance windows={maintenance} />}
 
@@ -312,6 +324,7 @@ export default function Show({ monitor, range, results, selected, timings, incid
                     ) : (
                         <CheckList
                             results={results}
+                            collapseRepeats
                             rowClassName={(result) =>
                                 cn(
                                     isArrival(result.id) && 'motion-safe:animate-arrive',
@@ -664,6 +677,36 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
     );
 }
 
+/** What is wrong right now, above everything else, so nobody has to piece it together from the chart and the list. */
+function Outage({ incident }: { incident: Incident }) {
+    return (
+        <section
+            aria-label={t('monitors.show.outage.label')}
+            className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-status-down/40 bg-status-down/10 px-5 py-4 text-sm"
+        >
+            <div className="grid min-w-0 flex-1 gap-0.5">
+                <p className="font-medium text-status-down">
+                    {t('monitors.show.outage.title', {
+                        duration: formatSpan(incident.started_at, new Date().toISOString()),
+                    })}
+                </p>
+                <p className="min-w-0 text-muted-foreground">
+                    <span className="font-mono text-xs whitespace-nowrap">
+                        {t('monitors.show.outage.since', { time: formatDateTime(incident.started_at) })}
+                    </span>
+                    {' · '}
+                    <span className="break-words">{incident.cause ?? t('monitors.show.incidents.unknown')}</span>
+                </p>
+            </div>
+            <Button variant="outline" size="sm" asChild>
+                <Link href={`/incidents/${incident.id}`}>
+                    {t('monitors.show.outage.view')} <ArrowRight />
+                </Link>
+            </Button>
+        </section>
+    );
+}
+
 function PlannedMaintenance({ windows }: { windows: MonitorMaintenance[] }) {
     return (
         <section
@@ -694,11 +737,11 @@ function Stat({ label, value, detail }: { label: string; value: string; detail?:
     return (
         <div className="rounded-xl border bg-card px-5 py-4">
             <dt className="text-xs font-medium tracking-wide text-subtle uppercase">{label}</dt>
-            <dd className="mt-1 flex items-baseline gap-2">
+            <dd className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                 <span
                     key={changes}
                     className={cn(
-                        'font-mono text-xl font-medium tabular-nums',
+                        'font-mono text-xl font-medium whitespace-nowrap tabular-nums',
                         changes > 0 && 'inline-block motion-safe:animate-tick',
                     )}
                 >

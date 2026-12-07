@@ -55,6 +55,42 @@ async fn incidents_are_listed_newest_first_across_monitors(app: Application) -> 
 }
 
 #[laravel::test]
+async fn incidents_can_be_narrowed_to_one_monitor_and_a_period(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let viewer = User::factory().viewer().create().await?;
+    let website = create!(Monitor::factory() { name: "Website" }).await?;
+    let api = create!(Monitor::factory() { name: "API" }).await?;
+    for (monitor, days_ago) in [(&website, 2), (&website, 20), (&api, 1)] {
+        create!(Incident {
+            monitor_id: monitor.id,
+            cause: "Timed out",
+            started_at: laravel::now().minus(days_ago.days()),
+            resolved_at: laravel::now().minus(days_ago.days()).plus(5.minutes()),
+        })
+        .await?;
+    }
+
+    app.get(format!("/incidents?monitor={}", website.id))
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .has_count("incidents", 2)
+        .equals("incidents.0.monitor.name", "Website")
+        .equals("monitor", website.id.to_string())
+        .has_count("monitors", 2)
+        .equals("monitors.0.name", "API");
+
+    app.get(format!("/incidents?monitor={}&period=7d", website.id))
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .has_count("incidents", 1)
+        .equals("period", "7d");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn an_incident_shows_the_checks_around_it(app: Application) -> laravel::Result<()> {
     app.freeze_time();
     let viewer = User::factory().viewer().create().await?;
