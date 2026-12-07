@@ -384,6 +384,11 @@
                 "title": "Down for {duration}",
                 "since": "Since {time}",
                 "view": "View incident"
+            },
+            "activity": {
+                "title": "Activity",
+                "all": "In the log",
+                "none": "Nothing has been logged about this monitor yet."
             }
         },
         "tags": {
@@ -1527,7 +1532,9 @@
             "period": "Period",
             "allTime": "All time",
             "search": "Search by name",
-            "clear": "Clear"
+            "clear": "Clear",
+            "about": "About {name}",
+            "removeSubject": "Show every subject again"
         },
         "levels": {
             "info": "Info",
@@ -1543,7 +1550,8 @@
             "time": "Time",
             "level": "Level",
             "event": "What happened",
-            "actor": "By"
+            "actor": "By",
+            "kind": "Kind"
         },
         "actors": {
             "system": "uppybase",
@@ -1579,7 +1587,11 @@
             "delivered": "Delivered",
             "team": "Team key",
             "incident_id": "Incident",
-            "truncated": "Details left out"
+            "truncated": "Details left out",
+            "format": "Format",
+            "openIncident": "Open the incident",
+            "yes": "Yes",
+            "no": "No"
         },
         "deleted": "deleted",
         "events": {
@@ -1691,6 +1703,59 @@
                 "settings_updated": "Changed the mail settings",
                 "settings_removed": "Removed the mail settings",
                 "tested": "Sent a test email"
+            },
+            "log": {
+                "downloaded": "Downloaded the log"
+            }
+        },
+        "live": "Live",
+        "kinds": {
+            "check": "Check",
+            "alert": "Alert",
+            "change": "Change",
+            "team": "Team",
+            "system": "System"
+        },
+        "days": {
+            "today": "Today",
+            "yesterday": "Yesterday"
+        },
+        "waiting": {
+            "one": "Show {count} new entry",
+            "other": "Show {count} new entries",
+            "many": "Show {count} or more new entries"
+        },
+        "download": {
+            "label": "Download",
+            "csv": "CSV",
+            "csvHint": "For a spreadsheet, one row per entry.",
+            "ndjson": "NDJSON",
+            "ndjsonHint": "For scripts and log tools, one JSON object per line."
+        },
+        "values": {
+            "alert": {
+                "monitor": {
+                    "down": "Monitor went down",
+                    "still_down": "Monitor is still down",
+                    "up": "Monitor recovered"
+                },
+                "certificate": {
+                    "expiring": "Certificate is expiring",
+                    "renewed": "Certificate was renewed"
+                },
+                "test": "Test notification"
+            },
+            "role": {
+                "admin": "Admin",
+                "viewer": "Viewer"
+            },
+            "access": {
+                "read": "Read only",
+                "write": "Read and write"
+            },
+            "format": {
+                "csv": "CSV",
+                "ndjson": "NDJSON"
             }
         }
     }

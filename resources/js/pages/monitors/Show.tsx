@@ -23,6 +23,7 @@ import { EnvironmentLabel } from '@/components/environment-label';
 import { DeleteMonitorDialog, checkNow, duplicateHref, togglePause, visitUrl } from '@/components/monitor-actions';
 import { filterHref } from '@/components/monitor-filters';
 import { ResponseChart } from '@/components/response-chart';
+import { logActor, LogSentence } from '@/components/log-entry';
 import { Segmented } from '@/components/segmented';
 import { StatusDot, displayStatus, statusLabel } from '@/components/status-dot';
 import { TagList } from '@/components/tag-chip';
@@ -58,6 +59,7 @@ import type {
     Bucket,
     CheckResult,
     Incident,
+    LogEntry,
     MonitorSettings,
     MonitorSummary,
     Range,
@@ -77,6 +79,8 @@ interface Props {
     incidents: Incident[];
     settings: MonitorSettings;
     maintenance: MonitorMaintenance[];
+    /** The latest log entries about the monitor; null for viewers, who cannot open the log. */
+    activity: LogEntry[] | null;
 }
 
 const ranges = (['24h', '7d', '30d'] as const).map((value) => ({ value, label: t(`monitors.show.range.${value}`) }));
@@ -84,8 +88,18 @@ const ranges = (['24h', '7d', '30d'] as const).map((value) => ({ value, label: t
 /** The server sends at most this many checks of a selected bucket. */
 const SELECTED_LIMIT = 200;
 
-export default function Show({ monitor, range, results, selected, timings, incidents, settings, maintenance }: Props) {
-    useLive(['monitor', 'results', 'selected', 'timings', 'incidents', 'maintenance']);
+export default function Show({
+    monitor,
+    range,
+    results,
+    selected,
+    timings,
+    incidents,
+    settings,
+    maintenance,
+    activity,
+}: Props) {
+    useLive(['monitor', 'results', 'selected', 'timings', 'incidents', 'maintenance', 'activity']);
 
     const [hovered, setHovered] = useState<number | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
@@ -338,6 +352,7 @@ export default function Show({ monitor, range, results, selected, timings, incid
                 <aside className={cn('grid items-start gap-3', hasStretch && 'md:grid-cols-2')}>
                     <Timing timings={timings} />
                     <Incidents incidents={incidents} />
+                    {activity && <Activity monitor={monitor} entries={activity} />}
                     <Details monitor={monitor} settings={settings} />
                 </aside>
             </div>
@@ -596,6 +611,53 @@ function Incidents({ incidents }: { incidents: Incident[] }) {
                                         })}
                                     </>
                                 )}
+                            </p>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </section>
+    );
+}
+
+/** What was done to the monitor and what it went through, for admins. The log has the rest. */
+function Activity({ monitor, entries }: { monitor: MonitorSummary; entries: LogEntry[] }) {
+    return (
+        <section className="rounded-xl border bg-card">
+            <div className="flex items-baseline justify-between gap-4 border-b px-5 py-3">
+                <h2 className="text-sm font-semibold">{t('monitors.show.activity.title')}</h2>
+                <Link
+                    href={`/logs?subject=${monitor.id}`}
+                    className="rounded-sm text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                    {t('monitors.show.activity.all')}
+                </Link>
+            </div>
+            {entries.length === 0 ? (
+                <p className="px-5 py-4 text-sm text-muted-foreground">{t('monitors.show.activity.none')}</p>
+            ) : (
+                <ul className="divide-y text-sm">
+                    {entries.map((entry) => (
+                        <li key={entry.id} className="grid gap-1 px-5 py-3">
+                            <div className="flex items-baseline gap-2.5">
+                                <StatusDot
+                                    status={
+                                        entry.level === 'error'
+                                            ? 'down'
+                                            : entry.level === 'warning'
+                                              ? 'degraded'
+                                              : 'paused'
+                                    }
+                                    still
+                                />
+                                <span className="min-w-0 flex-1 wrap-anywhere">
+                                    <LogSentence entry={entry} canOpen={false} />
+                                </span>
+                            </div>
+                            <p className="truncate pl-5 font-mono text-xs text-muted-foreground">
+                                <time dateTime={entry.created_at}>{formatDateTime(entry.created_at)}</time>
+                                {' · '}
+                                <span className="font-sans">{logActor(entry)}</span>
                             </p>
                         </li>
                     ))}

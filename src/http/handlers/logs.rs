@@ -1,3 +1,4 @@
+use laravel::db::Builder;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -20,6 +21,32 @@ pub struct IndexQuery {
     /// Part of the name of who did it or what it was about.
     #[validate(max_length(100))]
     search: Option<String>,
+    /// Only what happened to this one monitor, channel or other subject.
+    subject: Option<Uuid>,
+}
+
+impl IndexQuery {
+    /// The entries these filters leave, newest first.
+    pub fn entries(&self) -> Builder<LogEntry> {
+        let search = self.search.as_deref().map(str::trim).filter(|term| !term.is_empty());
+
+        LogEntry::query()
+            .filter(
+                self.tab
+                    .and_then(Tab::category)
+                    .map(|category| LogEntry::category.eq(category)),
+            )
+            .filter((self.tab == Some(Tab::Api)).then(|| LogEntry::actor_kind.eq(ActorKind::ApiKey)))
+            .filter(self.level.map(|level| LogEntry::level.eq(level)))
+            .filter(
+                self.period
+                    .map(|period| LogEntry::created_at.ge(laravel::now().minus(period.days().days()).timestamp())),
+            )
+            .filter(self.subject.map(|id| LogEntry::subject_id.eq(id)))
+            .filter(search.map(|term| LogEntry::actor_name.contains(term) | LogEntry::subject_name.contains(term)))
+            .order_by(LogEntry::created_at.desc())
+            .order_by(LogEntry::id.desc())
+    }
 }
 
 /// The categories of the log, and next to them everything that came in through an API key.
@@ -68,30 +95,15 @@ impl Period {
 }
 
 pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
-    let search = query.search.as_deref().map(str::trim).filter(|term| !term.is_empty());
-
-    let entries = LogEntry::query()
-        .filter(
-            query
-                .tab
-                .and_then(Tab::category)
-                .map(|category| LogEntry::category.eq(category)),
-        )
-        .filter((query.tab == Some(Tab::Api)).then(|| LogEntry::actor_kind.eq(ActorKind::ApiKey)))
-        .filter(query.level.map(|level| LogEntry::level.eq(level)))
-        .filter(
-            query
-                .period
-                .map(|period| LogEntry::created_at.ge(laravel::now().minus(period.days().days()).timestamp())),
-        )
-        .filter(search.map(|term| LogEntry::actor_name.contains(term) | LogEntry::subject_name.contains(term)))
-        .order_by(LogEntry::created_at.desc())
-        .order_by(LogEntry::id.desc())
-        .cursor_paginate(PER_PAGE)
-        .await?
-        .appends(&query);
+    let entries = query.entries().cursor_paginate(PER_PAGE).await?.appends(&query);
 
     let existing = existing_subjects(entries.items()).await?;
+    let subject = match query.subject {
+        Some(id) => subject_name(id)
+            .await?
+            .map(|name| serde_json::json!({ "id": id, "name": name })),
+        None => None,
+    };
     let retention = laravel::config().section::<Retention>().clone();
 
     Ok(inertia::render(
@@ -103,12 +115,25 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             level => query.level,
             period => query.period,
             search => query.search,
+            subject,
             retention => serde_json::json!({
                 "operational_days": retention.log_days.max(1),
                 "audit_days": retention.audit_log_days.max(1),
             }),
         },
     ))
+}
+
+/// The name the subject went by most recently, for the filter that narrows the log to it.
+async fn subject_name(id: Uuid) -> laravel::Result<Option<String>> {
+    let latest = LogEntry::query()
+        .filter(LogEntry::subject_id.eq(id))
+        .order_by(LogEntry::created_at.desc())
+        .order_by(LogEntry::id.desc())
+        .first()
+        .await?;
+
+    Ok(latest.and_then(|entry| entry.subject_name))
 }
 
 /// The subjects on this page that have a page of their own and are still there. An entry about

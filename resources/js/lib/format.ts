@@ -91,6 +91,32 @@ export function formatDateTime(timestamp: string): string {
     }).format(new Date(timestamp));
 }
 
+/** The time of day, for rows that sit under a heading with their date. */
+export function formatClock(timestamp: string): string {
+    return new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(
+        new Date(timestamp),
+    );
+}
+
+/** A key that is the same for every moment of one day in the reader's own time zone. */
+export function dayKey(timestamp: string): string {
+    const date = new Date(timestamp);
+
+    return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+/** The date as a heading: the weekday and day, with the year only when it is not this one. */
+export function formatDay(timestamp: string, now = new Date()): string {
+    const date = new Date(timestamp);
+
+    return new Intl.DateTimeFormat(locale(), {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+        year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+    }).format(date);
+}
+
 export function formatCount(count: number): string {
     return new Intl.NumberFormat(locale()).format(count);
 }
