@@ -7,6 +7,7 @@ use laravel::time::Timestamp;
 use crate::actions::probes::Outcome;
 use crate::actions::tags::{self, TagChoice};
 use crate::actions::{domains, engine, environments, groups, maintenance, rollups};
+use crate::automations::events::{self, EventType};
 use crate::events::{CertificateExpiring, CertificateRenewed, MonitorStatusChanged, MonitorStillDown};
 use crate::jobs::CheckMonitor;
 use crate::models::{CheckResult, HttpAuth, HttpProbe, Incident, Monitor, MonitorStatus, NotificationChannel, Probe};
@@ -347,49 +348,55 @@ pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<M
         .filter(|_| is_retrying)
         .map(|seconds| now.plus(seconds.seconds()));
 
-    let mut update = monitor
-        .update()
-        .consecutive_failures(failures)
-        .last_checked_at(now.clone())
-        .status(status)
-        .degraded(is_degraded);
+    // The change and the events that tell of it are written together, so flows never miss one or act on one that was rolled back...
+    db::transaction(async |_| {
+        let mut update = monitor
+            .update()
+            .consecutive_failures(failures)
+            .last_checked_at(now.clone())
+            .status(status)
+            .degraded(is_degraded);
 
-    // A check that could not read the certificate, such as one that never connected, keeps the last known date...
-    if let Some(expires_at) = connection.certificate_expires_at {
-        update = update.certificate_expires_at(expires_at);
-    }
-
-    if has_changed {
-        update = update.status_changed_at(now.clone());
-    }
-
-    if let Some(retry_at) = retry_at {
-        update = update.next_check_at(retry_at);
-    }
-
-    update.await?;
-
-    // Only a date read during this check counts; an older one may be of a certificate since replaced...
-    if let Some(expires_at) = connection.certificate_expires_at {
-        watch_certificate(&mut monitor, expires_at).await?;
-    }
-
-    if let Some(incident) = track_incident(&monitor, previous, outcome.message).await? {
-        MonitorStatusChanged {
-            monitor_id: monitor.id,
-            status: monitor.status,
-            incident_id: incident.id,
+        // A check that could not read the certificate, such as one that never connected, keeps the last known date...
+        if let Some(expires_at) = connection.certificate_expires_at {
+            update = update.certificate_expires_at(expires_at);
         }
-        .dispatch()
-        .await?;
-    } else if let Some(incident) = incident_due_a_reminder(&monitor).await? {
-        MonitorStillDown {
-            monitor_id: monitor.id,
-            incident_id: incident.id,
+
+        if has_changed {
+            update = update.status_changed_at(now.clone());
         }
-        .dispatch()
-        .await?;
-    }
+
+        if let Some(retry_at) = retry_at {
+            update = update.next_check_at(retry_at);
+        }
+
+        update.await?;
+
+        // Only a date read during this check counts; an older one may be of a certificate since replaced...
+        if let Some(expires_at) = connection.certificate_expires_at {
+            watch_certificate(&mut monitor, expires_at).await?;
+        }
+
+        if let Some(incident) = track_incident(&monitor, previous, outcome.message).await? {
+            MonitorStatusChanged {
+                monitor_id: monitor.id,
+                status: monitor.status,
+                incident_id: incident.id,
+            }
+            .dispatch()
+            .await?;
+        } else if let Some(incident) = incident_due_a_reminder(&monitor).await? {
+            MonitorStillDown {
+                monitor_id: monitor.id,
+                incident_id: incident.id,
+            }
+            .dispatch()
+            .await?;
+        }
+
+        Ok(())
+    })
+    .await?;
 
     Ok(monitor)
 }
@@ -410,6 +417,7 @@ async fn watch_certificate(monitor: &mut Monitor, expires_at: Timestamp) -> lara
             })
             .await?;
 
+            events::record(EventType::CertificateExpiring, monitor, None).await?;
             CertificateExpiring { monitor_id: monitor.id }.dispatch().await?;
         }
         (false, Some(_)) => {
@@ -418,6 +426,7 @@ async fn watch_certificate(monitor: &mut Monitor, expires_at: Timestamp) -> lara
             })
             .await?;
 
+            events::record(EventType::CertificateRenewed, monitor, None).await?;
             CertificateRenewed { monitor_id: monitor.id }.dispatch().await?;
         }
         _ => {}
@@ -510,6 +519,8 @@ async fn track_incident(
             })
             .await?;
 
+            events::record(EventType::MonitorDown, monitor, Some(&incident)).await?;
+
             Ok(Some(incident))
         }
         (MonitorStatus::Down, MonitorStatus::Up) => {
@@ -525,6 +536,8 @@ async fn track_incident(
             };
 
             update!(incident { resolved_at: now }).await?;
+
+            events::record(EventType::MonitorUp, monitor, Some(&incident)).await?;
 
             Ok(Some(incident))
         }
