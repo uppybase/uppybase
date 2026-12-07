@@ -80,8 +80,11 @@ impl TemplateKey {
 /// As long as a flow waits for a recovery it wants to announce: 90 days.
 pub const LONGEST_WAIT: u32 = 90 * 24 * 60 * 60;
 
-/// Builds a graph top to bottom: each node hangs off the one before it, by that node's main handle
-/// unless `branch` names another.
+/// Builds a graph left to right, the way the editor draws it: each node hangs off the one before it,
+/// by that node's main handle unless `branch` names another.
+const COLUMN: f64 = 320.0;
+const ROW: f64 = 160.0;
+
 #[derive(Default)]
 pub struct Chain {
     nodes: Vec<Node>,
@@ -92,24 +95,41 @@ pub struct Chain {
 
 impl Chain {
     pub fn add(&mut self, id: &str, kind: NodeKind, config: Option<Value>) -> &mut Self {
-        let row = self.nodes.len();
+        let from = self.tail.replace(id.to_owned());
+        let handle = from
+            .as_deref()
+            .map(|tail| self.handle.take().unwrap_or_else(|| main_handle(&self.nodes, tail)));
+        let position = from.as_deref().map_or_else(Position::default, |tail| self.after(tail));
+
         self.nodes.push(Node {
             id: id.to_owned(),
             kind: kind.name().to_owned(),
             version: kind.version(),
             config: config.unwrap_or_else(|| kind.default_config()),
-            position: Position {
-                x: 0.0,
-                y: row as f64 * 160.0,
-            },
+            position,
         });
 
-        if let Some(tail) = self.tail.replace(id.to_owned()) {
-            let handle = self.handle.take().unwrap_or_else(|| main_handle(&self.nodes, &tail));
+        if let (Some(tail), Some(handle)) = (from, handle) {
             self.connect(&tail, handle, id);
         }
 
         self
+    }
+
+    /// One column right of `source`, and one row lower for every branch that already leaves it.
+    fn after(&self, source: &str) -> Position {
+        let at = self
+            .nodes
+            .iter()
+            .find(|node| node.id == source)
+            .map(|node| node.position)
+            .unwrap_or_default();
+        let branches = self.edges.iter().filter(|edge| edge.source == source).count();
+
+        Position {
+            x: at.x + COLUMN,
+            y: at.y + branches as f64 * ROW,
+        }
     }
 
     /// The next node hangs off this handle of the last one.
@@ -132,14 +152,6 @@ impl Chain {
             source_handle: handle.to_owned(),
             target: target.to_owned(),
         });
-        self
-    }
-
-    /// Moves a node sideways, for one that sits on a side branch.
-    pub fn shift(&mut self, id: &str, x: f64) -> &mut Self {
-        if let Some(node) = self.nodes.iter_mut().find(|node| node.id == id) {
-            node.position.x = x;
-        }
         self
     }
 

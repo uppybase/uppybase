@@ -1793,10 +1793,11 @@
             "waited": "Waited",
             "matched": "Matched:",
             "monitor": "Monitor:",
-            "incident": "Incident",
+            "incident": "Cause:",
             "times": "Times:",
             "suppressed": "Held back to avoid flooding",
-            "reason": "Reason:"
+            "reason": "Reason:",
+            "nobody": "nobody"
         },
         "test": {
             "button": "Test",

@@ -10,7 +10,7 @@ const FLOWS: [(&str, &str, &str, &str); 4] = [
         "Down alerts",
         "monitor.down",
         "trigger.monitor_down",
-        r#",{"id":"remind","type":"action.remind","version":1,"config":{"targets":{"kind":"monitor_channels"},"interval_seconds":null,"max_times":null,"message":null},"position":{"x":0.0,"y":320.0}}],"edges":[{"id":"trigger.next-notify","source":"trigger","source_handle":"next","target":"notify"},{"id":"notify.next-remind","source":"notify","source_handle":"next","target":"remind"}]}"#,
+        r#",{"id":"remind","type":"action.remind","version":1,"config":{"targets":{"kind":"monitor_channels"},"interval_seconds":null,"max_times":null,"message":null},"position":{"x":640.0,"y":0.0}}],"edges":[{"id":"trigger.next-notify","source":"trigger","source_handle":"next","target":"notify"},{"id":"notify.next-remind","source":"notify","source_handle":"next","target":"remind"}]}"#,
     ),
     ("Recovery alerts", "monitor.up", "trigger.monitor_up", ONLY_NOTIFY),
     (
@@ -37,7 +37,7 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
         let version = laravel::str::uuid7();
         let trigger_row = laravel::str::uuid7();
         let graph = format!(
-            r#"{{"schema":1,"nodes":[{{"id":"trigger","type":"{trigger}","version":1,"config":{{"scope":{{"kind":"all"}}}},"position":{{"x":0.0,"y":0.0}}}},{{"id":"notify","type":"action.notify","version":1,"config":{{"targets":{{"kind":"monitor_channels"}},"message":null}},"position":{{"x":0.0,"y":160.0}}}}{rest}"#
+            r#"{{"schema":1,"nodes":[{{"id":"trigger","type":"{trigger}","version":1,"config":{{"scope":{{"kind":"all"}}}},"position":{{"x":0.0,"y":0.0}}}},{{"id":"notify","type":"action.notify","version":1,"config":{{"targets":{{"kind":"monitor_channels"}},"message":null}},"position":{{"x":320.0,"y":0.0}}}}{rest}"#
         );
 
         tx.query(AssertSqlSafe(format!(

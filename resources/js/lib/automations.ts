@@ -642,7 +642,11 @@ export function describeOutput(output: Record<string, unknown> | null): string[]
     }
 
     return Object.entries(output).map(([key, value]) => {
-        const text = Array.isArray(value) ? listNames(value.map(String), 3) : String(value);
+        const text = Array.isArray(value)
+            ? value.length === 0
+                ? t('automations.output.nobody')
+                : listNames(value.map(String), 3)
+            : String(value);
         const label = t(`automations.output.${key}` as MessageKey);
 
         return label === `automations.output.${key}` ? `${key.replaceAll('_', ' ')}: ${text}` : `${label} ${text}`;

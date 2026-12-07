@@ -117,7 +117,6 @@ impl RuleForm {
             chain.branch("resolved");
             chain.add("recovered", NodeKind::NotifyAlerted, None);
             chain.connect("wait", "resolved", "recovered");
-            chain.shift("recovered", 320.0);
         }
 
         chain.into_graph()
