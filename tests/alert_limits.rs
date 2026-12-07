@@ -511,3 +511,45 @@ async fn an_alert_is_tried_as_often_as_its_channel_says_and_then_marked_failed(
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_reminder_still_being_retried_when_its_incident_resolves_is_dropped(app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    let channel = NotificationChannel::factory().create().await?;
+    let monitor = Monitor::factory().create().await?;
+    let incident = create!(Incident {
+        monitor: &monitor,
+        cause: "Unexpected status 503",
+        started_at: laravel::now().timestamp().minus(10.minutes()),
+        resolved_at: laravel::now().timestamp(),
+    })
+    .await?;
+    let delivery = create!(AlertDelivery {
+        notification_channel_id: channel.id,
+        incident_id: incident.id,
+        kind: DeliveryKind::Reminder,
+        status: DeliveryStatus::Sent,
+        sent_at: laravel::now(),
+    })
+    .await?;
+    let alert = Alert {
+        event: "monitor.still_down".into(),
+        incident_id: Some(incident.id),
+        ..Alert::test()
+    };
+
+    app.job(SendAlert {
+        channel_id: channel.id,
+        alert,
+        delivery_id: Some(delivery.id),
+    })
+    .attempt(2)
+    .await
+    .assert_succeeded();
+
+    // A "still down" arriving after "up again" would say the opposite of what is true.
+    http.assert_sent_count(0);
+    assert!(AlertDelivery::find(delivery.id).await?.is_none());
+
+    Ok(())
+}
