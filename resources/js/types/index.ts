@@ -202,11 +202,21 @@ export interface MonitorSettings {
 
 export type ChannelKind = 'email' | 'slack' | 'discord' | 'telegram' | 'teams' | 'ntfy' | 'pagerduty' | 'webhook';
 
+/** At most `count` alerts per `window_seconds` on one channel; the rest are held and summed up once the window ends. */
+export interface ChannelRateLimit {
+    count: number;
+    window_seconds: number;
+}
+
 export interface Channel {
     id: string;
     name: string;
     kind: ChannelKind;
     enabled: boolean;
+    /** null holds nothing back on this channel. */
+    rate_limit: ChannelRateLimit | null;
+    /** How often one alert is tried before it counts as failed, 1 to 5. */
+    retry_attempts: number;
 }
 
 /** The flat shape the channel form sends; fields that don't apply to the chosen kind stay empty. */
@@ -223,6 +233,8 @@ export interface ChannelFormData {
     topic?: string | null;
     access_token?: string | null;
     routing_key?: string | null;
+    rate_limit: ChannelRateLimit | null;
+    retry_attempts: number;
 }
 
 export interface Toast {

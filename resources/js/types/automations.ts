@@ -166,7 +166,10 @@ export interface RunStep {
     status: StepStatus;
     /** The handle the step left by. */
     handle: string | null;
-    /** A short summary for the trace panel, such as `{ "sent_to": ["Ops Slack"] }` or `{ "would_send_to": [...] }` in a test. */
+    /**
+     * A short summary for the trace panel, such as `{ "sent_to": ["Ops Slack"] }` or `{ "would_send_to": [...] }` in a test.
+     * Alerts kept back by a limit appear as `{ "held": ["Ops mail"], "held_by": "channel_limit" | "flow_limit" | "global_limit" }`.
+     */
     output: Record<string, unknown> | null;
     error: string | null;
     started_at: string;
@@ -204,6 +207,10 @@ export interface Automation {
     origin: FlowOrigin;
     /** Stop runs when their incident resolves, unless a node waits with a connected `resolved` handle. */
     stop_on_resolve: boolean;
+    /** Alerts one run may send before further ones are held; null = no limit. */
+    max_alerts_per_run: number | null;
+    /** Runs this flow may start per hour; events beyond it are recorded as runs cancelled with reason `flow_limit`. null = no limit. */
+    max_runs_per_hour: number | null;
 }
 
 export interface FlowVersion {
@@ -321,4 +328,37 @@ export interface RuleProps {
     automation: { id: string; name: string } | null;
     rule: RuleForm;
     options: EditorOptions;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Alerting limits (settings/Alerting)
+// ---------------------------------------------------------------------------------------------
+
+export type HoldReason = 'channel_limit' | 'flow_limit' | 'global_limit';
+
+/** The install-wide brake: past it every alert is held, admins get one mail, and channels a summary. */
+export interface AlertingSettings {
+    /** null = no install-wide limit. */
+    max_alerts_per_hour: number | null;
+}
+
+/** settings/Alerting */
+export interface AlertingProps {
+    settings: AlertingSettings;
+    usage: {
+        /** Alerts sent in the last hour, across all channels. */
+        sent_last_hour: number;
+        /** Alerts held by any limit in the last 24 hours. */
+        held_last_day: { channel_limit: number; flow_limit: number; global_limit: number };
+        /** When the install-wide limit was last reached in the current hour, else null. */
+        tripped_at: string | null;
+    };
+    /** Per-channel limits at a glance, linking to each channel's form. */
+    channels: {
+        id: string;
+        name: string;
+        kind: import('@/types').ChannelKind;
+        rate_limit: import('@/types').ChannelRateLimit | null;
+        retry_attempts: number;
+    }[];
 }
