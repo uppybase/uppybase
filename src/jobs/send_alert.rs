@@ -3,6 +3,7 @@ use laravel::queue::{Attempt, Queueable, job};
 use laravel::str::Uuid;
 
 use crate::actions::alerts::{self, Alert};
+use crate::actions::logs::{self, Event};
 use crate::automations::limits::Limits;
 use crate::automations::notices;
 use crate::mail::Fallback;
@@ -27,11 +28,9 @@ impl SendAlert {
 
         // Turned off since the alert was recorded: nothing goes out, and the record should not say it did...
         if !channel.enabled {
-            return self
-                .mark_failed(&laravel::Error::msg(
-                    "The channel was turned off before the alert went out.",
-                ))
-                .await;
+            let error = laravel::Error::msg("The channel was turned off before the alert went out.");
+
+            return self.finish(&channel, Some(&error)).await;
         }
 
         if self.outlived_its_incident().await? {
@@ -39,7 +38,12 @@ impl SendAlert {
         }
 
         let Err(error) = alerts::deliver(&channel, &self.alert).await else {
-            return self.mark(DeliveryStatus::Sent, None).await;
+            // The alert is out, so failing the job over its record would only send it a second time.
+            if let Err(error) = self.finish(&channel, None).await {
+                laravel::report(error);
+            }
+
+            return Ok(());
         };
 
         if i64::from(attempt.number()) < i64::from(channel.retry_attempts) {
@@ -57,7 +61,10 @@ impl SendAlert {
     async fn failed(self, error: &laravel::Error) -> laravel::Result<()> {
         match NotificationChannel::find(self.channel_id).await? {
             Some(channel) => self.give_up(&channel, error).await,
-            None => self.mark_failed(error).await,
+            None => {
+                self.mark(DeliveryStatus::Failed, Some("The channel was deleted.".into()))
+                    .await
+            }
         }
     }
 
@@ -67,8 +74,19 @@ impl SendAlert {
             return Ok(());
         }
 
-        self.mark_failed(error).await?;
+        self.finish(channel, Some(error)).await?;
         let fallback = self.fall_back(channel).await?;
+
+        if let Fallback::SentTo(backup) | Fallback::HeldAt(backup) = &fallback {
+            logs::record(Event::AlertPassedToBackup)
+                .by_system()
+                .on(channel)
+                .with("alert", &self.alert.event)
+                .with("monitor", &self.alert.monitor)
+                .with("backup", backup)
+                .await?;
+        }
+
         notices::channel_failed(channel, &error.to_string(), fallback).await;
 
         Ok(())
@@ -109,8 +127,11 @@ impl SendAlert {
             team_id: failed.team_id,
             flow_run_id: failed.flow_run_id,
             node_id: failed.node_id.clone(),
-            notification_channel_id: backup.id,
+            notification_channel_id: Some(backup.id),
+            channel_name: backup.name.clone(),
+            channel_kind: backup.kind,
             incident_id: failed.incident_id,
+            event: failed.event.clone(),
             kind: failed.kind,
             status: if reason.is_some() {
                 DeliveryStatus::Held
@@ -119,7 +140,7 @@ impl SendAlert {
             },
             held_by: reason,
             backup_for_id: Some(failed.id),
-            sent_at: laravel::now(),
+            created_at: laravel::now(),
         })
         .await?;
 
@@ -175,8 +196,15 @@ impl SendAlert {
         Ok(())
     }
 
-    async fn mark_failed(&self, error: &laravel::Error) -> laravel::Result<()> {
-        self.mark(DeliveryStatus::Failed, Some(error.to_string())).await
+    /// Logs how the alert ended, and keeps that on its record.
+    async fn finish(&self, channel: &NotificationChannel, error: Option<&laravel::Error>) -> laravel::Result<()> {
+        let error = alerts::record(channel, &self.alert, error).await?;
+        let status = match error {
+            Some(_) => DeliveryStatus::Failed,
+            None => DeliveryStatus::Sent,
+        };
+
+        self.mark(status, error).await
     }
 
     async fn mark(&self, status: DeliveryStatus, error: Option<String>) -> laravel::Result<()> {

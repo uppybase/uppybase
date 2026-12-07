@@ -103,7 +103,7 @@ impl Limits {
             .max_alerts_per_hour
             .filter(|_| applies(HoldReason::GlobalLimit))
         {
-            let sent = sent().filter(AlertDelivery::sent_at.gt(now.minus(AN_HOUR.seconds())));
+            let sent = sent().filter(AlertDelivery::created_at.gt(now.minus(AN_HOUR.seconds())));
 
             if sent.count().await? + would_send >= at_least_zero(max) {
                 return Ok(Some(HoldReason::GlobalLimit));
@@ -120,8 +120,8 @@ impl Limits {
 
         if let Some(limit) = channel.rate_limit().filter(|_| applies(HoldReason::ChannelLimit)) {
             let since = now.minus(i64::from(limit.window_seconds).seconds());
-            let sent =
-                sent().filter(AlertDelivery::notification_channel_id.eq(channel.id) & AlertDelivery::sent_at.gt(since));
+            let sent = sent()
+                .filter(AlertDelivery::notification_channel_id.eq(channel.id) & AlertDelivery::created_at.gt(since));
             let would_send = self.would_send.iter().filter(|name| **name == channel.name).count() as u64;
 
             if sent.count().await? + would_send >= at_least_zero(limit.count) {
@@ -146,7 +146,7 @@ impl Limits {
             return Ok(());
         };
         // The summary counts from the alert that opened it, which was recorded before this moment...
-        let now = delivery.sent_at;
+        let now = delivery.created_at;
 
         let due_at = match reason {
             HoldReason::GlobalLimit => self.trip().await?.plus(AN_HOUR.seconds()),
@@ -295,10 +295,10 @@ async fn send_summary(mut summary: AlertSummary) -> laravel::Result<()> {
         .filter(
             AlertDelivery::notification_channel_id.eq(summary.notification_channel_id)
                 & AlertDelivery::status.eq(DeliveryStatus::Held)
-                & AlertDelivery::sent_at.ge(summary.starts_at)
-                & AlertDelivery::sent_at.le(now),
+                & AlertDelivery::created_at.ge(summary.starts_at)
+                & AlertDelivery::created_at.le(now),
         )
-        .order_by(AlertDelivery::sent_at.asc())
+        .order_by(AlertDelivery::created_at.asc())
         .order_by(AlertDelivery::id.asc())
         .get()
         .await?;
@@ -314,18 +314,22 @@ async fn send_summary(mut summary: AlertSummary) -> laravel::Result<()> {
         return Ok(());
     };
 
+    let alert = Alert::held_back(held.len(), &monitors_of(&held).await?)?;
     let delivery = create!(AlertDelivery {
         team_id: summary.team_id,
-        notification_channel_id: channel.id,
+        notification_channel_id: Some(channel.id),
+        channel_name: channel.name.clone(),
+        channel_kind: channel.kind,
+        event: alert.event.clone(),
         kind: DeliveryKind::Summary,
         status: DeliveryStatus::Queued,
-        sent_at: now,
+        created_at: now,
     })
     .await?;
 
     SendAlert {
         channel_id: channel.id,
-        alert: Alert::held_back(held.len(), &monitors_of(&held).await?)?,
+        alert,
         delivery_id: Some(delivery.id),
     }
     .dispatch()

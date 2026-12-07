@@ -3,6 +3,7 @@ use laravel::model::update;
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
+use crate::actions::logs::{self, Event};
 use crate::automations::scope;
 use crate::http::toast;
 use crate::models::{AlertDelivery, AlertingSettings, DeliveryKind, DeliveryStatus, HoldReason, NotificationChannel};
@@ -22,7 +23,7 @@ pub async fn edit() -> laravel::Result<Page> {
         .filter(
             AlertDelivery::status.is_in(DeliveryStatus::OUT)
                 & AlertDelivery::kind.ne(DeliveryKind::Summary)
-                & AlertDelivery::sent_at.gt(now.minus(1.hours())),
+                & AlertDelivery::created_at.gt(now.minus(1.hours())),
         )
         .count()
         .await?;
@@ -34,7 +35,7 @@ pub async fn edit() -> laravel::Result<Page> {
         ("global_limit", HoldReason::GlobalLimit),
     ] {
         let held = scope::deliveries()
-            .filter(AlertDelivery::held_by.eq(reason) & AlertDelivery::sent_at.gt(now.minus(1.days())))
+            .filter(AlertDelivery::held_by.eq(reason) & AlertDelivery::created_at.gt(now.minus(1.days())))
             .count()
             .await?;
 
@@ -87,6 +88,9 @@ pub async fn update(Valid(form): Valid<AlertingForm>) -> laravel::Result<Redirec
     })
     .await?;
 
+    logs::record(Event::AlertingSettingsUpdated)
+        .with("limit", settings.max_alerts_per_hour)
+        .await?;
     toast::success("alerting_settings_saved", "")?;
 
     Ok(Redirect::back())

@@ -193,6 +193,23 @@ export interface IncidentSummary extends Incident {
     monitor: Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target'>;
 }
 
+/** One step in the story of an incident, oldest first. */
+export type TimelineStep =
+    | { kind: 'failed_check'; at: string; message: string | null; first: boolean }
+    | { kind: 'down'; at: string; cause: string | null }
+    | {
+          kind: 'alert';
+          at: string;
+          event: string;
+          channel_name: string;
+          channel_kind: ChannelKind;
+          alert: 'alert' | 'reminder' | 'recovery' | 'escalation' | 'last_reminder';
+          status: 'queued' | 'sent' | 'failed' | 'held';
+          /** Why the channel could not be reached; only admins get it. */
+          error: string | null;
+      }
+    | { kind: 'recovered'; at: string };
+
 export interface MonitorSettings {
     timeout_seconds: number;
     retries: number;
@@ -261,6 +278,7 @@ export interface StatusPageSummary {
     published: boolean;
     monitors_count: number;
     custom_domain: string | null;
+    overall: OverallStatus;
 }
 
 export interface StatusPageFormData {
@@ -337,4 +355,25 @@ export interface ApiKey {
     created_at: string;
     created_by?: { name: string } | null;
     user?: { name: string } | null;
+}
+
+export type LogLevel = 'info' | 'warning' | 'error';
+
+/** One line of the log: what happened, who did it and what it was about. */
+export interface LogEntry {
+    id: string;
+    level: LogLevel;
+    category: 'check' | 'alert' | 'change' | 'team' | 'system';
+    /** A stable key such as `monitor.paused`, translated under `logs.events`. */
+    event: string;
+    actor_kind: 'user' | 'api_key' | 'system' | 'unknown';
+    actor_id: string | null;
+    actor_name: string | null;
+    subject_kind: string | null;
+    subject_id: string | null;
+    /** The name as it was when this happened; the subject may be renamed or gone since. */
+    subject_name: string | null;
+    ip: string | null;
+    context: Record<string, unknown>;
+    created_at: string;
 }

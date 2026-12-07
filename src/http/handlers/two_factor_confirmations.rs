@@ -3,6 +3,7 @@ use laravel::model::update;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
+use crate::actions::logs::{self, Event};
 use crate::http::handlers::security;
 use crate::http::toast;
 use crate::models::User;
@@ -36,6 +37,7 @@ pub async fn store(
     })
     .await?;
 
+    logs::record(Event::TwoFactorEnabled).await?;
     inertia::flash("recoveryCodes", &recovery_codes)?;
     toast::success("two_factor_enabled", &user.name)?;
 

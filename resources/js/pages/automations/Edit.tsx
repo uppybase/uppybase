@@ -42,7 +42,7 @@ import { Segmented } from '@/components/segmented';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
-import { Tooltip } from '@/components/ui/tooltip';
+import { WithTooltip } from '@/components/ui/tooltip';
 import { useAutosave } from '@/hooks/use-autosave';
 import { useGraphHistory } from '@/hooks/use-graph-history';
 import { useMediaQuery } from '@/hooks/use-media-query';
@@ -1107,7 +1107,7 @@ function ToolButton({
     children: ReactNode;
 }) {
     return (
-        <Tooltip content={label}>
+        <WithTooltip label={label}>
             <button
                 type="button"
                 aria-label={label}
@@ -1121,7 +1121,7 @@ function ToolButton({
             >
                 {children}
             </button>
-        </Tooltip>
+        </WithTooltip>
     );
 }
 

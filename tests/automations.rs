@@ -339,6 +339,17 @@ async fn publishing_makes_the_draft_live_and_turns_a_new_automation_on(app: Appl
         .flash("toast.name", "Escalate")
         .equals("automation.enabled", true)
         .equals("published.number", 1);
+    app.assert_database_has(
+        "log_entries",
+        json!({
+            "event": "automation.published",
+            "actor_id": admin.id,
+            "subject_kind": "automation",
+            "subject_id": flow.id,
+            "subject_name": "Escalate",
+        }),
+    )
+    .await;
 
     let flow = Flow::find_or_fail(flow.id).await?;
     let version = flows::published(&flow).await?.expect("a published version");
@@ -892,7 +903,7 @@ async fn a_run_shows_which_alert_went_to_a_backup_channel(app: Application) -> l
     let run = FlowRun::query().first_or_fail().await?;
     let delivery = AlertDelivery::query().first_or_fail().await?;
     // The backup was off when the outage began, so the alert went to Slack alone.
-    assert_eq!(delivery.notification_channel_id, slack.id);
+    assert_eq!(delivery.notification_channel_id, Some(slack.id));
     let mut backup = backup;
     update!(backup { enabled: true }).await?;
 

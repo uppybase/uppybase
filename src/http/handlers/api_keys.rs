@@ -4,6 +4,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
+use crate::actions::logs::{self, Event};
 use crate::http::toast;
 use crate::models::{ApiAccess, ApiKey, KeyLifetime, User};
 
@@ -74,7 +75,7 @@ pub async fn store(
     let token = ApiKey::generate_token();
     let user_id = (form.owner == KeyOwner::Personal).then_some(user.id);
 
-    create!(ApiKey {
+    let key = create!(ApiKey {
         user_id,
         created_by_id: user.id,
         name: &form.name,
@@ -84,6 +85,11 @@ pub async fn store(
         expires_at: form.lifetime.expires_at(),
     })
     .await?;
+    logs::record(Event::ApiKeyCreated)
+        .on(&key)
+        .with("access", key.access)
+        .with("team", key.is_team())
+        .await?;
 
     // The token exists only in this one response; afterwards only its hash is known...
     inertia::flash("apiKey", serde_json::json!({ "name": form.name, "token": token }))?;
@@ -97,8 +103,10 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, api_key: ApiKey) 
         return Err(laravel::abort(404));
     }
 
+    let entry = logs::record(Event::ApiKeyRevoked).on(&api_key);
     toast::success("api_key_deleted", &api_key.name)?;
     api_key.delete().await?;
+    entry.await?;
 
     Ok(redirect!(index))
 }

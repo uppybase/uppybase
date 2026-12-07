@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::actions::alerts::{Alert, Outage};
+use crate::actions::logs::{self, Event};
 use crate::actions::maintenance;
 use crate::automations::effects::{self, Purpose, Subject};
 use crate::automations::events::{EventType, Payload};
@@ -1180,6 +1181,14 @@ pub async fn end(
     .await?;
 
     if status == RunStatus::Failed && run.mode == RunMode::Live {
+        if let Some(flow) = Flow::find(run.flow_id).await? {
+            logs::record(Event::AutomationRunFailed)
+                .by_system()
+                .on(&flow)
+                .with("error", &error)
+                .await?;
+        }
+
         warn_if_silent(run, error.as_deref().unwrap_or("The run failed.")).await?;
     }
 

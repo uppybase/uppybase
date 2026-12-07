@@ -11,6 +11,7 @@ use laravel::str::Uuid;
 use laravel::stream::StreamExt;
 use laravel::validation::invalid;
 
+use crate::actions::logs::{self, Event};
 use crate::jobs::RunBackup;
 use crate::mail::{self, BackupFailed};
 use crate::models::{
@@ -78,6 +79,7 @@ pub async fn configure(settings: Settings) -> laravel::Result<BackupSettings> {
         scheduled_through: Some(laravel::now().timestamp()),
     })
     .await?;
+    logs::record(Event::BackupSettingsUpdated).await?;
 
     Ok(current)
 }
@@ -229,6 +231,17 @@ pub async fn run(backups: Vec<Backup>) -> laravel::Result<Vec<Backup>> {
                 .await?
             }
         }
+
+        let event = match backup.status {
+            BackupStatus::Completed => Event::BackupCreated,
+            _ => Event::BackupFailed,
+        };
+        logs::record(event)
+            .by_system()
+            .with("destination", backup.destination.label())
+            .with("file", backup.file_name())
+            .with("error", &backup.error)
+            .await?;
     }
 
     let is_kept_locally = backups
@@ -299,7 +312,10 @@ pub async fn restore(file: &Path) -> laravel::Result<()> {
         .await?
         .ensure_successful()?;
 
-    settle_restored().await
+    settle_restored().await?;
+
+    // The log came back as it was when the dump was made, so this is its first entry since.
+    logs::record(Event::BackupRestored).by_system().await
 }
 
 /// The disk a backup's dump is on, or `None` for an S3 backup whose bucket is no longer configured.

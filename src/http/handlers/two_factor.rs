@@ -4,6 +4,7 @@ use laravel::model::update;
 use laravel::prelude::*;
 use serde_json::json;
 
+use crate::actions::logs::{self, Event};
 use crate::http::handlers::security;
 use crate::http::toast;
 use crate::models::User;
@@ -47,6 +48,7 @@ pub async fn destroy(
 ) -> laravel::Result<Redirect> {
     user.disable_two_factor().await?;
 
+    logs::record(Event::TwoFactorDisabled).await?;
     toast::success("two_factor_disabled", &user.name)?;
 
     Ok(redirect!(security::show))

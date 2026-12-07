@@ -5,6 +5,7 @@ use laravel::time::{Timestamp, civil};
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
+use crate::actions::logs::{self, Event};
 use crate::actions::maintenance::{self as maintenance_actions, MaintenanceSettings, Schedule};
 use crate::http::handlers::status_pages::monitor_options;
 use crate::http::toast;
@@ -84,6 +85,7 @@ pub async fn create() -> laravel::Result<Page> {
 pub async fn store(Valid(form): Valid<MaintenanceWindowForm>) -> laravel::Result<Redirect> {
     let window = maintenance_actions::create(form.settings()?).await?;
 
+    logs::record(Event::MaintenanceCreated).on(&window).await?;
     toast::success("maintenance_created", &window.title)?;
 
     Ok(redirect!(index))
@@ -122,14 +124,17 @@ pub async fn update(
 ) -> laravel::Result<Redirect> {
     let window = maintenance_actions::update(maintenance_window, form.settings()?).await?;
 
+    logs::record(Event::MaintenanceUpdated).on(&window).await?;
     toast::success("maintenance_updated", &window.title)?;
 
     Ok(redirect!(index))
 }
 
 pub async fn destroy(maintenance_window: MaintenanceWindow) -> laravel::Result<Redirect> {
+    let entry = logs::record(Event::MaintenanceDeleted).on(&maintenance_window);
     toast::success("maintenance_deleted", &maintenance_window.title)?;
     maintenance_actions::delete(maintenance_window).await?;
+    entry.await?;
 
     Ok(redirect!(index))
 }

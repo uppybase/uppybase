@@ -39,7 +39,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
-import { Tooltip } from '@/components/ui/tooltip';
+import { WithTooltip } from '@/components/ui/tooltip';
 import type { SaveState } from '@/hooks/use-autosave';
 import { nodeTitle, plural } from '@/lib/automations';
 import { formatRelative } from '@/lib/format';
@@ -78,7 +78,7 @@ export function NameField({
     onChange: (name: string) => void;
 }) {
     return (
-        <Tooltip content={error}>
+        <WithTooltip label={error}>
             <input
                 value={value}
                 readOnly={readOnly}
@@ -90,7 +90,7 @@ export function NameField({
                 size={Math.max(8, Math.min(40, value.length + 1))}
                 className="min-w-0 truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-[15px] font-semibold outline-none hover:border-border focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-invalid:border-destructive"
             />
-        </Tooltip>
+        </WithTooltip>
     );
 }
 
@@ -243,13 +243,13 @@ export function VersionsMenu({
     return (
         <>
             <DropdownMenu>
-                <Tooltip content={t('automations.versions.label')}>
+                <WithTooltip label={t('automations.versions.label')}>
                     <DropdownMenuTrigger asChild>
                         <Button variant="ghost" size="icon-sm" aria-label={t('automations.versions.label')}>
                             <History />
                         </Button>
                     </DropdownMenuTrigger>
-                </Tooltip>
+                </WithTooltip>
                 <DropdownMenuContent align="end" className="w-72">
                     <DropdownMenuLabel>{t('automations.versions.label')}</DropdownMenuLabel>
                     {versions.length === 0 && (
@@ -344,13 +344,13 @@ export function SettingsPopover({
 
     return (
         <Popover>
-            <Tooltip content={t('automations.settings.label')}>
+            <WithTooltip label={t('automations.settings.label')}>
                 <PopoverTrigger asChild>
                     <Button variant="ghost" size="icon-sm" aria-label={t('automations.settings.label')}>
                         <Settings2 />
                     </Button>
                 </PopoverTrigger>
-            </Tooltip>
+            </WithTooltip>
             <PopoverContent align="end" className="grid w-96 gap-4 p-4">
                 <div className="grid gap-2">
                     <Label htmlFor="automation-description">{t('automations.settings.description')}</Label>
@@ -487,8 +487,8 @@ export function EnabledSwitch({
     onChange: (enabled: boolean) => void;
 }) {
     return (
-        <Tooltip
-            content={disabledReason ?? (enabled ? t('automations.enabled.onHint') : t('automations.enabled.offHint'))}
+        <WithTooltip
+            label={disabledReason ?? (enabled ? t('automations.enabled.onHint') : t('automations.enabled.offHint'))}
         >
             <label className="flex items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground">
                 <Switch
@@ -501,7 +501,7 @@ export function EnabledSwitch({
                     {enabled ? t('automations.enabled.on') : t('automations.enabled.off')}
                 </span>
             </label>
-        </Tooltip>
+        </WithTooltip>
     );
 }
 
@@ -532,7 +532,7 @@ export function PublishButton({
               : null;
 
     return (
-        <Tooltip content={reason}>
+        <WithTooltip label={reason}>
             {/* A disabled button gets no pointer events, so the tooltip hangs on a wrapper. */}
             <span
                 tabIndex={reason ? 0 : undefined}
@@ -543,6 +543,6 @@ export function PublishButton({
                     {t('automations.publish.button')}
                 </Button>
             </span>
-        </Tooltip>
+        </WithTooltip>
     );
 }

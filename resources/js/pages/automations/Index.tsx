@@ -9,7 +9,7 @@ import { RowActions } from '@/components/row-actions';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
-import { Tooltip } from '@/components/ui/tooltip';
+import { WithTooltip } from '@/components/ui/tooltip';
 import { AppLayout } from '@/layouts/app-layout';
 import { describeScope, nodeTitle, plural } from '@/lib/automations';
 import { formatCount, formatRelative } from '@/lib/format';
@@ -144,12 +144,12 @@ function Row({ automation }: { automation: AutomationSummary }) {
                     </span>
                 )}
                 {automation.has_unpublished_changes && automation.published_version !== null && (
-                    <Tooltip content={t('automations.status.unpublishedHint')}>
+                    <WithTooltip label={t('automations.status.unpublishedHint')}>
                         <span
                             className="size-2 rounded-full bg-status-degraded"
                             aria-label={t('automations.status.unpublished')}
                         />
-                    </Tooltip>
+                    </WithTooltip>
                 )}
             </div>
 
@@ -176,7 +176,7 @@ function Row({ automation }: { automation: AutomationSummary }) {
                 {formatCount(automation.runs_last_7_days)}
             </span>
 
-            <Tooltip content={canEnable ? null : t('automations.enabled.needsPublish')}>
+            <WithTooltip label={canEnable ? null : t('automations.enabled.needsPublish')}>
                 <span className="flex justify-end max-md:hidden">
                     <Switch
                         checked={enabled}
@@ -185,7 +185,7 @@ function Row({ automation }: { automation: AutomationSummary }) {
                         aria-label={t('automations.enabled.toggle', { name: automation.name })}
                     />
                 </span>
-            </Tooltip>
+            </WithTooltip>
 
             <div className="flex justify-end max-md:absolute max-md:right-4">
                 <RowActions label={t('automations.list.actions', { name: automation.name })}>

@@ -2,6 +2,7 @@ use laravel::inertia;
 use laravel::model::update;
 use laravel::prelude::*;
 
+use crate::actions::logs::{self, Event};
 use crate::http::handlers::security;
 use crate::http::handlers::two_factor::CurrentPassword;
 use crate::models::User;
@@ -23,6 +24,7 @@ pub async fn store(
     })
     .await?;
 
+    logs::record(Event::RecoveryCodesRegenerated).await?;
     inertia::flash("recoveryCodes", &recovery_codes)?;
 
     Ok(redirect!(security::show))

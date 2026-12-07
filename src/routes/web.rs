@@ -7,14 +7,16 @@ use crate::http::handlers::{
     accepted_invitations, alerting_settings, announcements, api_key_rotations, api_keys, api_reference,
     automation_activations, automation_publications, automation_rules, automation_runs, automation_test_runs,
     automation_version_restorations, automations, backup_bucket_tests, backup_downloads, backup_recovery_keys,
-    backup_settings, backups, command_palette, environments, group_pauses, groups, incidents, invitation_resends,
-    invitations, mail_settings, mail_settings_tests, maintenance_windows, monitor_checks, monitor_pauses, monitors,
+    backup_settings, backups, command_palette, dashboard, environments, group_pauses, groups, incidents,
+    invitation_resends, invitations, log_exports, logs, mail_settings, mail_settings_tests, maintenance_windows,
+    monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
+    monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors,
     notification_channel_tests, notification_channels, onboarding_dismissals, password_reset_links, password_resets,
     passwords, profile, public_status_pages, recovery_codes, security, sessions, settings, setup, setup_backups,
     setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags, two_factor, two_factor_challenges,
     two_factor_confirmations, user_two_factor, users,
 };
-use crate::http::middleware::require_admin;
+use crate::http::middleware::{identify_user, require_admin};
 
 pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -34,8 +36,9 @@ pub fn routes(route: &mut Router) {
         route.post("/join/{token}", accepted_invitations::store);
     });
 
-    route.middleware(Authenticate).group(|route| {
-        route.get("/", monitors::index);
+    route.middleware(Authenticate).middleware(identify_user).group(|route| {
+        route.get("/", dashboard::show);
+        route.get("/monitors", monitors::index);
         route.get("/monitors/{monitor}", monitors::show);
         route.get("/incidents", incidents::index);
         route.get("/incidents/{incident}", incidents::show);
@@ -94,6 +97,14 @@ fn admin_routes(route: &mut Router) {
     route.delete("/monitors/{monitor}/pause", monitor_pauses::destroy);
     route.post("/groups/{monitor_group}/pause", group_pauses::store);
     route.delete("/groups/{monitor_group}/pause", group_pauses::destroy);
+    route.delete("/monitor-selection", monitor_selections::destroy);
+    route.post("/monitor-selection/pause", monitor_selection_pauses::store);
+    route.delete("/monitor-selection/pause", monitor_selection_pauses::destroy);
+    route.put("/monitor-selection/group", monitor_selection_groups::update);
+    route.post("/monitor-selection/tags", monitor_selection_tags::store);
+
+    route.get("/logs", logs::index);
+    route.get("/logs/export", log_exports::show);
 
     route.get("/notifications", notification_channels::index);
     route.get("/notifications/create", notification_channels::create);
@@ -172,6 +183,10 @@ fn admin_routes(route: &mut Router) {
 
     route.get("/settings/alerting", alerting_settings::edit);
     route.put("/settings/alerting", alerting_settings::update);
+    route.get("/settings/import", monitor_imports::create);
+    route.post("/settings/import", monitor_imports::store);
+    route.post("/settings/import/preview", monitor_import_previews::store);
+    route.get("/settings/export", monitor_exports::show);
 
     route.get("/settings/mail", mail_settings::edit);
     route.put("/settings/mail", mail_settings::update);

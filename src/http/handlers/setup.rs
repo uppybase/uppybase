@@ -3,7 +3,9 @@ use laravel::hash::Password;
 use laravel::inertia::{self, props};
 use laravel::model::create;
 use laravel::prelude::*;
+use laravel::validation::ValidRequest;
 
+use crate::actions::logs::{self, Actor, Event};
 use crate::http::handlers::{sessions, setup_mail};
 use crate::models::{Role, User};
 
@@ -27,7 +29,7 @@ pub async fn create() -> laravel::Result<Response> {
     Ok(inertia::render("auth/Setup", props! {}).into_response())
 }
 
-pub async fn store(auth: Auth<User>, Valid(form): Valid<NewAdmin>) -> laravel::Result<Redirect> {
+pub async fn store(auth: Auth<User>, form: ValidRequest<NewAdmin>) -> laravel::Result<Redirect> {
     if is_complete().await? {
         return Ok(redirect!(sessions::create));
     }
@@ -41,6 +43,9 @@ pub async fn store(auth: Auth<User>, Valid(form): Valid<NewAdmin>) -> laravel::R
     })
     .await?;
 
+    logs::record(Event::SetupCompleted)
+        .by(Actor::user(&admin, form.request().ip()))
+        .await?;
     auth.login(&admin).await?;
 
     Ok(redirect!(setup_mail::edit))

@@ -4,6 +4,7 @@ use laravel::str::Uuid;
 use laravel::validation::Sometimes;
 use serde_json::{Value, json};
 
+use crate::actions::logs::{self, Event};
 use crate::actions::notification_channels::{self as channel_actions, ChannelSettings, Destination};
 use crate::http::toast;
 use crate::models::{ChannelKind, NotificationChannel, RateLimit};
@@ -81,6 +82,7 @@ pub async fn create() -> laravel::Result<Page> {
 pub async fn store(Valid(form): Valid<ChannelForm>) -> laravel::Result<Redirect> {
     let channel = channel_actions::create(form.settings()).await?;
 
+    logs::record(Event::ChannelCreated).on(&channel).await?;
     toast::success("channel_created", &channel.name)?;
 
     Ok(redirect!(index))
@@ -96,14 +98,17 @@ pub async fn edit(channel: NotificationChannel) -> laravel::Result<Page> {
 pub async fn update(channel: NotificationChannel, Valid(form): Valid<ChannelForm>) -> laravel::Result<Redirect> {
     let channel = channel_actions::update(channel, form.settings()).await?;
 
+    logs::record(Event::ChannelUpdated).on(&channel).await?;
     toast::success("channel_updated", &channel.name)?;
 
     Ok(redirect!(index))
 }
 
 pub async fn destroy(channel: NotificationChannel) -> laravel::Result<Redirect> {
+    let entry = logs::record(Event::ChannelDeleted).on(&channel);
     toast::success("channel_deleted", &channel.name)?;
     channel.delete().await?;
+    entry.await?;
 
     Ok(redirect!(index))
 }

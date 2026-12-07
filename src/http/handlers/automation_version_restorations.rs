@@ -1,5 +1,6 @@
 use laravel::prelude::*;
 
+use crate::actions::logs::{self, Event};
 use crate::automations::flows;
 use crate::http::handlers::automations::ensure_in_use;
 use crate::http::toast;
@@ -19,6 +20,10 @@ pub async fn store(
 
     flows::restore(&flow, &flow_version, Some(user.id)).await?;
 
+    logs::record(Event::AutomationRestored)
+        .on(&flow)
+        .with("version", flow_version.number)
+        .await?;
     toast::success("automation_restored", &flow.name)?;
 
     Ok(Redirect::back())

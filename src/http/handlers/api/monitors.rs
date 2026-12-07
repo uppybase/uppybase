@@ -4,6 +4,7 @@ use laravel::time::Timestamp;
 use laravel::validation::{Sometimes, invalid};
 use serde::Serialize;
 
+use crate::actions::logs::{self, Event};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
 use crate::actions::tags::TagChoice;
 use crate::http::handlers::heartbeats;
@@ -142,6 +143,7 @@ pub async fn index() -> laravel::Result<Json<Vec<MonitorResource>>> {
 
 pub async fn store(Valid(input): Valid<MonitorInput>) -> laravel::Result<(StatusCode, Json<MonitorResource>)> {
     let monitor = monitor_actions::create(input.settings(None)?).await?;
+    logs::record(Event::MonitorCreated).on(&monitor).await?;
 
     Ok((StatusCode::CREATED, Json(MonitorResource::new(monitor).await?)))
 }
@@ -153,12 +155,15 @@ pub async fn show(monitor: Monitor) -> laravel::Result<Json<MonitorResource>> {
 pub async fn update(monitor: Monitor, Valid(input): Valid<MonitorInput>) -> laravel::Result<Json<MonitorResource>> {
     let settings = input.settings(Some(&monitor.probe))?;
     let monitor = monitor_actions::update(monitor, settings).await?;
+    logs::record(Event::MonitorUpdated).on(&monitor).await?;
 
     Ok(Json(MonitorResource::new(monitor).await?))
 }
 
 pub async fn destroy(monitor: Monitor) -> laravel::Result<StatusCode> {
+    let entry = logs::record(Event::MonitorDeleted).on(&monitor);
     monitor_actions::delete(monitor).await?;
+    entry.await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -171,13 +176,19 @@ impl MonitorInput {
             None => self.probe,
         };
 
+        // The quick retry belongs to the default retries; retries someone chose wait the normal interval unless told otherwise.
+        let retry_interval_seconds = match self.retries {
+            Some(_) => self.retry_interval_seconds,
+            None => self.retry_interval_seconds.or(Some(15)),
+        };
+
         let settings = MonitorSettings {
             name: self.name,
             probe,
             interval_seconds: self.interval_seconds.unwrap_or(60),
             timeout_seconds: self.timeout_seconds.unwrap_or(10),
-            retries: self.retries.unwrap_or(0),
-            retry_interval_seconds: self.retry_interval_seconds,
+            retries: self.retries.unwrap_or(2),
+            retry_interval_seconds,
             reminder_minutes: self.reminder_minutes,
             degraded_after_ms: self.degraded_after_ms,
             certificate_warning_days: self.certificate_warning_days,

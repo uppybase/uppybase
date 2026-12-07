@@ -5,7 +5,7 @@ import { useState, type DragEvent } from 'react';
 import { nodeDragType } from '@/components/automations/flow-canvas';
 import { categoryStyles, nodeIcons } from '@/components/automations/node-meta';
 import { Button } from '@/components/ui/button';
-import { Tooltip } from '@/components/ui/tooltip';
+import { WithTooltip } from '@/components/ui/tooltip';
 import { categoryOrder, nodeDescription, nodeTitle } from '@/lib/automations';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -137,7 +137,7 @@ export function NodePalette({
                 aria-label={t('automations.palette.label')}
                 className="flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-card py-2"
             >
-                <Tooltip content={t('automations.palette.expand')} side="right">
+                <WithTooltip label={t('automations.palette.expand')} side="right">
                     <Button
                         variant="ghost"
                         size="icon-sm"
@@ -146,13 +146,13 @@ export function NodePalette({
                     >
                         <PanelLeftOpen />
                     </Button>
-                </Tooltip>
+                </WithTooltip>
                 <div className="my-1 h-px w-6 bg-border" />
                 {catalog.filter(isAvailable).map((definition) => {
                     const Icon = nodeIcons[definition.type];
 
                     return (
-                        <Tooltip key={definition.type} content={nodeTitle(definition.type)} side="right">
+                        <WithTooltip key={definition.type} label={nodeTitle(definition.type)} side="right">
                             <button
                                 type="button"
                                 draggable
@@ -166,7 +166,7 @@ export function NodePalette({
                             >
                                 <Icon className="size-4" />
                             </button>
-                        </Tooltip>
+                        </WithTooltip>
                     );
                 })}
             </nav>
@@ -186,7 +186,7 @@ export function NodePalette({
                         className="h-8 w-full rounded-md bg-transparent pr-2 pl-8 text-sm outline-none placeholder:text-muted-foreground focus-visible:bg-accent"
                     />
                 </div>
-                <Tooltip content={t('automations.palette.collapse')}>
+                <WithTooltip label={t('automations.palette.collapse')}>
                     <Button
                         variant="ghost"
                         size="icon-sm"
@@ -195,7 +195,7 @@ export function NodePalette({
                     >
                         <PanelLeftClose />
                     </Button>
-                </Tooltip>
+                </WithTooltip>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-2">
                 {categoryOrder.map((category) => {

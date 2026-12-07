@@ -40,7 +40,10 @@ async fn the_page_shows_the_limit_how_close_it_is_and_what_each_channel_takes(ap
     .await?;
     let delivery = |kind: DeliveryKind, held_by: Option<HoldReason>, minutes_ago: i64| {
         create!(AlertDelivery {
-            notification_channel_id: ops.id,
+            notification_channel_id: Some(ops.id),
+            channel_name: ops.name.clone(),
+            channel_kind: ops.kind,
+            event: "monitor.down",
             kind,
             status: if held_by.is_some() {
                 DeliveryStatus::Held
@@ -48,7 +51,7 @@ async fn the_page_shows_the_limit_how_close_it_is_and_what_each_channel_takes(ap
                 DeliveryStatus::Sent
             },
             held_by,
-            sent_at: laravel::now().timestamp().minus(minutes_ago.minutes()),
+            created_at: laravel::now().timestamp().minus(minutes_ago.minutes()),
         })
     };
     delivery(DeliveryKind::Alert, None, 5).await?;
@@ -62,10 +65,13 @@ async fn the_page_shows_the_limit_how_close_it_is_and_what_each_channel_takes(ap
     delivery(DeliveryKind::Alert, Some(HoldReason::GlobalLimit), 30).await?;
     // One still in the queue counts as sent, as it does towards the limit.
     create!(AlertDelivery {
-        notification_channel_id: ops.id,
+        notification_channel_id: Some(ops.id),
+        channel_name: ops.name.clone(),
+        channel_kind: ops.kind,
+        event: "monitor.down",
         kind: DeliveryKind::Alert,
         status: DeliveryStatus::Queued,
-        sent_at: laravel::now(),
+        created_at: laravel::now(),
     })
     .await?;
 

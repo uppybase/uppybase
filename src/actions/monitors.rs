@@ -4,6 +4,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
+use crate::actions::logs::{self, Event};
 use crate::actions::probes::Outcome;
 use crate::actions::tags::{self, TagChoice};
 use crate::actions::{domains, engine, environments, groups, maintenance, rollups};
@@ -380,6 +381,17 @@ pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<M
         }
 
         if let Some(incident) = track_incident(&monitor, previous, outcome.message).await? {
+            let event = match monitor.status {
+                MonitorStatus::Down => Event::MonitorDown,
+                _ => Event::MonitorRecovered,
+            };
+            logs::record(event)
+                .by_system()
+                .on(&monitor)
+                .with("incident_id", incident.id)
+                .with("cause", &incident.cause)
+                .await?;
+
             MonitorStatusChanged {
                 monitor_id: monitor.id,
                 status: monitor.status,
@@ -413,6 +425,12 @@ async fn watch_certificate(monitor: &mut Monitor, expires_at: Timestamp) -> lara
             .await?;
 
             events::record(EventType::CertificateExpiring, monitor, None).await?;
+            logs::record(Event::CertificateExpiring)
+                .by_system()
+                .on(&*monitor)
+                .with("expires_at", expires_at)
+                .await?;
+
             CertificateExpiring { monitor_id: monitor.id }.dispatch().await?;
         }
         (false, Some(_)) => {
@@ -422,6 +440,12 @@ async fn watch_certificate(monitor: &mut Monitor, expires_at: Timestamp) -> lara
             .await?;
 
             events::record(EventType::CertificateRenewed, monitor, None).await?;
+            logs::record(Event::CertificateRenewed)
+                .by_system()
+                .on(&*monitor)
+                .with("expires_at", expires_at)
+                .await?;
+
             CertificateRenewed { monitor_id: monitor.id }.dispatch().await?;
         }
         _ => {}

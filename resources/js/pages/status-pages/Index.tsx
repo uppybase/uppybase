@@ -2,10 +2,23 @@ import { Head, Link } from '@inertiajs/react';
 import { ExternalLink, Globe, PanelTop, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { StatusDot, type DisplayStatus } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
 import { AppLayout } from '@/layouts/app-layout';
 import { t } from '@/lib/i18n';
-import type { StatusPageSummary } from '@/types';
+import type { OverallStatus, StatusPageSummary } from '@/types';
+
+const dots: Record<OverallStatus, DisplayStatus> = {
+    operational: 'up',
+    partial_outage: 'degraded',
+    major_outage: 'down',
+    maintenance: 'maintenance',
+    unknown: 'pending',
+};
+
+function overallLabel(overall: OverallStatus): string {
+    return overall === 'maintenance' ? t('maintenance.public.overall') : t(`status.overall.${overall}`);
+}
 
 export default function Index({ pages }: { pages: StatusPageSummary[] }) {
     return (
@@ -38,6 +51,7 @@ export default function Index({ pages }: { pages: StatusPageSummary[] }) {
                         <li key={page.id} className="flex flex-wrap items-center gap-4 px-5 py-4">
                             <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-2">
+                                    <StatusDot status={dots[page.overall]} still />
                                     <span className="truncate font-medium">{page.name}</span>
                                     {!page.published && (
                                         <span className="rounded-full border px-1.5 text-[11px] text-muted-foreground">
@@ -45,16 +59,19 @@ export default function Index({ pages }: { pages: StatusPageSummary[] }) {
                                         </span>
                                     )}
                                 </div>
-                                <div className="flex flex-wrap items-center gap-x-3 font-mono text-xs text-muted-foreground">
-                                    <span>/status/{page.slug}</span>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-3 pl-[1.125rem] text-xs text-muted-foreground">
+                                    <span>{overallLabel(page.overall)}</span>
+                                    <span className="font-mono">/status/{page.slug}</span>
                                     {page.custom_domain && (
-                                        <span className="flex items-center gap-1">
+                                        <span className="flex items-center gap-1 font-mono">
                                             <Globe className="size-3" />
                                             https://{page.custom_domain}
                                         </span>
                                     )}
                                     <span className="text-subtle">
-                                        {t('statusPages.monitors', { count: page.monitors_count })}
+                                        {t(page.monitors_count === 1 ? 'statusPages.monitor' : 'statusPages.monitors', {
+                                            count: page.monitors_count,
+                                        })}
                                     </span>
                                 </div>
                             </div>

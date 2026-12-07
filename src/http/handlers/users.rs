@@ -3,6 +3,7 @@ use laravel::model::update;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
+use crate::actions::logs::{self, Event};
 use crate::http::toast;
 use crate::models::{Invitation, Role, User};
 
@@ -32,7 +33,15 @@ pub async fn update(mut user: User, Valid(form): Valid<RoleChange>) -> laravel::
         invalid!(role => "There must be at least one admin.");
     }
 
+    let has_changed = user.role != form.role;
     update!(user { role: form.role }).await?;
+
+    if has_changed {
+        logs::record(Event::UserRoleChanged)
+            .on(&user)
+            .with("role", form.role)
+            .await?;
+    }
 
     toast::success("user_updated", &user.name)?;
 
@@ -48,8 +57,10 @@ pub async fn destroy(Authenticated(current): Authenticated<User>, user: User) ->
         laravel::abort!(422, "There must be at least one admin.");
     }
 
+    let entry = logs::record(Event::UserRemoved).on(&user);
     toast::success("user_deleted", &user.name)?;
     user.delete().await?;
+    entry.await?;
 
     Ok(redirect!(index))
 }

@@ -1,6 +1,7 @@
 use laravel::model::{create, update};
 use laravel::validation::invalid;
 
+use crate::actions::logs::{self, Event};
 use crate::config::mail::{Encryption, Smtp};
 use crate::models::{MailConfig, MailProvider, MailSettings, MailgunRegion};
 
@@ -33,7 +34,7 @@ pub async fn save(choices: MailChoices) -> laravel::Result<MailSettings> {
         .delivery
         .config(choices.provider, stored.as_ref().map(|settings| &*settings.config))?;
 
-    match stored {
+    let settings = match stored {
         Some(mut settings) => {
             update!(settings {
                 from_address: choices.from_address,
@@ -42,7 +43,7 @@ pub async fn save(choices: MailChoices) -> laravel::Result<MailSettings> {
             })
             .await?;
 
-            Ok(settings)
+            settings
         }
         None => {
             create!(MailSettings {
@@ -50,14 +51,18 @@ pub async fn save(choices: MailChoices) -> laravel::Result<MailSettings> {
                 from_name: choices.from_name,
                 config,
             })
-            .await
+            .await?
         }
-    }
+    };
+    logs::record(Event::MailSettingsUpdated).await?;
+
+    Ok(settings)
 }
 
 /// Removes the stored settings, so mail follows `.env` again.
 pub async fn forget() -> laravel::Result<()> {
     MailSettings::query().delete().await?;
+    logs::record(Event::MailSettingsRemoved).await?;
 
     Ok(())
 }

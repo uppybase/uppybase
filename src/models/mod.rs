@@ -7,6 +7,7 @@ mod flow;
 mod flow_run;
 mod incident;
 mod invitation;
+mod log_entry;
 mod mail_settings;
 mod maintenance_window;
 mod monitor;
@@ -27,6 +28,7 @@ pub use flow::{Flow, FlowFactory, FlowOrigin, FlowTrigger, FlowVersion};
 pub use flow_run::{FlowRun, FlowRunStep, RunMode, RunStatus, StepStatus};
 pub use incident::Incident;
 pub use invitation::Invitation;
+pub use log_entry::{ActorKind, LogCategory, LogEntry, LogLevel};
 pub use mail_settings::{MailConfig, MailProvider, MailSettings, MailSettingsFactory, MailgunRegion};
 pub use maintenance_window::{
     DayOfWeek, Frequency, FrequencyKind, MaintenanceWindow, MaintenanceWindowFactory, Occurrence, Recurrence,

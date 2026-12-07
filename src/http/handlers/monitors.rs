@@ -10,23 +10,24 @@ use crate::actions::domains;
 use crate::actions::engine;
 use crate::actions::groups;
 use crate::actions::hosts;
+use crate::actions::logs::{self, Event, Subject};
 use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
-use crate::actions::onboarding;
 use crate::actions::tags::TagChoice;
 use crate::actions::uptime::{self, Bucket};
 use crate::http::handlers::heartbeats;
 use crate::http::toast;
 use crate::models::{
     CheckResult, DisplayStatus, DnsRecordType, HttpAuth, HttpHeader, HttpMethod, HttpProbe, Incident, JsonAssertion,
-    JsonOperator, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus, NotificationChannel,
-    Occurrence, Probe, ProbeKind, StatusRange, Tag, User,
+    JsonOperator, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus,
+    NotificationChannel, Occurrence, Probe, ProbeKind, StatusRange, Tag, User,
 };
 
 const BUCKET_SECONDS: i64 = 30 * 60;
 const BUCKETS: i64 = 48;
 const RECENT_RESULTS: u64 = 50;
 const SELECTED_RESULTS: u64 = 200;
+const ACTIVITY_LIMIT: u64 = 8;
 /// Two weeks leaves time to act on a renewal that should have happened by itself.
 const DEFAULT_CERTIFICATE_WARNING_DAYS: i32 = 14;
 const RECENT_INCIDENTS: u64 = 8;
@@ -109,8 +110,7 @@ struct Section {
     monitor_ids: Vec<Uuid>,
 }
 
-#[laravel::auth::page(home)]
-pub async fn index(Authenticated(user): Authenticated<User>, Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
+pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
     // Tags no monitor wears would only filter down to an empty page...
     let tags = Tag::query().has(Tag::monitors).order_by(Tag::name.asc()).get().await?;
     let groups = MonitorGroup::query()
@@ -174,7 +174,6 @@ pub async fn index(Authenticated(user): Authenticated<User>, Query(query): Query
         "monitors/Index",
         props! {
             engine => engine::health().await?,
-            onboarding => onboarding::progress(&user).await?,
             monitors,
             sections,
             tags,
@@ -187,7 +186,11 @@ pub async fn index(Authenticated(user): Authenticated<User>, Query(query): Query
     ))
 }
 
-pub async fn show(mut monitor: Monitor, Query(query): Query<ShowQuery>) -> laravel::Result<Page> {
+pub async fn show(
+    Authenticated(user): Authenticated<User>,
+    mut monitor: Monitor,
+    Query(query): Query<ShowQuery>,
+) -> laravel::Result<Page> {
     monitor
         .load((Monitor::tags, Monitor::group, Monitor::environment))
         .await?;
@@ -275,19 +278,39 @@ pub async fn show(mut monitor: Monitor, Query(query): Query<ShowQuery>) -> larav
             incidents,
             settings,
             maintenance,
+            activity => activity(&user, &monitor).await?,
         },
     ))
 }
 
+/// The latest of what happened to the monitor and who did it. The log is for admins, so viewers get none.
+async fn activity(user: &User, monitor: &Monitor) -> laravel::Result<Option<Vec<LogEntry>>> {
+    if !user.is_admin() {
+        return Ok(None);
+    }
+
+    let entries = LogEntry::query()
+        .filter(LogEntry::subject_kind.eq(Monitor::KIND) & LogEntry::subject_id.eq(monitor.id))
+        .order_by(LogEntry::created_at.desc())
+        .order_by(LogEntry::id.desc())
+        .limit(ACTIVITY_LIMIT)
+        .get()
+        .await?;
+
+    Ok(Some(entries))
+}
+
 #[laravel::input]
 #[validate(authenticated)]
+// The host is required for five kinds, and a `required_if` names one, so it is written out for each.
+#[allow(clippy::duplicated_attributes)]
 pub struct MonitorForm {
     #[validate(required, max_length(255))]
     name: String,
     kind: ProbeKind,
     #[validate(required, between(20, 86400))]
     interval_seconds: i32,
-    #[validate(required, between(1, 60))]
+    #[validate(required, between(1, 60), lt(interval_seconds).message("The timeout must be shorter than the interval."))]
     timeout_seconds: i32,
     #[serde(default)]
     #[validate(between(0, 10))]
@@ -301,7 +324,7 @@ pub struct MonitorForm {
     #[validate(between(1, 365))]
     certificate_warning_days: Option<i32>,
 
-    #[validate(url, max_length(2048))]
+    #[validate(required_if(kind, "http").message("The URL field is required."), url, max_length(2048), label = "URL")]
     url: Option<String>,
     method: Option<HttpMethod>,
     #[validate(max_items(20))]
@@ -309,11 +332,11 @@ pub struct MonitorForm {
     #[validate(max_length(10000))]
     body: Option<String>,
     auth_type: Option<AuthKind>,
-    #[validate(max_length(255))]
+    #[validate(required_if(auth_type, "basic").message("The username field is required."), max_length(255), label = "username")]
     auth_username: Option<String>,
     #[validate(max_length(255))]
     auth_password: Option<String>,
-    #[validate(max_length(4096))]
+    #[validate(required_if(auth_type, "bearer").message("The token field is required."), max_length(4096), label = "token")]
     auth_token: Option<String>,
     /// Codes and ranges separated by commas, such as `200-299, 401`.
     #[validate(max_length(255))]
@@ -330,10 +353,18 @@ pub struct MonitorForm {
     #[validate(max_length(255), required_with(json_path))]
     json_value: Option<String>,
     inverted: Option<bool>,
-    #[validate(max_length(255))]
+    #[validate(
+        required_if(kind, "tcp").message("The host field is required."),
+        required_if(kind, "ping").message("The host field is required."),
+        required_if(kind, "dns").message("The host field is required."),
+        required_if(kind, "certificate").message("The host field is required."),
+        required_if(kind, "domain").message("The host field is required."),
+        max_length(255)
+    )]
     host: Option<String>,
-    #[validate(between(1, 65535))]
+    #[validate(required_if(kind, "tcp").message("The port field is required."), between(1, 65535))]
     port: Option<u16>,
+    #[validate(required_if(kind, "dns").message("The record type field is required."))]
     record_type: Option<DnsRecordType>,
     #[validate(max_length(255))]
     expected: Option<String>,
@@ -434,6 +465,7 @@ pub async fn store(Valid(form): Valid<MonitorForm>) -> laravel::Result<Redirect>
     form.reject_unknown_host(&settings.probe, None).await?;
     let monitor = monitor_actions::create(settings).await?;
 
+    logs::record(Event::MonitorCreated).on(&monitor).await?;
     toast::success("monitor_created", &monitor.name)?;
 
     // A new push monitor lands on its edit page, the only place that shows the heartbeat URL...
@@ -477,14 +509,17 @@ pub async fn update(monitor: Monitor, Valid(form): Valid<MonitorForm>) -> larave
     form.reject_unknown_host(&settings.probe, Some(&monitor.probe)).await?;
     let monitor = monitor_actions::update(monitor, settings).await?;
 
+    logs::record(Event::MonitorUpdated).on(&monitor).await?;
     toast::success("monitor_updated", &monitor.name)?;
 
     Ok(redirect!(index))
 }
 
 pub async fn destroy(monitor: Monitor) -> laravel::Result<Redirect> {
+    let entry = logs::record(Event::MonitorDeleted).on(&monitor);
     toast::success("monitor_deleted", &monitor.name)?;
     monitor_actions::delete(monitor).await?;
+    entry.await?;
 
     Ok(redirect!(index))
 }

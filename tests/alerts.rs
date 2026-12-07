@@ -6,7 +6,10 @@ use app::automations::events::{self as flow_events, EventType};
 use app::events::{CertificateExpiring, CertificateRenewed, MonitorStatusChanged};
 use app::jobs::{CheckMonitor, MatchFlows, SendAlert};
 use app::mail::AlertMail;
-use app::models::{ChannelConfig, Incident, Monitor, MonitorStatus, NotificationChannel, User};
+use app::models::{
+    AlertDelivery, ChannelConfig, DeliveryKind, DeliveryStatus, Incident, Monitor, MonitorStatus, NotificationChannel,
+    User,
+};
 use laravel::http::client::{self, Request};
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -168,7 +171,7 @@ async fn the_form_saves_which_channels_a_monitor_alerts(app: Application) -> lar
             "notification_channel_ids": [chosen.id, laravel::str::uuid7()],
         }))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     assert!(!Monitor::find_or_fail(monitor.id).await?.alert_all_channels);
 
@@ -799,4 +802,90 @@ async fn changing_the_certificate_warning_is_not_mistaken_for_a_renewal(app: App
     events.assert_not_dispatched::<CertificateRenewed>();
 
     Ok(())
+}
+
+#[laravel::test]
+async fn an_alert_that_arrives_is_noted_on_its_incident(app: Application) -> laravel::Result<()> {
+    let _http = client::fake();
+    let monitor = create!(Monitor::factory() { status: MonitorStatus::Down }).await?;
+    let incident = create!(Incident {
+        monitor_id: monitor.id,
+        cause: "Timed out",
+        started_at: laravel::now(),
+    })
+    .await?;
+    let channel = create!(NotificationChannel::factory() { name: "Ops webhook" }).await?;
+    let delivery = queued(&channel, &incident).await?;
+
+    app.job(SendAlert {
+        channel_id: channel.id,
+        alert: Alert::for_incident(&monitor, &incident)?,
+        delivery_id: Some(delivery.id),
+    })
+    .await
+    .assert_succeeded();
+
+    let delivery = AlertDelivery::find_or_fail(delivery.id).await?;
+    assert_eq!(delivery.status, DeliveryStatus::Sent);
+    assert_eq!(delivery.error, None);
+    assert_eq!(AlertDelivery::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_alert_that_never_arrives_is_noted_without_the_channels_secret(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*", 500);
+    let monitor = create!(Monitor::factory() { status: MonitorStatus::Down }).await?;
+    let incident = create!(Incident {
+        monitor_id: monitor.id,
+        cause: "Timed out",
+        started_at: laravel::now(),
+    })
+    .await?;
+    let channel = NotificationChannel::factory()
+        .sending_to(ChannelConfig::Slack {
+            webhook_url: "https://hooks.slack.test/T1/secret".into(),
+        })
+        .create()
+        .await?;
+    let delivery = queued(&channel, &incident).await?;
+
+    app.job(SendAlert {
+        channel_id: channel.id,
+        alert: Alert::for_incident(&monitor, &incident)?,
+        delivery_id: Some(delivery.id),
+    })
+    .attempt(u32::try_from(channel.retry_attempts).unwrap_or(1))
+    .await
+    .assert_failed();
+
+    let delivery = AlertDelivery::find_or_fail(delivery.id).await?;
+    assert_eq!(delivery.status, DeliveryStatus::Failed);
+    let error = delivery.error.expect("the failure is kept");
+    assert!(error.contains("500"), "{error}");
+    assert!(!error.contains("hooks.slack.test"), "{error}");
+
+    // Deleting the channel keeps what happened on the incident.
+    let name = channel.name.clone();
+    channel.delete().await?;
+    let delivery = AlertDelivery::query().first_or_fail().await?;
+    assert_eq!(delivery.notification_channel_id, None);
+    assert_eq!(delivery.channel_name, name);
+
+    Ok(())
+}
+
+async fn queued(channel: &NotificationChannel, incident: &Incident) -> laravel::Result<AlertDelivery> {
+    create!(AlertDelivery {
+        notification_channel_id: Some(channel.id),
+        channel_name: channel.name.clone(),
+        channel_kind: channel.kind,
+        incident_id: Some(incident.id),
+        event: "monitor.down",
+        kind: DeliveryKind::Alert,
+        status: DeliveryStatus::Queued,
+        created_at: laravel::now(),
+    })
+    .await
 }

@@ -6,6 +6,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::actions::logs::{self, Event};
 use crate::automations::limits;
 use crate::http::handlers::{alerting_settings, monitors};
 use crate::mail::{self, AlertMail};
@@ -351,6 +352,50 @@ pub async fn deliver(channel: &NotificationChannel, alert: &Alert) -> laravel::R
     }
 
     Ok(())
+}
+
+/// Notes in the log that an alert reached the channel, or with `error` that it never did, and gives
+/// that error back as it may be kept: without the channel's secrets.
+pub async fn record(
+    channel: &NotificationChannel,
+    alert: &Alert,
+    error: Option<&laravel::Error>,
+) -> laravel::Result<Option<String>> {
+    let error = error.map(|error| without_secrets(&channel.config, &error.to_string()));
+    let event = match error {
+        Some(_) => Event::AlertFailed,
+        None => Event::AlertSent,
+    };
+    logs::record(event)
+        .by_system()
+        .on(channel)
+        .with("alert", &alert.event)
+        .with("monitor", &alert.monitor)
+        .with("error", &error)
+        .await?;
+
+    Ok(error)
+}
+
+// An HTTP error names the address it could not reach, and for most channels that address is the secret.
+fn without_secrets(config: &ChannelConfig, message: &str) -> String {
+    let secrets: Vec<&str> = match config {
+        ChannelConfig::Email { .. } => vec![],
+        ChannelConfig::Slack { webhook_url }
+        | ChannelConfig::Discord { webhook_url }
+        | ChannelConfig::Teams { webhook_url } => vec![webhook_url],
+        ChannelConfig::Telegram { bot_token, .. } => vec![bot_token],
+        ChannelConfig::Ntfy { access_token, .. } => access_token.iter().map(String::as_str).collect(),
+        ChannelConfig::Pagerduty { routing_key } => vec![routing_key],
+        ChannelConfig::Webhook { url } => vec![url],
+    };
+
+    secrets
+        .into_iter()
+        .filter(|secret| !secret.is_empty())
+        .fold(message.to_string(), |message, secret| {
+            message.replace(secret, "[hidden]")
+        })
 }
 
 async fn post(url: &str, body: serde_json::Value) -> laravel::Result<()> {

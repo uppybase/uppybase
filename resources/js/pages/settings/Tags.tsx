@@ -61,6 +61,11 @@ export default function Tags({ tags }: { tags: TagSummary[] }) {
                         <p className="text-sm font-medium">{t('tags.empty.title')}</p>
                         <p className="max-w-sm text-sm text-muted-foreground">{t('tags.empty.description')}</p>
                     </div>
+                    <TagDialog>
+                        <Button size="sm" variant="outline">
+                            <Plus /> {t('tags.new')}
+                        </Button>
+                    </TagDialog>
                 </div>
             ) : (
                 <ul className="divide-y rounded-xl border bg-card">
@@ -108,7 +113,7 @@ function MonitorCount({ tag }: { tag: TagSummary }) {
 
     return (
         <Link
-            href={`/?${new URLSearchParams({ tag: tag.name }).toString()}`}
+            href={`/monitors?${new URLSearchParams({ tag: tag.name }).toString()}`}
             aria-label={t('tags.count.show', { name: tag.name })}
             className="rounded-sm text-sm text-muted-foreground tabular-nums underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >

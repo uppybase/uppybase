@@ -122,25 +122,29 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
         })
         .await?;
 
+    // The incident timeline already keeps a row per alert; flows add what sent it, what kind of alert
+    // it was and where it stands, and alerts that belong to no incident, such as summaries.
     tx.schema()
-        .create("alert_deliveries", |table| {
-            table.uuid("id").primary();
+        .alter("alert_deliveries", |table| {
             table.uuid("team_id").nullable();
             table.uuid("flow_run_id").nullable();
             table.string("node_id").nullable();
-            table
-                .foreign_uuid("notification_channel_id")
-                .constrained()
-                .cascade_on_delete();
-            table.uuid("incident_id").nullable();
-            table.string("kind");
-            table.string("status");
-            table.text("error").nullable();
-            table.timestamp("sent_at");
+            table.uuid("incident_id").nullable().change();
+            table.string("kind").default("alert");
+            table.string("status").default("sent");
 
-            table.index(["notification_channel_id", "sent_at"]);
-            table.index("incident_id");
+            table.index(["notification_channel_id", "created_at"]);
             table.index("flow_run_id");
         })
-        .await
+        .await?;
+
+    tx.query(
+        "UPDATE alert_deliveries SET \
+         kind = CASE event WHEN 'monitor.still_down' THEN 'reminder' WHEN 'monitor.up' THEN 'recovery' ELSE 'alert' END, \
+         status = CASE WHEN error IS NULL THEN 'sent' ELSE 'failed' END",
+    )
+    .statement()
+    .await?;
+
+    Ok(())
 }

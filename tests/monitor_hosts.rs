@@ -31,7 +31,7 @@ async fn an_address_is_saved_without_a_lookup(app: Application) -> laravel::Resu
             .acting_as(&user)
             .json(http_form(url))
             .await
-            .assert_redirect_to("/");
+            .assert_redirect_to("/monitors");
     }
 
     app.post("/monitors")
@@ -46,7 +46,7 @@ async fn an_address_is_saved_without_a_lookup(app: Application) -> laravel::Resu
             "port": 5432,
         }))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     app.assert_database_count("monitors", 3).await;
 
@@ -91,7 +91,7 @@ async fn a_host_that_exists_is_saved(app: Application) -> laravel::Result<()> {
         .acting_as(&user)
         .json(http_form("https://example.com/health"))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     Ok(())
 }
@@ -113,7 +113,7 @@ async fn a_monitor_keeps_a_host_that_stopped_existing(app: Application) -> larav
         .acting_as(&user)
         .json(form)
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     assert_eq!(Monitor::query().first_or_fail().await?.name, "Renamed");
 

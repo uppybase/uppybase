@@ -114,10 +114,12 @@ pub async fn alerted_channels(incident_id: Uuid) -> laravel::Result<Vec<Notifica
     let alerted = scope::deliveries()
         .filter(AlertDelivery::incident_id.eq(incident_id) & AlertDelivery::status.is_in(DeliveryStatus::OUT))
         .pluck(AlertDelivery::notification_channel_id)
-        .await?;
+        .await?
+        .into_iter()
+        .flatten();
 
     NotificationChannel::query()
-        .filter(NotificationChannel::enabled.eq(true) & NotificationChannel::id.is_in(alerted))
+        .filter(NotificationChannel::enabled.eq(true) & NotificationChannel::id.is_in(alerted.collect::<Vec<_>>()))
         .get()
         .await
 }
@@ -184,6 +186,7 @@ async fn heard_of_the_outage(run: &FlowRun, would_send: &[String]) -> laravel::R
         )
         .pluck(AlertDelivery::notification_channel_id)
         .await
+        .map(|ids| ids.into_iter().flatten().collect())
 }
 
 /// Hands an alert to each channel and says what happened as the step's output. A live run writes a
@@ -238,8 +241,11 @@ pub async fn send(
             team_id: run.team_id,
             flow_run_id: Some(run.id),
             node_id: Some(node_id.to_owned()),
-            notification_channel_id: channel.id,
+            notification_channel_id: Some(channel.id),
+            channel_name: channel.name.clone(),
+            channel_kind: channel.kind,
             incident_id: run.incident_id,
+            event: alert.event.clone(),
             kind,
             status: if reason.is_some() {
                 DeliveryStatus::Held
@@ -247,7 +253,7 @@ pub async fn send(
                 DeliveryStatus::Queued
             },
             held_by: reason,
-            sent_at: laravel::now(),
+            created_at: laravel::now(),
         })
         .await?;
 

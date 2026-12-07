@@ -5,6 +5,7 @@ use laravel::str::Uuid;
 use laravel::validation::invalid;
 use serde_json::{Value, json};
 
+use crate::actions::logs::{self, Event};
 use crate::actions::tags;
 use crate::http::toast;
 use crate::models::{Tag, TagColor};
@@ -44,11 +45,12 @@ pub async fn store(Valid(form): Valid<TagForm>) -> laravel::Result<Redirect> {
     let name = form.name.trim();
     ensure_name_is_free(name, None).await?;
 
-    create!(Tag {
+    let tag = create!(Tag {
         name,
         color: form.color
     })
     .await?;
+    logs::record(Event::TagCreated).on(&tag).await?;
 
     toast::success("tag_created", name)?;
 
@@ -65,6 +67,7 @@ pub async fn update(mut tag: Tag, Valid(form): Valid<TagForm>) -> laravel::Resul
     })
     .await?;
 
+    logs::record(Event::TagUpdated).on(&tag).await?;
     toast::success("tag_updated", &tag.name)?;
 
     Ok(redirect!(index))
@@ -72,8 +75,10 @@ pub async fn update(mut tag: Tag, Valid(form): Valid<TagForm>) -> laravel::Resul
 
 /// Monitors keep running untouched; they only stop wearing the tag.
 pub async fn destroy(tag: Tag) -> laravel::Result<Redirect> {
+    let entry = logs::record(Event::TagDeleted).on(&tag);
     toast::success("tag_deleted", &tag.name)?;
     tag.delete().await?;
+    entry.await?;
 
     Ok(redirect!(index))
 }

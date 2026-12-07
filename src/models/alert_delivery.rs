@@ -4,6 +4,8 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::models::ChannelKind;
+
 /// One alert handed to one channel, or held back from it.
 #[model(table = "alert_deliveries")]
 pub struct AlertDelivery {
@@ -11,16 +13,25 @@ pub struct AlertDelivery {
     pub team_id: Option<Uuid>,
     pub flow_run_id: Option<Uuid>,
     pub node_id: Option<String>,
-    pub notification_channel_id: Uuid,
+    /// Empty once the channel is deleted; its name and kind stay behind.
+    #[serde(skip)]
+    pub notification_channel_id: Option<Uuid>,
+    pub channel_name: String,
+    pub channel_kind: ChannelKind,
     pub incident_id: Option<Uuid>,
+    /// `monitor.down`, `monitor.still_down`, `monitor.up` or another of the alert's events.
+    pub event: String,
     pub kind: DeliveryKind,
     pub status: DeliveryStatus,
     /// Which limit kept a held alert back.
     pub held_by: Option<HoldReason>,
+    /// Why the channel could not be reached; empty for an alert that arrived. May quote the channel's response.
+    #[serde(skip)]
     pub error: Option<String>,
     /// The delivery whose channel failed, when this one went to that channel's backup instead.
     pub backup_for_id: Option<Uuid>,
-    pub sent_at: Timestamp,
+    /// When the alert was handed to the channel or held back from it.
+    pub created_at: Timestamp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]

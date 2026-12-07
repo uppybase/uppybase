@@ -28,12 +28,12 @@ async fn a_monitor_can_be_created_in_a_new_or_existing_group(app: Application) -
         .acting_as(&admin)
         .json(ping_form("Router", json!(" Acme ")))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
     app.post("/monitors")
         .acting_as(&admin)
         .json(ping_form("Switch", json!("ACME")))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     let group = MonitorGroup::query().first_or_fail().await?;
     assert_eq!(group.name, "Acme");
@@ -57,7 +57,7 @@ async fn a_monitor_can_change_keep_and_leave_its_group(app: Application) -> lara
         .acting_as(&admin)
         .json(ping_form("Router", json!("globex")))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
     assert_eq!(group_name(monitor.id).await?.as_deref(), Some("Globex"));
 
     app.put(&url)
@@ -70,14 +70,14 @@ async fn a_monitor_can_change_keep_and_leave_its_group(app: Application) -> lara
             "timeout_seconds": 10,
         }))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
     assert_eq!(group_name(monitor.id).await?.as_deref(), Some("Globex"));
 
     app.put(&url)
         .acting_as(&admin)
         .json(ping_form("Router", json!("")))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
     assert_eq!(group_name(monitor.id).await?, None);
 
     app.put(&url)
@@ -135,7 +135,7 @@ async fn the_overview_shows_a_section_per_group_with_ungrouped_monitors_last(app
     let api = create!(Monitor::factory() { name: "API", group_id: Some(acme.id) }).await?;
     let backup = create!(Monitor::factory() { name: "Backup" }).await?;
 
-    app.get("/")
+    app.get("/monitors")
         .acting_as(&viewer)
         .await
         .assert_inertia()
@@ -163,7 +163,7 @@ async fn an_installation_without_groups_has_a_single_unnamed_section(app: Applic
     let api = create!(Monitor::factory() { name: "API", status: MonitorStatus::Up }).await?;
     let web = create!(Monitor::factory() { name: "Website", status: MonitorStatus::Up }).await?;
 
-    app.get("/")
+    app.get("/monitors")
         .acting_as(&viewer)
         .await
         .assert_inertia()
@@ -237,7 +237,7 @@ async fn a_group_reads_as_its_most_alarming_member(app: Application) -> laravel:
         }
     }
 
-    let response = app.get("/").acting_as(&viewer).await;
+    let response = app.get("/monitors").acting_as(&viewer).await;
     response.assert_inertia().has_count("sections", cases.len());
 
     for (index, (name, _, status)) in cases.iter().enumerate() {
@@ -259,7 +259,7 @@ async fn the_overview_filters_by_group(app: Application) -> laravel::Result<()> 
     create!(Monitor::factory() { name: "Shop", group_id: Some(globex.id) }).await?;
     create!(Monitor::factory() { name: "Backup" }).await?;
 
-    app.get("/?group=Acme")
+    app.get("/monitors?group=Acme")
         .acting_as(&viewer)
         .await
         .assert_inertia()
@@ -269,7 +269,7 @@ async fn the_overview_filters_by_group(app: Application) -> laravel::Result<()> 
         .has_count("sections", 1)
         .has_count("groups", 2);
 
-    app.get("/?group=gone")
+    app.get("/monitors?group=gone")
         .acting_as(&viewer)
         .await
         .assert_inertia()

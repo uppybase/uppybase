@@ -1,5 +1,11 @@
 {
+    "errors": {
+        "missing": "This page does not exist, or it was moved or removed.",
+        "other": "Something went wrong on our side. Try again in a moment.",
+        "home": "Back to the start"
+    },
     "nav": {
+        "dashboard": "Dashboard",
         "monitors": "Monitors",
         "account": "Account",
         "logout": "Log out",
@@ -12,7 +18,8 @@
         "menu": "Menu",
         "version": "Version {version}",
         "incidents": "Incidents",
-        "automations": "Automations"
+        "automations": "Automations",
+        "logs": "Logs"
     },
     "theme": {
         "label": "Theme",
@@ -375,7 +382,20 @@
             "latest": "Latest {count}",
             "checkNow": "Check now",
             "duplicate": "Duplicate",
-            "p95": "P95 {duration}"
+            "more": "More actions",
+            "p95": "P95 {duration}",
+            "repeats": "{count}× since {time}",
+            "outage": {
+                "label": "Current outage",
+                "title": "Down for {duration}",
+                "since": "Since {time}",
+                "view": "View incident"
+            },
+            "activity": {
+                "title": "Activity",
+                "all": "In the log",
+                "none": "Nothing has been logged about this monitor yet."
+            }
         },
         "tags": {
             "label": "Tags",
@@ -407,6 +427,51 @@
             "resume": "Resume all",
             "only": "Show only this group",
             "show": "Show every monitor in {name}"
+        },
+        "selection": {
+            "label": "Actions for the selected monitors",
+            "select": "Select {name}",
+            "selectGroup": "Select every monitor in {name}",
+            "selectAll": "Select every monitor",
+            "count": "{count} selected",
+            "all": "Select all {count}",
+            "clear": "Clear selection",
+            "tooMany": "Select at most {max} at once.",
+            "pause": "Pause",
+            "resume": "Resume",
+            "group": "Group",
+            "tag": "Tag",
+            "delete": "Delete",
+            "groupDialog": {
+                "title": {
+                    "one": "Move 1 monitor to a group",
+                    "other": "Move {count} monitors to a group"
+                },
+                "description": "Pick a group or type a new name. Leave it empty to take the monitors out of their group.",
+                "submit": "Move"
+            },
+            "tagDialog": {
+                "title": {
+                    "one": "Tag 1 monitor",
+                    "other": "Tag {count} monitors"
+                },
+                "label": "Tag",
+                "description": "The tag is added next to the tags the monitors already have.",
+                "placeholder": "production",
+                "hint": "Pick a tag or type a new name to create one.",
+                "submit": "Add tag"
+            },
+            "deleteDialog": {
+                "title": {
+                    "one": "Delete 1 monitor?",
+                    "other": "Delete {count} monitors?"
+                },
+                "description": "This removes the monitors and their check history. This cannot be undone.",
+                "submit": {
+                    "one": "Delete 1 monitor",
+                    "other": "Delete {count} monitors"
+                }
+            }
         },
         "environment": {
             "label": "Environment",
@@ -488,7 +553,7 @@
             "threshold": "Slow above {duration}"
         },
         "sort": {
-            "label": "Sort",
+            "current": "Sort: {sort}",
             "name": "Name",
             "status": "Needs attention first",
             "response": "Slowest first",
@@ -517,6 +582,11 @@
         "monitor_created": "{name} created",
         "monitor_updated": "{name} saved",
         "monitor_deleted": "{name} deleted",
+        "monitors_deleted": "Monitors deleted: {name}",
+        "monitors_paused": "Monitors paused: {name}. They will not be checked until resumed.",
+        "monitors_resumed": "Monitors resumed: {name}",
+        "monitors_grouped": "Monitors moved: {name}",
+        "monitors_tagged": "Monitors tagged: {name}",
         "channel_created": "{name} created",
         "channel_updated": "{name} saved",
         "channel_deleted": "{name} deleted",
@@ -574,7 +644,8 @@
         "automation_restored": "The draft of {name} was restored",
         "rule_created": "{name} created",
         "rule_updated": "{name} saved",
-        "alerting_settings_saved": "Alerting settings saved"
+        "alerting_settings_saved": "Alerting settings saved",
+        "monitors_imported": "Monitors imported: {name}"
     },
     "notifications": {
         "title": "Notifications",
@@ -677,7 +748,8 @@
         "view": "View page",
         "edit": "Edit",
         "draft": "Draft",
-        "monitors": "Monitors: {count}",
+        "monitor": "{count} monitor",
+        "monitors": "{count} monitors",
         "empty": {
             "title": "No status pages yet",
             "description": "Create a page to share the status of your services with customers or your team."
@@ -705,6 +777,8 @@
             "noMonitors": "Create a monitor first to add it to a page.",
             "order": "Order on the page",
             "orderHint": "Monitors in a group stay together, in the place of the group's first monitor. Monitors without a group come last.",
+            "up": "Move up",
+            "down": "Move down",
             "moveUp": "Move {name} up",
             "moveDown": "Move {name} down",
             "appearance": "Appearance",
@@ -873,6 +947,7 @@
             "unknown": "Status unknown"
         },
         "updated": "Updated {time}",
+        "affected": "Affected: {monitors}",
         "monitor": {
             "up": "Operational",
             "down": "Down",
@@ -1287,7 +1362,8 @@
         "apiKeys": "API keys",
         "security": "Security",
         "done": "Done",
-        "alerting": "Alerting"
+        "alerting": "Alerting",
+        "import": "Import & export"
     },
     "onboarding": {
         "title": "Getting started",
@@ -1331,6 +1407,19 @@
             "duration": "Duration"
         },
         "ongoing": "Ongoing",
+        "ongoingFor": "Ongoing · {duration}",
+        "filters": {
+            "label": "Filter incidents",
+            "monitor": "Monitor",
+            "allMonitors": "All monitors",
+            "period": "Period",
+            "allTime": "All time"
+        },
+        "periods": {
+            "7d": "Last 7 days",
+            "30d": "Last 30 days",
+            "90d": "Last 90 days"
+        },
         "unknown": "Check failed",
         "back": "Incidents",
         "latest": "Showing the latest {count}.",
@@ -1344,8 +1433,412 @@
             "checks": "Checks around the incident",
             "checksHint": "From ten minutes before it started to ten minutes after it ended.",
             "noChecks": "The checks of this incident are no longer kept.",
+            "chart": {
+                "title": "Response time around the incident",
+                "hint": "The shaded stretch is the outage.",
+                "failed": "Failed"
+            },
             "monitor": "View monitor",
-            "stillDown": "Still down"
+            "stillDown": "Still down",
+            "timeline": {
+                "title": "Timeline",
+                "firstFailure": "First failed check",
+                "retryFailed": "Retry failed",
+                "down": "Marked as down",
+                "recovered": "Recovered",
+                "recoveredAfter": "Down for {duration}",
+                "ongoing": "Still down",
+                "ongoingFor": "Down for {duration} so far",
+                "noAlerts": "No alerts were recorded for this incident.",
+                "queued": {
+                    "alert": "Alert to {channel} is being sent",
+                    "reminder": "Reminder to {channel} is being sent",
+                    "recovery": "Recovery to {channel} is being sent",
+                    "escalation": "Escalation to {channel} is being sent",
+                    "lastReminder": "Last reminder to {channel} is being sent"
+                },
+                "sent": {
+                    "alert": "Alert sent to {channel}",
+                    "reminder": "Reminder sent to {channel}",
+                    "recovery": "Recovery sent to {channel}",
+                    "escalation": "Escalation sent to {channel}",
+                    "lastReminder": "Last reminder sent to {channel}"
+                },
+                "failed": {
+                    "alert": "Alert to {channel} failed",
+                    "reminder": "Reminder to {channel} failed",
+                    "recovery": "Recovery to {channel} failed",
+                    "escalation": "Escalation to {channel} failed",
+                    "lastReminder": "Last reminder to {channel} failed"
+                },
+                "held": {
+                    "alert": "Alert to {channel} held back",
+                    "reminder": "Reminder to {channel} held back",
+                    "recovery": "Recovery to {channel} held back",
+                    "escalation": "Escalation to {channel} held back",
+                    "lastReminder": "Last reminder to {channel} held back"
+                },
+                "failedHint": "The channel could not be reached after all its tries.",
+                "heldHint": "An alert limit kept it back. The channel is told in a summary of what was held."
+            }
+        }
+    },
+    "dashboard": {
+        "title": "Dashboard",
+        "stats": {
+            "monitors": "Monitors",
+            "uptimeDay": "Uptime 24h",
+            "uptimeMonth": "Uptime 30 days",
+            "response": "Avg response 24h"
+        },
+        "attention": {
+            "title": "Needs attention",
+            "none": "All monitors are up.",
+            "down": "Down for {duration}",
+            "degraded": "Responding slowly"
+        },
+        "events": {
+            "title": "Last 24 hours",
+            "all": "All incidents",
+            "none": "Nothing went down in the last 24 hours.",
+            "down": "went down",
+            "recovered": "recovered"
+        },
+        "maintenance": {
+            "title": "Maintenance",
+            "all": "All maintenance",
+            "none": "No maintenance planned.",
+            "schedule": "Schedule maintenance",
+            "active": "In progress until {until}",
+            "starts": "Starts {time}",
+            "allMonitors": "All monitors",
+            "monitors": {
+                "one": "1 monitor",
+                "other": "{count} monitors"
+            }
+        }
+    },
+    "transfer": {
+        "title": "Import & export",
+        "description": "Move monitors between installations, or keep a copy of their setup.",
+        "export": {
+            "title": "Export",
+            "description": "A JSON file with every monitor and its settings, tags, group, environment and alert channels. Check history, incidents and secrets such as header values, passwords and tokens are left out.",
+            "count": {
+                "one": "1 monitor",
+                "other": "{count} monitors"
+            },
+            "none": "There are no monitors to export yet.",
+            "download": "Download JSON"
+        },
+        "import": {
+            "title": "Import",
+            "description": "Choose a file exported from uppybase, an Uptime Kuma backup (JSON), or UptimeRobot monitors as its bulk upload sheet (CSV) or its API returns them (JSON). You see what will happen before anything is created.",
+            "choose": "Choose file",
+            "another": "Choose another file",
+            "notJson": "This file is not valid JSON.",
+            "noMonitors": "This file holds no monitors.",
+            "tooMany": "A file may hold at most {max} monitors.",
+            "summary": "{new} to import · {exists} already there · {invalid} invalid",
+            "columns": {
+                "monitor": "Monitor",
+                "result": "What happens"
+            },
+            "verdict": {
+                "new": "Will be imported",
+                "exists": "Already exists, skipped",
+                "invalid": "Cannot be imported"
+            },
+            "unnamed": "Unnamed entry",
+            "secretsLeftOut": "Comes in without its header values, password or token. Add them after importing.",
+            "unknownChannels": "These alert channels do not exist here and are left out: {channels}",
+            "submit": {
+                "one": "Import 1 monitor",
+                "other": "Import {count} monitors"
+            },
+            "nothing": "Nothing to import",
+            "cancel": "Cancel",
+            "source": {
+                "label": "Read as: {source}",
+                "uppybase": "uppybase export",
+                "uptime_kuma": "Uptime Kuma backup",
+                "uptimerobot": "UptimeRobot monitors"
+            }
+        }
+    },
+    "logs": {
+        "title": "Logs",
+        "description": "What happened and who did it: actions, changes and what monitoring noticed.",
+        "tabs": {
+            "label": "Show",
+            "all": "All",
+            "check": "Checks",
+            "alert": "Alerts",
+            "change": "Changes",
+            "team": "Team",
+            "api": "API",
+            "system": "System"
+        },
+        "filters": {
+            "label": "Filter the log",
+            "level": "Level",
+            "allLevels": "All levels",
+            "period": "Period",
+            "allTime": "All time",
+            "search": "Search by name",
+            "clear": "Clear",
+            "about": "About {name}",
+            "removeSubject": "Show every subject again"
+        },
+        "levels": {
+            "info": "Info",
+            "warning": "Warning",
+            "error": "Error"
+        },
+        "periods": {
+            "24h": "Last 24 hours",
+            "7d": "Last 7 days",
+            "30d": "Last 30 days"
+        },
+        "columns": {
+            "time": "Time",
+            "level": "Level",
+            "event": "What happened",
+            "actor": "By",
+            "kind": "Kind"
+        },
+        "actors": {
+            "system": "uppybase",
+            "unknown": "Not signed in",
+            "api_key": "API key {name}"
+        },
+        "empty": {
+            "title": "Nothing logged yet",
+            "description": "Entries show up here from the moment something happens.",
+            "filtered": "Nothing matches these filters."
+        },
+        "pagination": {
+            "newer": "Newer",
+            "older": "Older"
+        },
+        "retention": "Entries about checks and alerts are kept for {operational} days, everything else for {audit} days.",
+        "details": {
+            "show": "Details",
+            "ip": "IP address",
+            "cause": "Cause",
+            "error": "Error",
+            "names": "Monitors",
+            "role": "Role",
+            "access": "Access",
+            "file": "File",
+            "destination": "Destination",
+            "group": "Group",
+            "alert": "Alert",
+            "monitor": "Monitor",
+            "expires_at": "Expires",
+            "step": "Step",
+            "count": "Count",
+            "delivered": "Delivered",
+            "team": "Team key",
+            "incident_id": "Incident",
+            "truncated": "Details left out",
+            "format": "Format",
+            "openIncident": "Open the incident",
+            "yes": "Yes",
+            "no": "No",
+            "backup": "Backup",
+            "reason": "Reason",
+            "limit": "Limit per hour",
+            "version": "Version",
+            "held": "Held back by"
+        },
+        "deleted": "deleted",
+        "events": {
+            "monitor": {
+                "down": "{subject} went down",
+                "recovered": "{subject} recovered",
+                "created": "Created monitor {subject}",
+                "updated": "Changed monitor {subject}",
+                "deleted": "Deleted monitor {subject}",
+                "paused": "Paused {subject}",
+                "resumed": "Resumed {subject}",
+                "checked": "Started a check of {subject}"
+            },
+            "certificate": {
+                "expiring": "The certificate of {subject} expires soon",
+                "renewed": "The certificate of {subject} was renewed"
+            },
+            "alert": {
+                "sent": "Alert sent to {subject}",
+                "failed": "Alert to {subject} failed",
+                "passed_to_backup": "{subject} could not deliver an alert and passed it to its backup",
+                "nobody_alerted": "Nobody was alerted that a monitor went down"
+            },
+            "monitors": {
+                "deleted": "Deleted {count} monitors",
+                "paused": "Paused {count} monitors",
+                "resumed": "Resumed {count} monitors",
+                "grouped": "Moved {count} monitors to another group",
+                "tagged": "Tagged {count} monitors",
+                "imported": "Imported {count} monitors",
+                "exported": "Exported the monitors"
+            },
+            "group": {
+                "created": "Created group {subject}",
+                "updated": "Changed group {subject}",
+                "deleted": "Deleted group {subject}",
+                "paused": "Paused group {subject}",
+                "resumed": "Resumed group {subject}"
+            },
+            "tag": {
+                "created": "Created tag {subject}",
+                "updated": "Changed tag {subject}",
+                "deleted": "Deleted tag {subject}"
+            },
+            "environment": {
+                "updated": "Changed environment {subject}",
+                "deleted": "Deleted environment {subject}"
+            },
+            "status_page": {
+                "created": "Created status page {subject}",
+                "updated": "Changed status page {subject}",
+                "deleted": "Deleted status page {subject}"
+            },
+            "announcement": {
+                "created": "Posted announcement {subject}",
+                "updated": "Changed announcement {subject}",
+                "deleted": "Deleted announcement {subject}"
+            },
+            "channel": {
+                "created": "Created channel {subject}",
+                "updated": "Changed channel {subject}",
+                "deleted": "Deleted channel {subject}",
+                "tested": "Sent a test notification to {subject}"
+            },
+            "maintenance": {
+                "created": "Planned maintenance {subject}",
+                "updated": "Changed maintenance {subject}",
+                "deleted": "Deleted maintenance {subject}"
+            },
+            "auth": {
+                "signed_in": "Signed in",
+                "sign_in_failed": "Failed sign-in for {subject}",
+                "signed_out": "Signed out",
+                "password_changed": "Changed their password",
+                "password_reset": "Reset the password of {subject}"
+            },
+            "two_factor": {
+                "enabled": "Turned on two-factor authentication",
+                "disabled": "Turned off two-factor authentication",
+                "reset": "Reset two-factor authentication for {subject}",
+                "recovery_codes_regenerated": "Made new recovery codes"
+            },
+            "invitation": {
+                "sent": "Invited {subject}",
+                "resent": "Sent the invitation to {subject} again",
+                "revoked": "Revoked the invitation of {subject}",
+                "accepted": "Accepted the invitation for {subject}"
+            },
+            "user": {
+                "role_changed": "Changed the role of {subject}",
+                "removed": "Removed {subject} from the team"
+            },
+            "api_key": {
+                "created": "Created API key {subject}",
+                "rotated": "Rotated API key {subject}",
+                "revoked": "Revoked API key {subject}",
+                "expiring": "API key {subject} expires soon"
+            },
+            "setup": {
+                "completed": "Finished setting up uppybase"
+            },
+            "backup": {
+                "created": "Backup made",
+                "failed": "Backup failed",
+                "restored": "A backup was restored",
+                "downloaded": "Downloaded a backup",
+                "settings_updated": "Changed the backup settings",
+                "recovery_key_revealed": "Revealed the backup recovery key"
+            },
+            "mail": {
+                "settings_updated": "Changed the mail settings",
+                "settings_removed": "Removed the mail settings",
+                "tested": "Sent a test email"
+            },
+            "log": {
+                "downloaded": "Downloaded the log"
+            },
+            "alerting": {
+                "limit_reached": "The alert limit was reached; alerts are held back",
+                "settings_updated": "Changed the alert limits"
+            },
+            "automation": {
+                "run_failed": "Automation {subject} failed",
+                "created": "Created automation {subject}",
+                "published": "Published automation {subject}",
+                "restored": "Restored an earlier version of {subject} as its draft",
+                "enabled": "Turned on automation {subject}",
+                "disabled": "Turned off automation {subject}",
+                "archived": "Archived automation {subject}"
+            },
+            "rule": {
+                "created": "Created alert rule {subject}",
+                "updated": "Changed alert rule {subject}"
+            }
+        },
+        "live": "Live",
+        "kinds": {
+            "check": "Check",
+            "alert": "Alert",
+            "change": "Change",
+            "team": "Team",
+            "system": "System"
+        },
+        "days": {
+            "today": "Today",
+            "yesterday": "Yesterday"
+        },
+        "waiting": {
+            "one": "Show {count} new entry",
+            "other": "Show {count} new entries",
+            "many": "Show {count} or more new entries"
+        },
+        "download": {
+            "label": "Download",
+            "csv": "CSV",
+            "csvHint": "For a spreadsheet, one row per entry.",
+            "ndjson": "NDJSON",
+            "ndjsonHint": "For scripts and log tools, one JSON object per line."
+        },
+        "values": {
+            "alert": {
+                "monitor": {
+                    "down": "Monitor went down",
+                    "still_down": "Monitor is still down",
+                    "up": "Monitor recovered",
+                    "reminders_stopped": "Reminders stopped"
+                },
+                "certificate": {
+                    "expiring": "Certificate is expiring",
+                    "renewed": "Certificate was renewed"
+                },
+                "test": "Test notification",
+                "alerts": {
+                    "held": "Summary of held alerts"
+                }
+            },
+            "role": {
+                "admin": "Admin",
+                "viewer": "Viewer"
+            },
+            "access": {
+                "read": "Read only",
+                "write": "Read and write"
+            },
+            "format": {
+                "csv": "CSV",
+                "ndjson": "NDJSON"
+            }
         }
     },
     "automations": {

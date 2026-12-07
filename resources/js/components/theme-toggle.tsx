@@ -1,6 +1,7 @@
 import { Monitor, Moon, Sun } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { WithTooltip } from '@/components/ui/tooltip';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -16,12 +17,14 @@ export function ThemeToggle() {
 
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label={t('theme.label')}>
-                    <Sun className="dark:hidden" />
-                    <Moon className="hidden dark:block" />
-                </Button>
-            </DropdownMenuTrigger>
+            <WithTooltip label={t('theme.label')}>
+                <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="icon-sm" aria-label={t('theme.label')}>
+                        <Sun className="dark:hidden" />
+                        <Moon className="hidden dark:block" />
+                    </Button>
+                </DropdownMenuTrigger>
+            </WithTooltip>
             <DropdownMenuContent align="end">
                 <DropdownMenuRadioGroup value={preference} onValueChange={(value) => choose(value as ThemePreference)}>
                     <DropdownMenuRadioItem value="light">

@@ -3,6 +3,7 @@ use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde_json::Value;
 
+use crate::actions::logs::{self, Event};
 use crate::automations::flows;
 use crate::automations::graph::{Scope, Targets};
 use crate::automations::options::EditorOptions;
@@ -55,6 +56,7 @@ pub async fn store(
         Err(issues) => return Err(refusal(&issues)),
     };
 
+    logs::record(Event::RuleCreated).on(&flow).await?;
     toast::success("rule_created", &flow.name)?;
 
     Ok(redirect!(automations::index))
@@ -80,6 +82,7 @@ pub async fn update(
         return Err(refusal(&issues));
     }
 
+    logs::record(Event::RuleUpdated).on(&flow).await?;
     toast::success("rule_updated", &flow.name)?;
 
     Ok(redirect!(automations::index))

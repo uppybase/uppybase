@@ -3,10 +3,17 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::actions::alerts::{self, Alert};
+use crate::actions::logs::{self, Event};
 use crate::models::NotificationChannel;
 
-pub async fn store(notification_channel: NotificationChannel) -> (StatusCode, Json<Value>) {
-    match alerts::deliver(&notification_channel, &Alert::test()).await {
+pub async fn store(notification_channel: NotificationChannel) -> laravel::Result<(StatusCode, Json<Value>)> {
+    let result = alerts::deliver(&notification_channel, &Alert::test()).await;
+    logs::record(Event::ChannelTested)
+        .on(&notification_channel)
+        .with("delivered", result.is_ok())
+        .await?;
+
+    Ok(match result {
         Ok(()) => (StatusCode::OK, Json(json!({ "delivered": true }))),
         Err(error) => (
             StatusCode::BAD_GATEWAY,
@@ -14,7 +21,7 @@ pub async fn store(notification_channel: NotificationChannel) -> (StatusCode, Js
                 "message": format!("The test notification could not be delivered: {}.", reason(&error)),
             })),
         ),
-    }
+    })
 }
 
 // Delivery errors quote the destination URL, which holds the channel's secret, so only their kind is passed on...

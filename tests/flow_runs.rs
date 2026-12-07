@@ -125,7 +125,7 @@ async fn a_run_alerts_the_monitors_channels_and_keeps_a_trace(app: Application) 
     assert_eq!(delivery.kind, DeliveryKind::Alert);
     assert_eq!(delivery.status, DeliveryStatus::Queued);
     assert_eq!(delivery.incident_id, Some(incident.id));
-    assert_eq!(delivery.notification_channel_id, channel.id);
+    assert_eq!(delivery.notification_channel_id, Some(channel.id));
 
     let steps = run.steps().order_by(FlowRunStep::started_at.asc()).get().await?;
     let trace: Vec<(&str, StepStatus, Option<&str>)> = steps

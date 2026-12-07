@@ -1,6 +1,7 @@
 use laravel::prelude::*;
 
 use crate::actions::announcements::{self as announcement_actions, AnnouncementSettings};
+use crate::actions::logs::{self, Event};
 use crate::http::toast;
 use crate::models::{Announcement, AnnouncementLevel, StatusPage};
 
@@ -18,6 +19,7 @@ pub struct AnnouncementForm {
 pub async fn store(status_page: StatusPage, Valid(form): Valid<AnnouncementForm>) -> laravel::Result<Redirect> {
     let announcement = announcement_actions::create(&status_page, form.settings()).await?;
 
+    logs::record(Event::AnnouncementCreated).on(&announcement).await?;
     toast::success("announcement_created", &announcement.title)?;
 
     Ok(Redirect::back())
@@ -31,6 +33,7 @@ pub async fn update(
     ensure_on_page(&status_page, &announcement)?;
     let announcement = announcement_actions::update(&status_page, announcement, form.settings()).await?;
 
+    logs::record(Event::AnnouncementUpdated).on(&announcement).await?;
     toast::success("announcement_updated", &announcement.title)?;
 
     Ok(Redirect::back())
@@ -38,8 +41,10 @@ pub async fn update(
 
 pub async fn destroy(status_page: StatusPage, announcement: Announcement) -> laravel::Result<Redirect> {
     ensure_on_page(&status_page, &announcement)?;
+    let entry = logs::record(Event::AnnouncementDeleted).on(&announcement);
     toast::success("announcement_deleted", &announcement.title)?;
     announcement_actions::delete(&status_page, announcement).await?;
+    entry.await?;
 
     Ok(Redirect::back())
 }

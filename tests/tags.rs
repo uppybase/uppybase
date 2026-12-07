@@ -32,7 +32,7 @@ async fn a_monitor_can_be_created_with_new_tags(app: Application) -> laravel::Re
             json!([{ "name": "network", "color": "cyan" }, { "name": " office " }, { "name": "Network" }]),
         ))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     let monitor = Monitor::query().first_or_fail().await?;
     assert_eq!(tag_names(monitor.id).await?, ["network", "office"]);
@@ -62,7 +62,7 @@ async fn updating_reuses_existing_tags_and_keeps_unused_ones(app: Application) -
             json!([{ "name": "Production", "color": "orange" }, { "name": "eu" }]),
         ))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     assert_eq!(tag_names(monitor.id).await?, ["eu", "production"]);
     assert_eq!(tag_names(other.id).await?, ["production"]);
@@ -92,7 +92,7 @@ async fn a_form_without_tags_leaves_them_alone_and_too_long_names_are_rejected(
             "timeout_seconds": 10,
         }))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
     assert_eq!(tag_names(monitor.id).await?, ["edge"]);
 
     app.put(format!("/monitors/{}", monitor.id))
@@ -117,7 +117,7 @@ async fn deleting_a_monitor_keeps_its_tags(app: Application) -> laravel::Result<
     app.delete(format!("/monitors/{}", monitor.id))
         .acting_as(&user)
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     app.assert_model_exists(&shared).await;
     app.assert_model_exists(&own).await;
@@ -136,7 +136,7 @@ async fn the_overview_shows_tags_and_filters_by_one(app: Application) -> laravel
     api.tags().attach([&production, &staging]).await?;
     web.tags().attach(&staging).await?;
 
-    app.get("/")
+    app.get("/monitors")
         .acting_as(&user)
         .await
         .assert_inertia()
@@ -148,7 +148,7 @@ async fn the_overview_shows_tags_and_filters_by_one(app: Application) -> laravel
         .equals("monitors.0.tags.0.name", "production")
         .equals("monitors.0.tags.0.color", "pink");
 
-    app.get("/?tag=production")
+    app.get("/monitors?tag=production")
         .acting_as(&user)
         .await
         .assert_inertia()
@@ -157,7 +157,7 @@ async fn the_overview_shows_tags_and_filters_by_one(app: Application) -> laravel
         .equals("monitors.0.name", "API")
         .has_count("tags", 2);
 
-    app.get("/?tag=gone")
+    app.get("/monitors?tag=gone")
         .acting_as(&user)
         .await
         .assert_inertia()

@@ -122,6 +122,39 @@ async fn a_monitor_can_be_created_read_updated_and_deleted(app: Application) -> 
 }
 
 #[laravel::test]
+async fn a_monitor_retries_twice_unless_told_otherwise(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = token_for(&user).await?;
+    let probe = json!({ "type": "ping", "host": "db.internal" });
+
+    app.post("/api/v1/monitors")
+        .token(&token)
+        .json(json!({ "name": "Default", "probe": probe }))
+        .await
+        .assert_created()
+        .assert_json_path("retries", 2)
+        .assert_json_path("retry_interval_seconds", 15);
+
+    app.post("/api/v1/monitors")
+        .token(&token)
+        .json(json!({ "name": "Strict", "probe": probe, "retries": 0 }))
+        .await
+        .assert_created()
+        .assert_json_path("retries", 0)
+        .assert_json_path("retry_interval_seconds", json!(null));
+
+    app.post("/api/v1/monitors")
+        .token(&token)
+        .json(json!({ "name": "Patient", "probe": probe, "retries": 3, "retry_interval_seconds": 30 }))
+        .await
+        .assert_created()
+        .assert_json_path("retries", 3)
+        .assert_json_path("retry_interval_seconds", 30);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn tags_and_alert_channels_round_trip(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let token = token_for(&user).await?;

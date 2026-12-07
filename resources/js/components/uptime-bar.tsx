@@ -21,6 +21,9 @@ export function UptimeBar({ buckets, label, className, hovered: linked, onHover,
     const isLinked = onHover !== undefined;
     const hovered = isLinked ? (linked ?? null) : own;
     const setHovered = onHover ?? setOwn;
+    const firstChecked = buckets.findIndex((bucket) => bucket.checks > 0);
+    // Buckets from before the first check are history the monitor never had, not a gap in it.
+    const isBeforeHistory = (index: number) => firstChecked === -1 || index < firstChecked;
 
     return (
         <div className={cn('relative', className)} onPointerLeave={() => setHovered(null)}>
@@ -32,7 +35,7 @@ export function UptimeBar({ buckets, label, className, hovered: linked, onHover,
                         onClick={onSelect && (() => onSelect(index))}
                         className={cn(
                             'flex-1 rounded-[2px] transition-[opacity,transform] duration-150 motion-reduce:transition-none',
-                            color(bucket),
+                            isBeforeHistory(index) ? 'bg-border/40' : color(bucket),
                             hovered !== null && hovered !== index && 'opacity-40',
                             hovered === index && 'scale-y-115',
                             onSelect && 'cursor-pointer',

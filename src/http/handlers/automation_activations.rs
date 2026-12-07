@@ -1,6 +1,7 @@
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
+use crate::actions::logs::{self, Event};
 use crate::automations::flows;
 use crate::http::handlers::automations::ensure_in_use;
 use crate::http::toast;
@@ -15,6 +16,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, mut flow: Flow) -> 
 
     flows::enable(&mut flow, true, Some(user.id)).await?;
 
+    logs::record(Event::AutomationEnabled).on(&flow).await?;
     toast::success("automation_enabled", &flow.name)?;
 
     Ok(Redirect::back())
@@ -26,6 +28,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, mut flow: Flow) -
 
     flows::enable(&mut flow, false, Some(user.id)).await?;
 
+    logs::record(Event::AutomationDisabled).on(&flow).await?;
     toast::warning("automation_disabled", &flow.name)?;
 
     Ok(Redirect::back())

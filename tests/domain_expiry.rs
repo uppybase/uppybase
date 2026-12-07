@@ -155,7 +155,7 @@ async fn a_domain_monitor_is_created_from_the_form_and_prefilled(app: Applicatio
         .acting_as(&user)
         .json(form("Acme.com"))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     let monitor = Monitor::query().first_or_fail().await?;
     assert_eq!(
@@ -173,7 +173,7 @@ async fn a_domain_monitor_is_created_from_the_form_and_prefilled(app: Applicatio
         .equals("monitor.kind", "domain")
         .equals("monitor.host", "acme.com")
         .equals("monitor.min_days_remaining", 45);
-    app.get("/")
+    app.get("/monitors")
         .acting_as(&user)
         .await
         .assert_inertia()

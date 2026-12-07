@@ -2,6 +2,7 @@ use laravel::mail as mailer;
 use laravel::model::update;
 use laravel::prelude::*;
 
+use crate::actions::logs::{self, Event};
 use crate::mail::{self, ApiKeyExpiring};
 use crate::models::{ApiKey, Role, User};
 
@@ -44,6 +45,11 @@ pub async fn remind_expiring() -> laravel::Result<()> {
             expiry_reminded_at: now.timestamp()
         })
         .await?;
+        logs::record(Event::ApiKeyExpiring)
+            .by_system()
+            .on(&key)
+            .with("expires_at", key.expires_at)
+            .await?;
     }
 
     Ok(())

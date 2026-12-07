@@ -4,6 +4,7 @@ use laravel::str::Uuid;
 use laravel::validation::{Sometimes, invalid};
 use serde_json::{Value, json};
 
+use crate::actions::logs::{self, Event};
 use crate::automations::flows::{self, DraftChanges, NewFlow};
 use crate::automations::graph::Graph;
 use crate::automations::options::EditorOptions;
@@ -88,6 +89,7 @@ pub async fn store(
     })
     .await?;
 
+    logs::record(Event::AutomationCreated).on(&flow).await?;
     toast::success("automation_created", &flow.name)?;
 
     Ok(redirect!(edit, flow.id))
@@ -170,6 +172,7 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, mut flow: Flow) -
 
     flows::archive(&mut flow, Some(user.id)).await?;
 
+    logs::record(Event::AutomationArchived).on(&flow).await?;
     toast::success("automation_archived", &flow.name)?;
 
     Ok(redirect!(index))

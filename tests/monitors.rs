@@ -11,7 +11,7 @@ use laravel::testing::prelude::*;
 async fn guests_cannot_see_the_overview(app: Application) -> laravel::Result<()> {
     User::factory().create().await?;
 
-    app.get("/").await.assert_redirect_to("/login");
+    app.get("/monitors").await.assert_redirect_to("/login");
 
     Ok(())
 }
@@ -38,7 +38,7 @@ async fn the_overview_summarizes_the_last_day(app: Application) -> laravel::Resu
     })
     .await?;
 
-    app.get("/")
+    app.get("/monitors")
         .acting_as(&user)
         .await
         .assert_inertia()
@@ -61,7 +61,7 @@ async fn a_monitor_without_results_still_has_empty_buckets(app: Application) -> 
     let user = User::factory().create().await?;
     Monitor::factory().push().create().await?;
 
-    app.get("/")
+    app.get("/monitors")
         .acting_as(&user)
         .await
         .assert_inertia()
@@ -160,7 +160,7 @@ async fn an_http_monitor_can_be_created(app: Application) -> laravel::Result<()>
         .acting_as(&user)
         .json(http_form())
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     let monitor = Monitor::query().first_or_fail().await?;
     assert_eq!(monitor.name, "API");
@@ -295,6 +295,32 @@ async fn invalid_monitors_are_rejected(app: Application) -> laravel::Result<()> 
 }
 
 #[laravel::test]
+async fn a_form_with_several_mistakes_hears_about_all_of_them_at_once(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let mut form = http_form();
+    form["name"] = json!("");
+    form["url"] = json!("");
+    form["timeout_seconds"] = json!(60);
+    form["auth_type"] = json!("bearer");
+
+    app.post("/monitors")
+        .acting_as(&user)
+        .json(form)
+        .await
+        .assert_invalid(&["name", "url", "timeout_seconds", "auth_token"]);
+
+    app.post("/monitors")
+        .acting_as(&user)
+        .json(json!({ "name": "", "kind": "tcp", "interval_seconds": 60, "timeout_seconds": 10 }))
+        .await
+        .assert_invalid(&["name", "host", "port"]);
+
+    app.assert_database_count("monitors", 0).await;
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn the_edit_page_prefills_the_form(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     let monitor = create!(Monitor::factory().push() { name: "Backup" }).await?;
@@ -331,7 +357,7 @@ async fn a_monitor_can_be_updated(app: Application) -> laravel::Result<()> {
             "port": 5432,
         }))
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     let monitor = Monitor::find_or_fail(monitor.id).await?;
     assert_eq!(monitor.name, "Database");
@@ -366,7 +392,7 @@ async fn a_monitor_can_be_paused_resumed_and_deleted(app: Application) -> larave
         .assert_redirect();
     assert!(!Monitor::find_or_fail(monitor.id).await?.paused);
 
-    app.delete(&url).acting_as(&user).await.assert_redirect_to("/");
+    app.delete(&url).acting_as(&user).await.assert_redirect_to("/monitors");
     app.assert_database_count("monitors", 0).await;
     app.assert_database_count("check_results", 0).await;
 
@@ -546,7 +572,7 @@ async fn request_options_and_alert_timing_are_saved_and_prefilled(app: Applicati
         .acting_as(&user)
         .json(&form)
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     let monitor = Monitor::query().first_or_fail().await?;
     assert_eq!(monitor.retry_interval_seconds, Some(20));
@@ -635,7 +661,7 @@ async fn connection_options_assertions_and_inverted_mode_are_saved_and_prefilled
         .acting_as(&user)
         .json(&form)
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     let monitor = Monitor::query().first_or_fail().await?;
     assert!(monitor.inverted);
@@ -731,7 +757,7 @@ async fn a_slow_threshold_is_saved_prefilled_and_validated(app: Application) -> 
         .acting_as(&user)
         .json(form.clone())
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     let monitor = Monitor::query().first_or_fail().await?;
     assert_eq!(monitor.degraded_after_ms, Some(800));
@@ -763,7 +789,7 @@ async fn a_slow_monitor_shows_as_degraded_on_the_overview(app: Application) -> l
     })
     .await?;
 
-    app.get("/")
+    app.get("/monitors")
         .acting_as(&user)
         .await
         .assert_inertia()
@@ -823,7 +849,7 @@ async fn a_certificate_warning_is_suggested_saved_prefilled_and_validated(app: A
         .acting_as(&user)
         .json(form.clone())
         .await
-        .assert_redirect_to("/");
+        .assert_redirect_to("/monitors");
 
     let monitor = Monitor::query().first_or_fail().await?;
     assert_eq!(monitor.certificate_warning_days, Some(21));

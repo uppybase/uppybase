@@ -285,7 +285,7 @@ function ticks(count: number): number[] {
     return [0.1, 0.3, 0.5, 0.7, 0.9].map((fraction) => Math.floor(fraction * count));
 }
 
-function niceCeiling(value: number): number {
+export function niceCeiling(value: number): number {
     if (value <= 0) {
         return 100;
     }

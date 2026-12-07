@@ -1,25 +1,99 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::str::Uuid;
+use laravel::time::Timestamp;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::models::{CheckResult, Incident, Monitor};
+use crate::models::{AlertDelivery, ChannelKind, CheckResult, DeliveryKind, DeliveryStatus, Incident, Monitor, User};
 
 const LISTED: u64 = 100;
 const TIMELINE_RESULTS: u64 = 300;
 /// How far around an incident its timeline reaches, to show the checks leading up to it and the recovery.
 const MARGIN_MINUTES: i64 = 10;
+/// A monitor retries at most ten times, so the run of failures that opens an incident is never longer.
+const LEADING_FAILURES: u64 = 11;
+
+/// One step in the story of an incident, in the order things happened.
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Step {
+    /// A check failed while the monitor still had retries left; the first of them is where the trouble began.
+    FailedCheck {
+        at: Timestamp,
+        message: Option<String>,
+        first: bool,
+    },
+    Down {
+        at: Timestamp,
+        cause: Option<String>,
+    },
+    Alert {
+        at: Timestamp,
+        event: String,
+        channel_name: String,
+        channel_kind: ChannelKind,
+        /// What the alert said: the first alert, a reminder, an escalation, a recovery.
+        alert: DeliveryKind,
+        status: DeliveryStatus,
+        /// Only admins get to read it, as it may quote what the channel answered.
+        error: Option<String>,
+    },
+    Recovered {
+        at: Timestamp,
+    },
+}
+
+impl Step {
+    fn at(&self) -> Timestamp {
+        match self {
+            Step::FailedCheck { at, .. } | Step::Down { at, .. } | Step::Alert { at, .. } | Step::Recovered { at } => {
+                *at
+            }
+        }
+    }
+}
 
 #[laravel::query]
 pub struct IndexQuery {
     /// Only incidents that are still unresolved.
     #[default]
     open: bool,
+    monitor: Option<Uuid>,
+    period: Option<Period>,
+}
+
+/// How far back the list reaches; without one it lists every incident still kept.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+pub enum Period {
+    #[serde(rename = "7d")]
+    Week,
+    #[serde(rename = "30d")]
+    Month,
+    #[serde(rename = "90d")]
+    Quarter,
+}
+
+impl Period {
+    fn days(self) -> i64 {
+        match self {
+            Period::Week => 7,
+            Period::Month => 30,
+            Period::Quarter => 90,
+        }
+    }
 }
 
 pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
     let incidents = Incident::query()
         .with(Incident::monitor)
         .filter(query.open.then(|| Incident::resolved_at.is_null()))
+        .filter(query.monitor.map(|id| Incident::monitor_id.eq(id)))
+        .filter(
+            query
+                .period
+                .map(|period| Incident::started_at.ge(laravel::now().minus(period.days().days()).timestamp())),
+        )
         .order_by(Incident::started_at.desc())
         .order_by(Incident::id.desc())
         .limit(LISTED)
@@ -29,6 +103,14 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
         .filter(Incident::resolved_at.is_null())
         .count()
         .await?;
+    let monitors: Vec<Value> = Monitor::query()
+        .order_by(Monitor::name.asc())
+        .order_by(Monitor::id.asc())
+        .get()
+        .await?
+        .iter()
+        .map(|monitor| json!({ "id": monitor.id, "name": monitor.name }))
+        .collect();
 
     let incidents: Vec<Value> = incidents.iter().map(summary).collect();
 
@@ -38,11 +120,14 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             incidents,
             open => query.open,
             openCount => open_count,
+            monitors,
+            monitor => query.monitor,
+            period => query.period,
         },
     ))
 }
 
-pub async fn show(mut incident: Incident) -> laravel::Result<Page> {
+pub async fn show(Authenticated(user): Authenticated<User>, mut incident: Incident) -> laravel::Result<Page> {
     incident.load(Incident::monitor).await?;
 
     let margin = MARGIN_MINUTES.minutes();
@@ -64,9 +149,84 @@ pub async fn show(mut incident: Incident) -> laravel::Result<Page> {
         "incidents/Show",
         props! {
             incident => summary(&incident),
+            timeline => timeline(&incident, user.is_admin()).await?,
             results,
         },
     ))
+}
+
+async fn timeline(incident: &Incident, with_errors: bool) -> laravel::Result<Vec<Step>> {
+    let mut steps: Vec<Step> = leading_failures(incident)
+        .await?
+        .into_iter()
+        .enumerate()
+        .map(|(index, result)| Step::FailedCheck {
+            at: result.checked_at,
+            message: result.message,
+            first: index == 0,
+        })
+        .collect();
+
+    steps.push(Step::Down {
+        at: incident.started_at,
+        cause: incident.cause.clone(),
+    });
+
+    let deliveries = incident
+        .alert_deliveries()
+        .order_by(AlertDelivery::created_at.asc())
+        .order_by(AlertDelivery::id.asc())
+        .get()
+        .await?;
+
+    steps.extend(deliveries.into_iter().map(|delivery| Step::Alert {
+        at: delivery.created_at,
+        event: delivery.event,
+        channel_name: delivery.channel_name,
+        channel_kind: delivery.channel_kind,
+        alert: delivery.kind,
+        status: delivery.status,
+        error: delivery.error.filter(|_| with_errors),
+    }));
+
+    if let Some(resolved_at) = incident.resolved_at {
+        steps.push(Step::Recovered { at: resolved_at });
+    }
+
+    steps.sort_by_key(Step::at);
+
+    Ok(steps)
+}
+
+/// The failed checks that used up the retries, oldest first, without the last one: that check is the incident opening.
+async fn leading_failures(incident: &Incident) -> laravel::Result<Vec<CheckResult>> {
+    let before = incident
+        .monitor
+        .check_results()
+        .filter(CheckResult::checked_at.le(incident.started_at));
+    let last_passed_at = before
+        .clone()
+        .filter(CheckResult::up.eq(true))
+        .order_by(CheckResult::checked_at.desc())
+        .first()
+        .await?
+        .map(|result| result.checked_at);
+
+    let mut failures = before
+        .filter(CheckResult::up.eq(false))
+        .filter(last_passed_at.map(|at| CheckResult::checked_at.gt(at)))
+        .order_by(CheckResult::checked_at.desc())
+        .order_by(CheckResult::id.desc())
+        .limit(LEADING_FAILURES)
+        .get()
+        .await?;
+
+    if !failures.is_empty() {
+        failures.remove(0);
+    }
+    failures.reverse();
+
+    Ok(failures)
 }
 
 fn summary(incident: &Incident) -> Value {

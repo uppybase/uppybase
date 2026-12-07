@@ -2,6 +2,7 @@ use laravel::model::update;
 use laravel::prelude::*;
 
 use crate::actions::invitations;
+use crate::actions::logs::{self, Event};
 use crate::http::handlers::users;
 use crate::http::toast;
 use crate::models::{Invitation, User};
@@ -21,6 +22,7 @@ pub async fn store(
 
     invitations::send(&invitation, &token, &inviter).await?;
 
+    logs::record(Event::InvitationResent).on(&invitation).await?;
     toast::success("invitation_resent", &invitation.email)?;
 
     Ok(redirect!(users::index))

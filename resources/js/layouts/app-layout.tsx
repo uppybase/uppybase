@@ -22,13 +22,14 @@ import { cn } from '@/lib/utils';
 import type { SharedProps } from '@/types';
 
 const navigation = [
-    { href: '/', label: t('nav.monitors'), section: '/monitors', adminOnly: false },
+    { href: '/', label: t('nav.dashboard'), section: null, adminOnly: false },
+    { href: '/monitors', label: t('nav.monitors'), section: '/monitors', adminOnly: false },
     { href: '/status-pages', label: t('nav.statusPages'), section: '/status-pages', adminOnly: true },
     { href: '/incidents', label: t('nav.incidents'), section: '/incidents', adminOnly: false },
     { href: '/maintenance', label: t('nav.maintenance'), section: '/maintenance', adminOnly: false },
     { href: '/automations', label: t('nav.automations'), section: '/automations', adminOnly: true },
     { href: '/notifications', label: t('nav.notifications'), section: '/notifications', adminOnly: true },
-    { href: '/settings', label: t('nav.settings'), section: '/settings', adminOnly: false },
+    { href: '/logs', label: t('nav.logs'), section: '/logs', adminOnly: true },
 ];
 
 export function AppLayout({ children }: { children: ReactNode }) {
@@ -48,14 +49,14 @@ export function AppLayout({ children }: { children: ReactNode }) {
                         <Wordmark live className="max-sm:hidden" />
                     </Link>
 
-                    <nav className="flex items-center gap-1 max-lg:hidden">
+                    <nav className="flex items-center gap-1 max-xl:hidden">
                         {items.map((item) => (
                             <Link
                                 key={item.href}
                                 href={item.href}
                                 aria-current={isCurrent(url, item) ? 'page' : undefined}
                                 className={cn(
-                                    'rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground',
+                                    'rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground',
                                     isCurrent(url, item) && 'bg-accent text-foreground',
                                 )}
                             >
@@ -66,8 +67,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button variant="outline" size="sm" className="lg:hidden" aria-label={t('nav.menu')}>
-                                <Menu /> {items.find((item) => isCurrent(url, item))?.label ?? t('nav.menu')}
+                            <Button variant="outline" size="sm" className="xl:hidden" aria-label={t('nav.menu')}>
+                                <Menu />{' '}
+                                {items.find((item) => isCurrent(url, item))?.label ??
+                                    (url.startsWith('/settings') ? t('nav.settings') : t('nav.menu'))}
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start" className="min-w-48">
@@ -97,8 +100,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
     );
 }
 
-function isCurrent(url: string, item: { href: string; section: string }) {
-    return url === item.href || url.startsWith(item.section);
+function isCurrent(url: string, item: { href: string; section: string | null }) {
+    return url.split('?')[0] === item.href || (item.section !== null && url.startsWith(item.section));
 }
 
 function AccountMenu() {

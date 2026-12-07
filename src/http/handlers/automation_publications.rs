@@ -1,6 +1,7 @@
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
+use crate::actions::logs::{self, Event};
 use crate::automations::flows::{self, Unpublishable};
 use crate::http::handlers::automations::ensure_in_use;
 use crate::http::toast;
@@ -25,6 +26,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, mut flow: Flow) -> 
         }
     }
 
+    logs::record(Event::AutomationPublished).on(&flow).await?;
     toast::success("automation_published", &flow.name)?;
 
     Ok(Redirect::back())

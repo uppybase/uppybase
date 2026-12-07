@@ -370,7 +370,7 @@ async fn the_dashboard_shows_monitors_under_maintenance(app: Application) -> lar
     let window = create!(MaintenanceWindow::factory() { title: "Switch swap" }).await?;
     window.monitors().attach(&covered).await?;
 
-    app.get("/")
+    app.get("/monitors")
         .acting_as(&viewer)
         .await
         .assert_inertia()

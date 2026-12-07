@@ -2,6 +2,7 @@ use laravel::cache;
 use laravel::mail as mailer;
 use laravel::prelude::*;
 
+use crate::actions::logs::{self, Event};
 use crate::automations::events::Payload;
 use crate::mail::{self, AlertingFailed, AlertsPaused, ChannelFailed, Fallback};
 use crate::models::{NotificationChannel, RecordedEvent, Role, User};
@@ -18,6 +19,14 @@ pub async fn nobody_alerted(event: &RecordedEvent, reason: &str) {
     let monitor = Payload::of(event)
         .monitor
         .map_or_else(|| "A monitor".to_owned(), |monitor| monitor.name);
+
+    let entry = logs::record(Event::NobodyAlerted)
+        .by_system()
+        .with("monitor", &monitor)
+        .with("reason", reason);
+    if let Err(error) = entry.await {
+        laravel::report(error);
+    }
 
     if let Err(error) = email_admins(monitor, reason).await {
         tracing::warn!(%error, "the admins could not be emailed about a monitor nobody was alerted of");
@@ -44,6 +53,14 @@ async fn email_admins(monitor: String, reason: &str) -> laravel::Result<()> {
 /// Emails every admin that the installation's alert limit was reached and alerts are being held.
 /// Like the notice above, a failure to send it is only logged.
 pub async fn alerts_paused(limit: i32) {
+    if let Err(error) = logs::record(Event::AlertLimitReached)
+        .by_system()
+        .with("limit", limit)
+        .await
+    {
+        laravel::report(error);
+    }
+
     if let Err(error) = email_admins_of_the_pause(limit).await {
         tracing::warn!(%error, "the admins could not be emailed that the alert limit was reached");
     }

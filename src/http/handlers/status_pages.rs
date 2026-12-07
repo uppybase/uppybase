@@ -3,6 +3,8 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use serde_json::{Value, json};
 
+use crate::actions::logs::{self, Event};
+use crate::actions::maintenance;
 use crate::actions::status_pages::{self as status_page_actions, StatusPageSettings};
 use crate::http::handlers::{status_page_badges, status_page_monitor_badges};
 use crate::http::middleware::host_of;
@@ -47,19 +49,20 @@ pub async fn index() -> laravel::Result<Page> {
         .get()
         .await?;
 
-    let pages: Vec<Value> = pages
-        .iter()
-        .map(|page| {
-            json!({
-                "id": page.id,
-                "name": page.name,
-                "slug": page.slug,
-                "published": page.published,
-                "custom_domain": page.custom_domain,
-                "monitors_count": page.monitors.count(),
-            })
-        })
-        .collect();
+    let maintenance = maintenance::current().await?;
+    let mut summaries: Vec<Value> = Vec::with_capacity(pages.len());
+    for page in &pages {
+        summaries.push(json!({
+            "id": page.id,
+            "name": page.name,
+            "slug": page.slug,
+            "published": page.published,
+            "custom_domain": page.custom_domain,
+            "monitors_count": page.monitors.count(),
+            "overall": status_page_actions::current_overall(page, &maintenance).await?,
+        }));
+    }
+    let pages = summaries;
 
     Ok(inertia::render("status-pages/Index", props! { pages }))
 }
@@ -78,6 +81,7 @@ pub async fn create() -> laravel::Result<Page> {
 pub async fn store(Valid(form): Valid<StatusPageForm>) -> laravel::Result<Redirect> {
     let page = status_page_actions::create(form.settings()).await?;
 
+    logs::record(Event::StatusPageCreated).on(&page).await?;
     toast::success("status_page_created", &page.name)?;
 
     Ok(redirect!(index))
@@ -130,14 +134,17 @@ pub async fn edit(status_page: StatusPage) -> laravel::Result<Page> {
 pub async fn update(status_page: StatusPage, Valid(form): Valid<StatusPageForm>) -> laravel::Result<Redirect> {
     let status_page = status_page_actions::update(status_page, form.settings()).await?;
 
+    logs::record(Event::StatusPageUpdated).on(&status_page).await?;
     toast::success("status_page_updated", &status_page.name)?;
 
     Ok(redirect!(index))
 }
 
 pub async fn destroy(status_page: StatusPage) -> laravel::Result<Redirect> {
+    let entry = logs::record(Event::StatusPageDeleted).on(&status_page);
     toast::success("status_page_deleted", &status_page.name)?;
     status_page_actions::delete(status_page).await?;
+    entry.await?;
 
     Ok(redirect!(index))
 }

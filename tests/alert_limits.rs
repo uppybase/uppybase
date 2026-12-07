@@ -10,7 +10,7 @@ use app::jobs::{MatchFlows, SendAlert};
 use app::mail::{AlertMail, AlertingFailed, AlertsPaused, ChannelFailed};
 use app::models::{
     AlertDelivery, AlertSummary, AlertingSettings, ChannelConfig, DeliveryKind, DeliveryStatus, Flow, FlowOrigin,
-    FlowRun, HoldReason, Incident, Monitor, MonitorStatus, NotificationChannel, RunStatus, User,
+    FlowRun, HoldReason, Incident, LogEntry, Monitor, MonitorStatus, NotificationChannel, RunStatus, User,
 };
 use app::workflows::RunFlow;
 use laravel::http::client;
@@ -168,7 +168,7 @@ async fn a_channel_over_its_limit_holds_alerts_and_gets_one_summary_of_them(app:
         .first_or_fail()
         .await?;
     assert_eq!(summary.status, DeliveryStatus::Queued);
-    assert_eq!(summary.notification_channel_id, ops.id);
+    assert_eq!(summary.notification_channel_id, Some(ops.id));
 
     // The summary does not count against the limit, and the next window starts a summary of its own.
     go_down(&app, "Worker").await?;
@@ -479,10 +479,13 @@ async fn an_alert_is_tried_as_often_as_its_channel_says_and_then_marked_failed(
     let hasty = create!(NotificationChannel::factory() { retry_attempts: 1_i16 }).await?;
     let delivery = |channel: &NotificationChannel| {
         create!(AlertDelivery {
-            notification_channel_id: channel.id,
+            notification_channel_id: Some(channel.id),
+            channel_name: channel.name.clone(),
+            channel_kind: channel.kind,
+            event: "monitor.down",
             kind: DeliveryKind::Alert,
             status: DeliveryStatus::Queued,
-            sent_at: laravel::now(),
+            created_at: laravel::now(),
         })
     };
     let first = delivery(&patient).await?;
@@ -520,10 +523,13 @@ async fn a_queued_alert_is_marked_sent_once_its_channel_takes_it(app: Applicatio
     let _http = client::fake();
     let channel = NotificationChannel::factory().create().await?;
     let delivery = create!(AlertDelivery {
-        notification_channel_id: channel.id,
+        notification_channel_id: Some(channel.id),
+        channel_name: channel.name.clone(),
+        channel_kind: channel.kind,
+        event: "monitor.down",
         kind: DeliveryKind::Alert,
         status: DeliveryStatus::Queued,
-        sent_at: laravel::now(),
+        created_at: laravel::now(),
     })
     .await?;
 
@@ -551,10 +557,13 @@ async fn queued_alerts_count_towards_the_limits(app: Application) -> laravel::Re
     let ops = channel("Ops", Some((2, 600))).await?;
     for _ in 0..2 {
         create!(AlertDelivery {
-            notification_channel_id: ops.id,
+            notification_channel_id: Some(ops.id),
+            channel_name: ops.name.clone(),
+            channel_kind: ops.kind,
+            event: "monitor.down",
             kind: DeliveryKind::Alert,
             status: DeliveryStatus::Queued,
-            sent_at: laravel::now(),
+            created_at: laravel::now(),
         })
         .await?;
     }
@@ -573,10 +582,13 @@ async fn an_alert_to_a_channel_turned_off_meanwhile_is_not_recorded_as_sent(app:
     let http = client::fake();
     let mut channel = NotificationChannel::factory().create().await?;
     let delivery = create!(AlertDelivery {
-        notification_channel_id: channel.id,
+        notification_channel_id: Some(channel.id),
+        channel_name: channel.name.clone(),
+        channel_kind: channel.kind,
+        event: "monitor.down",
         kind: DeliveryKind::Alert,
         status: DeliveryStatus::Queued,
-        sent_at: laravel::now(),
+        created_at: laravel::now(),
     })
     .await?;
     update!(channel { enabled: false }).await?;
@@ -703,11 +715,14 @@ async fn a_reminder_still_being_retried_when_its_incident_resolves_is_dropped(ap
         (DeliveryKind::LastReminder, "monitor.reminders_stopped"),
     ] {
         let delivery = create!(AlertDelivery {
-            notification_channel_id: channel.id,
+            notification_channel_id: Some(channel.id),
+            channel_name: channel.name.clone(),
+            channel_kind: channel.kind,
+            event: "monitor.down",
             incident_id: incident.id,
             kind,
             status: DeliveryStatus::Queued,
-            sent_at: laravel::now(),
+            created_at: laravel::now(),
         })
         .await?;
         let alert = Alert {
@@ -807,11 +822,14 @@ async fn a_recovery_reaches_whoever_heard_of_the_outage_past_the_channel_and_run
 
 async fn queued(channel: &NotificationChannel, backup_for: Option<&AlertDelivery>) -> laravel::Result<AlertDelivery> {
     create!(AlertDelivery {
-        notification_channel_id: channel.id,
+        notification_channel_id: Some(channel.id),
+        channel_name: channel.name.clone(),
+        channel_kind: channel.kind,
+        event: "monitor.down",
         kind: DeliveryKind::Reminder,
         status: DeliveryStatus::Queued,
         backup_for_id: backup_for.map(|delivery| delivery.id),
-        sent_at: laravel::now(),
+        created_at: laravel::now(),
     })
     .await
 }
@@ -855,13 +873,19 @@ async fn an_alert_its_channel_gives_up_on_goes_to_the_backup_and_the_admins_hear
         DeliveryStatus::Failed
     );
     let passed_on = backup_of(&first).await?.expect("a delivery to the backup");
-    assert_eq!(passed_on.notification_channel_id, backup.id);
+    assert_eq!(passed_on.notification_channel_id, Some(backup.id));
     assert_eq!(passed_on.status, DeliveryStatus::Queued);
     assert_eq!(passed_on.kind, DeliveryKind::Reminder);
     queue.assert_pushed_times::<SendAlert>(1);
     queue.assert_pushed_where::<SendAlert>(|job| {
         job.channel_id == backup.id && job.delivery_id == Some(passed_on.id) && job.alert.title == Alert::test().title
     });
+    let entry = LogEntry::query()
+        .filter(LogEntry::event.eq("alert.passed_to_backup"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(entry.subject_id, Some(slack.id));
+    assert_eq!(entry.context["backup"], "Mail");
     mail.assert_queued_times::<ChannelFailed>(1);
     mail.assert_queued_where::<ChannelFailed>(|sent| {
         sent.has_to(&admin.email)
