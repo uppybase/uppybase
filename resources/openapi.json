@@ -2162,13 +2162,14 @@
                         "type": ["integer", "null"],
                         "minimum": 0,
                         "maximum": 10,
-                        "default": 0
+                        "default": 2,
+                        "description": "Failed checks tolerated before the monitor is marked down. Send `0` to be alerted at the first failed check."
                     },
                     "retry_interval_seconds": {
                         "type": ["integer", "null"],
                         "minimum": 10,
                         "maximum": 3600,
-                        "description": "How soon a failed check is tried again while retries remain. Left out or `null` waits the normal interval."
+                        "description": "How soon a failed check is tried again while retries remain. When `retries` is left out too, this is 15; with `retries` given, left out or `null` waits the normal interval."
                     },
                     "reminder_minutes": {
                         "type": ["integer", "null"],

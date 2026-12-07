@@ -171,13 +171,19 @@ impl MonitorInput {
             None => self.probe,
         };
 
+        // The quick retry belongs to the default retries; retries someone chose wait the normal interval unless told otherwise.
+        let retry_interval_seconds = match self.retries {
+            Some(_) => self.retry_interval_seconds,
+            None => self.retry_interval_seconds.or(Some(15)),
+        };
+
         let settings = MonitorSettings {
             name: self.name,
             probe,
             interval_seconds: self.interval_seconds.unwrap_or(60),
             timeout_seconds: self.timeout_seconds.unwrap_or(10),
-            retries: self.retries.unwrap_or(0),
-            retry_interval_seconds: self.retry_interval_seconds,
+            retries: self.retries.unwrap_or(2),
+            retry_interval_seconds,
             reminder_minutes: self.reminder_minutes,
             degraded_after_ms: self.degraded_after_ms,
             certificate_warning_days: self.certificate_warning_days,
