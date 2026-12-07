@@ -633,6 +633,11 @@ async fn runs_are_listed_and_shown_with_what_each_step_did(app: Application) -> 
     assert_eq!(props["trace"]["steps"][1]["node_id"], "notify");
     assert_eq!(props["trace"]["steps"][1]["handle"], "next");
     assert_eq!(props["trace"]["steps"][1]["output"], json!({ "sent_to": ["Ops"] }));
+    // The job that sends it has not run, so the alert is still on its way.
+    assert_eq!(
+        props["trace"]["steps"][1]["deliveries"],
+        json!([{ "channel": "Ops", "status": "queued", "error": null }])
+    );
     assert_eq!(props["catalog"].as_array().map(Vec::len), Some(10));
     assert_eq!(props["options"]["channels"].as_array().map(Vec::len), Some(1));
 

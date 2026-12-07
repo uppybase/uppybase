@@ -56,6 +56,14 @@ async fn the_page_shows_the_limit_how_close_it_is_and_what_each_channel_takes(ap
     delivery(DeliveryKind::Alert, Some(HoldReason::ChannelLimit), 23 * 60).await?;
     delivery(DeliveryKind::Alert, Some(HoldReason::ChannelLimit), 25 * 60).await?;
     delivery(DeliveryKind::Alert, Some(HoldReason::GlobalLimit), 30).await?;
+    // One still in the queue counts as sent, as it does towards the limit.
+    create!(AlertDelivery {
+        notification_channel_id: ops.id,
+        kind: DeliveryKind::Alert,
+        status: DeliveryStatus::Queued,
+        sent_at: laravel::now(),
+    })
+    .await?;
 
     app.get("/settings/alerting")
         .acting_as(&admin)
@@ -65,7 +73,7 @@ async fn the_page_shows_the_limit_how_close_it_is_and_what_each_channel_takes(ap
         .equals(
             "usage",
             json!({
-                "sent_last_hour": 2,
+                "sent_last_hour": 3,
                 "held_last_day": { "channel_limit": 2, "flow_limit": 0, "global_limit": 1 },
                 "tripped_at": null,
             }),

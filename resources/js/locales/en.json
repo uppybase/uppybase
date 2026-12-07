@@ -1870,6 +1870,13 @@
             "viewIncident": "View the incident",
             "removedStep": "A step that was removed",
             "leftBy": "Went on by {handle}",
+            "deliveries": "Deliveries",
+            "delivery": {
+                "queued": "Sending…",
+                "sent": "Sent",
+                "failed": "Failed",
+                "held": "Held back"
+            },
             "reason": "Stopped: {reason}",
             "reasons": {
                 "resolved": "the incident resolved",

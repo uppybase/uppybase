@@ -172,10 +172,10 @@ impl Limits {
     }
 }
 
-/// The alerts that count towards a limit: those sent, without the summaries, which no limit holds.
+/// The alerts that count towards a limit: those sent or on their way, without the summaries, which no limit holds.
 fn sent() -> laravel::db::Builder<AlertDelivery> {
     scope::deliveries()
-        .filter(AlertDelivery::status.eq(DeliveryStatus::Sent) & AlertDelivery::kind.ne(DeliveryKind::Summary))
+        .filter(AlertDelivery::status.is_in(DeliveryStatus::OUT) & AlertDelivery::kind.ne(DeliveryKind::Summary))
 }
 
 fn at_least_zero(limit: i32) -> u64 {
@@ -280,7 +280,7 @@ async fn send_summary(mut summary: AlertSummary) -> laravel::Result<()> {
         team_id: summary.team_id,
         notification_channel_id: channel.id,
         kind: DeliveryKind::Summary,
-        status: DeliveryStatus::Sent,
+        status: DeliveryStatus::Queued,
         sent_at: now,
     })
     .await?;

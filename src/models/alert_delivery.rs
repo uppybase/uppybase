@@ -35,10 +35,17 @@ pub enum DeliveryKind {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum DeliveryStatus {
+    /// Handed to the queue and not delivered yet. It counts towards the limits as if it were sent.
+    Queued,
     Sent,
     Failed,
     /// Kept back by a limit: recorded, not sent, and counted in the channel's next summary.
     Held,
+}
+
+impl DeliveryStatus {
+    /// The alerts that went out, or are on their way: what the limits count and what says a channel was alerted.
+    pub const OUT: [DeliveryStatus; 2] = [DeliveryStatus::Queued, DeliveryStatus::Sent];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Enum)]

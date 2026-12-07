@@ -167,7 +167,7 @@ async fn a_channel_over_its_limit_holds_alerts_and_gets_one_summary_of_them(app:
         .filter(AlertDelivery::kind.eq(DeliveryKind::Summary))
         .first_or_fail()
         .await?;
-    assert_eq!(summary.status, DeliveryStatus::Sent);
+    assert_eq!(summary.status, DeliveryStatus::Queued);
     assert_eq!(summary.notification_channel_id, ops.id);
 
     // The summary does not count against the limit, and the next window starts a summary of its own.
@@ -481,7 +481,7 @@ async fn an_alert_is_tried_as_often_as_its_channel_says_and_then_marked_failed(
         create!(AlertDelivery {
             notification_channel_id: channel.id,
             kind: DeliveryKind::Alert,
-            status: DeliveryStatus::Sent,
+            status: DeliveryStatus::Queued,
             sent_at: laravel::now(),
         })
     };
@@ -493,12 +493,12 @@ async fn an_alert_is_tried_as_often_as_its_channel_says_and_then_marked_failed(
         delivery_id: Some(delivery.id),
     };
 
-    // Failing before the last attempt leaves the job to be retried, and the delivery as it was.
+    // Failing before the last attempt leaves the job to be retried, and the delivery still queued.
     app.job(job(&patient, &first)).attempt(1).await.assert_failed();
     app.job(job(&patient, &first)).attempt(2).await.assert_failed();
     assert_eq!(
         AlertDelivery::find_or_fail(first.id).await?.status,
-        DeliveryStatus::Sent
+        DeliveryStatus::Queued
     );
 
     app.job(job(&patient, &first)).attempt(3).await.assert_failed();
@@ -516,13 +516,66 @@ async fn an_alert_is_tried_as_often_as_its_channel_says_and_then_marked_failed(
 }
 
 #[laravel::test]
+async fn a_queued_alert_is_marked_sent_once_its_channel_takes_it(app: Application) -> laravel::Result<()> {
+    let _http = client::fake();
+    let channel = NotificationChannel::factory().create().await?;
+    let delivery = create!(AlertDelivery {
+        notification_channel_id: channel.id,
+        kind: DeliveryKind::Alert,
+        status: DeliveryStatus::Queued,
+        sent_at: laravel::now(),
+    })
+    .await?;
+
+    app.job(SendAlert {
+        channel_id: channel.id,
+        alert: Alert::test(),
+        delivery_id: Some(delivery.id),
+    })
+    .await
+    .assert_succeeded();
+
+    assert_eq!(
+        AlertDelivery::find_or_fail(delivery.id).await?.status,
+        DeliveryStatus::Sent
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn queued_alerts_count_towards_the_limits(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    alerting_flow((None, None)).await?;
+    install_limit(None).await?;
+    let ops = channel("Ops", Some((2, 600))).await?;
+    for _ in 0..2 {
+        create!(AlertDelivery {
+            notification_channel_id: ops.id,
+            kind: DeliveryKind::Alert,
+            status: DeliveryStatus::Queued,
+            sent_at: laravel::now(),
+        })
+        .await?;
+    }
+
+    go_down(&app, "API").await?;
+
+    // The two still waiting in the queue fill the channel's window as much as two sent ones would.
+    queue.assert_pushed_times::<SendAlert>(0);
+    assert_eq!(held(HoldReason::ChannelLimit).await?, 2);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn an_alert_to_a_channel_turned_off_meanwhile_is_not_recorded_as_sent(app: Application) -> laravel::Result<()> {
     let http = client::fake();
     let mut channel = NotificationChannel::factory().create().await?;
     let delivery = create!(AlertDelivery {
         notification_channel_id: channel.id,
         kind: DeliveryKind::Alert,
-        status: DeliveryStatus::Sent,
+        status: DeliveryStatus::Queued,
         sent_at: laravel::now(),
     })
     .await?;
@@ -628,7 +681,7 @@ async fn a_reminder_still_being_retried_when_its_incident_resolves_is_dropped(ap
         notification_channel_id: channel.id,
         incident_id: incident.id,
         kind: DeliveryKind::Reminder,
-        status: DeliveryStatus::Sent,
+        status: DeliveryStatus::Queued,
         sent_at: laravel::now(),
     })
     .await?;

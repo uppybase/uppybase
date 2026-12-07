@@ -14,8 +14,8 @@ use crate::automations::graph::{Graph, Scope};
 use crate::automations::options::Named;
 use crate::automations::{flows, scope};
 use crate::models::{
-    Flow, FlowOrigin, FlowRun, FlowRunStep, FlowVersion, Monitor, MonitorEnvironment, MonitorGroup, RecordedEvent,
-    RunMode, RunStatus, StepStatus, Tag, User,
+    AlertDelivery, DeliveryStatus, Flow, FlowOrigin, FlowRun, FlowRunStep, FlowVersion, Monitor, MonitorEnvironment,
+    MonitorGroup, NotificationChannel, RecordedEvent, RunMode, RunStatus, StepStatus, Tag, User,
 };
 
 #[derive(Clone, Debug, Serialize)]
@@ -43,6 +43,15 @@ pub struct RunStep {
     pub error: Option<String>,
     pub started_at: Timestamp,
     pub finished_at: Option<Timestamp>,
+    /// Where the step's alerts stand now, the latest one per channel; held alerts are in `output`.
+    pub deliveries: Vec<DeliveryView>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct DeliveryView {
+    pub channel: String,
+    pub status: DeliveryStatus,
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -333,12 +342,61 @@ pub async fn trace(run: &FlowRun) -> laravel::Result<RunTrace> {
         }
     }
 
+    attach_deliveries(run, &mut steps).await?;
+
     let run = runs(std::slice::from_ref(run))
         .await?
         .pop()
         .ok_or_else(|| laravel::Error::msg("the run has no summary"))?;
 
     Ok(RunTrace { run, steps })
+}
+
+async fn attach_deliveries(run: &FlowRun, steps: &mut [RunStep]) -> laravel::Result<()> {
+    let deliveries = scope::deliveries()
+        .filter(AlertDelivery::flow_run_id.eq(run.id) & AlertDelivery::status.ne(DeliveryStatus::Held))
+        .order_by(AlertDelivery::sent_at.desc())
+        .order_by(AlertDelivery::id.desc())
+        .get()
+        .await?;
+    let channel_ids: Vec<_> = deliveries
+        .iter()
+        .map(|delivery| delivery.notification_channel_id)
+        .collect();
+    let channels: HashMap<Uuid, String> = NotificationChannel::query()
+        .filter(NotificationChannel::id.is_in(channel_ids))
+        .get()
+        .await?
+        .into_iter()
+        .map(|channel| (channel.id, channel.name))
+        .collect();
+
+    for delivery in &deliveries {
+        let (Some(node_id), Some(channel)) = (&delivery.node_id, channels.get(&delivery.notification_channel_id))
+        else {
+            continue;
+        };
+        let Some(step) = steps.iter_mut().find(|step| step.node_id == *node_id) else {
+            continue;
+        };
+
+        // A reminder writes a delivery each round; the newest says how the channel is doing.
+        if step.deliveries.iter().any(|shown| shown.channel == *channel) {
+            continue;
+        }
+
+        step.deliveries.push(DeliveryView {
+            channel: channel.clone(),
+            status: delivery.status,
+            error: delivery.error.clone(),
+        });
+    }
+
+    for step in steps.iter_mut() {
+        step.deliveries.reverse();
+    }
+
+    Ok(())
 }
 
 fn own(row: FlowRunStep) -> RunStep {
@@ -350,6 +408,7 @@ fn own(row: FlowRunStep) -> RunStep {
         error: row.error,
         started_at: row.started_at,
         finished_at: row.finished_at,
+        deliveries: Vec::new(),
     }
 }
 

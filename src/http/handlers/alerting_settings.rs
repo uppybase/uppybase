@@ -20,7 +20,7 @@ pub async fn edit() -> laravel::Result<Page> {
     let now = laravel::now().timestamp();
     let sent_last_hour = scope::deliveries()
         .filter(
-            AlertDelivery::status.eq(DeliveryStatus::Sent)
+            AlertDelivery::status.is_in(DeliveryStatus::OUT)
                 & AlertDelivery::kind.ne(DeliveryKind::Summary)
                 & AlertDelivery::sent_at.gt(now.minus(1.hours())),
         )

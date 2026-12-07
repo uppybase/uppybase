@@ -1056,7 +1056,7 @@ async fn warn_if_silent(run: &FlowRun, error: &str) -> laravel::Result<()> {
         None => AlertDelivery::flow_run_id.eq(run.id),
     };
     let has_alerted = scope::deliveries()
-        .filter(about & AlertDelivery::status.eq(DeliveryStatus::Sent))
+        .filter(about & AlertDelivery::status.is_in(DeliveryStatus::OUT))
         .exists()
         .await?;
 

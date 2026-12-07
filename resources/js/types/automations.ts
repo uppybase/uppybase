@@ -161,6 +161,16 @@ export interface RunSummary {
     finished_at: string | null;
 }
 
+/** `queued` is handed to the queue and not delivered yet. */
+export type DeliveryStatus = 'queued' | 'sent' | 'failed' | 'held';
+
+/** Where one channel's alert from a step stands now. */
+export interface StepDelivery {
+    channel: string;
+    status: DeliveryStatus;
+    error: string | null;
+}
+
 export interface RunStep {
     node_id: string;
     status: StepStatus;
@@ -174,6 +184,8 @@ export interface RunStep {
     error: string | null;
     started_at: string;
     finished_at: string | null;
+    /** The latest delivery per channel in a live run; held alerts are in `output` instead. */
+    deliveries: StepDelivery[];
 }
 
 export interface RunTrace {

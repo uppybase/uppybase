@@ -9,7 +9,7 @@ use crate::models::{AlertDelivery, DeliveryStatus, Incident, NotificationChannel
 pub struct SendAlert {
     pub channel_id: Uuid,
     pub alert: Alert,
-    /// The record of this alert, which learns of it when every attempt has failed.
+    /// The record of this alert, which says when it was delivered or every attempt failed.
     #[serde(default)]
     pub delivery_id: Option<Uuid>,
 }
@@ -36,7 +36,7 @@ impl SendAlert {
         }
 
         let Err(error) = alerts::deliver(&channel, &self.alert).await else {
-            return Ok(());
+            return self.mark(DeliveryStatus::Sent, None).await;
         };
 
         if i64::from(attempt.number()) < i64::from(channel.retry_attempts) {
@@ -79,13 +79,17 @@ impl SendAlert {
     }
 
     async fn mark_failed(&self, error: &laravel::Error) -> laravel::Result<()> {
+        self.mark(DeliveryStatus::Failed, Some(error.to_string())).await
+    }
+
+    async fn mark(&self, status: DeliveryStatus, error: Option<String>) -> laravel::Result<()> {
         let Some(id) = self.delivery_id else {
             return Ok(());
         };
 
         update!(AlertDelivery::query().filter(AlertDelivery::id.eq(id)) {
-            status: DeliveryStatus::Failed,
-            error: Some(error.to_string()),
+            status,
+            error,
         })
         .await?;
 

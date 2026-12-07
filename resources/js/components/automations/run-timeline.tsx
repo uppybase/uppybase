@@ -1,11 +1,11 @@
-import { Ban, CircleCheck, CircleDashed, CircleX, Clock, Hand, LoaderCircle } from 'lucide-react';
+import { Ban, CircleCheck, CircleDashed, CircleX, Clock, Hand, LoaderCircle, Send } from 'lucide-react';
 
 import { categoryStyles, nodeIcons, stepStyles } from '@/components/automations/node-meta';
 import { categoryOf, describeOutput, handleLabel, heldText, nodeTitle } from '@/lib/automations';
 import { formatDateTime, formatSpan } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import type { Graph, RunStatus, RunTrace, StepStatus } from '@/types/automations';
+import type { DeliveryStatus, Graph, RunStatus, RunTrace, StepDelivery, StepStatus } from '@/types/automations';
 
 const stepIcons: Record<StepStatus, typeof CircleCheck> = {
     succeeded: CircleCheck,
@@ -36,6 +36,45 @@ export function RunStatusBadge({ status, className }: { status: RunStatus; class
             <Icon className={cn('size-3.5', status === 'running' && 'animate-spin motion-reduce:animate-none')} />
             {t(`automations.runs.status.${status}`)}
         </span>
+    );
+}
+
+const deliveryStyles: Record<DeliveryStatus, { icon: typeof CircleCheck; className: string }> = {
+    queued: { icon: Send, className: 'text-muted-foreground' },
+    sent: { icon: CircleCheck, className: 'text-status-up' },
+    failed: { icon: CircleX, className: 'text-destructive' },
+    held: { icon: Hand, className: 'text-status-degraded' },
+};
+
+/** The alerts of a step that are not simply delivered: still on their way, or failed. "Sent to" covers the rest. */
+function DeliveryLines({ deliveries }: { deliveries: StepDelivery[] }) {
+    const shown = deliveries.filter((delivery) => delivery.status !== 'sent');
+
+    if (shown.length === 0) {
+        return null;
+    }
+
+    return (
+        <ul aria-label={t('automations.runs.deliveries')} className="grid gap-0.5">
+            {shown.map((delivery) => {
+                const { icon: Icon, className } = deliveryStyles[delivery.status];
+
+                return (
+                    <li key={delivery.channel} className="flex min-w-0 items-start gap-1.5 text-xs">
+                        <Icon className={cn('mt-0.5 size-3 shrink-0', className)} />
+                        <span className="min-w-0">
+                            <span className="font-medium">{delivery.channel}</span>
+                            <span className={cn('ml-1.5', className)}>
+                                {t(`automations.runs.delivery.${delivery.status}`)}
+                            </span>
+                            {delivery.error && (
+                                <span className="block break-words text-muted-foreground">{delivery.error}</span>
+                            )}
+                        </span>
+                    </li>
+                );
+            })}
+        </ul>
     );
 }
 
@@ -105,6 +144,7 @@ export function RunTimeline({
                                     {line}
                                 </span>
                             ))}
+                            <DeliveryLines deliveries={step.deliveries} />
                             {held && (
                                 <span className="flex items-start gap-1.5 rounded-md bg-status-degraded/12 px-2 py-1 text-xs font-medium text-status-degraded">
                                     <Hand className="mt-0.5 size-3 shrink-0" />
