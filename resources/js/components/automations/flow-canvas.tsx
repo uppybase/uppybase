@@ -18,7 +18,7 @@ import {
     type NodeChangeset,
     type NodeProps,
 } from '@xyflow/react';
-import { CircleCheck, CircleDashed, CircleX, Clock, Plus, TriangleAlert, X } from 'lucide-react';
+import { CircleCheck, CircleDashed, CircleX, Clock, Hand, Plus, TriangleAlert, X } from 'lucide-react';
 import {
     createContext,
     memo,
@@ -39,6 +39,7 @@ import {
     categoryOf,
     definitionOf,
     describeOutput,
+    heldText,
     handleLabel,
     hasCustomMessage,
     nodeTitle,
@@ -384,6 +385,7 @@ const FlowNodeCard = memo(function FlowNodeCard({ data, selected }: NodeProps<Fl
     const isSingle = handles.length === 1 && handles[0].id === 'next';
     const StepIcon = step ? stepIcons[step.status] : null;
     const output = step ? describeOutput(step.output) : [];
+    const held = step ? heldText(step.output) : null;
 
     return (
         <div
@@ -431,6 +433,15 @@ const FlowNodeCard = memo(function FlowNodeCard({ data, selected }: NodeProps<Fl
                                 </li>
                             ))}
                         </ul>
+                    )}
+                    {held && (
+                        <p
+                            className="mt-1.5 flex items-start gap-1 rounded-md bg-status-degraded/12 px-1.5 py-1 text-[11px] leading-4 font-medium text-status-degraded"
+                            title={held}
+                        >
+                            <Hand className="mt-px size-3 shrink-0" />
+                            <span className="line-clamp-2">{held}</span>
+                        </p>
                     )}
                     {step?.error && <p className="mt-1 line-clamp-2 text-[11px] text-destructive">{step.error}</p>}
                 </div>

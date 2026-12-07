@@ -6,6 +6,7 @@ import type {
     Graph,
     GraphEdge,
     GraphNode,
+    HoldReason,
     NodeCategory,
     NodeConfigs,
     NodeDefinition,
@@ -636,21 +637,53 @@ export function traceView(graph: Graph, trace: RunTrace): TraceView {
 }
 
 /** A step's output in a few words: "Sent to Ops Slack and Email", "Outcome: timeout". */
+const heldKeys = new Set(['held', 'held_by', 'suppressed']);
+const isEmptyList = (value: unknown) => Array.isArray(value) && value.length === 0;
+
 export function describeOutput(output: Record<string, unknown> | null): string[] {
     if (!output) {
         return [];
     }
 
-    return Object.entries(output).map(([key, value]) => {
-        const text = Array.isArray(value)
-            ? value.length === 0
-                ? t('automations.output.nobody')
-                : listNames(value.map(String), 3)
-            : String(value);
-        const label = t(`automations.output.${key}` as MessageKey);
+    return (
+        Object.entries(output)
+            // "Sent to nobody" says nothing a held line beside it doesn't say better.
+            .filter(([key, value]) => !heldKeys.has(key) && !(isEmptyList(value) && heldText(output)))
+            .map(([key, value]) => {
+                const text = Array.isArray(value)
+                    ? value.length === 0
+                        ? t('automations.output.nobody')
+                        : listNames(value.map(String), 3)
+                    : String(value);
+                const label = t(`automations.output.${key}` as MessageKey);
 
-        return label === `automations.output.${key}` ? `${key.replaceAll('_', ' ')}: ${text}` : `${label} ${text}`;
-    });
+                return label === `automations.output.${key}`
+                    ? `${key.replaceAll('_', ' ')}: ${text}`
+                    : `${label} ${text}`;
+            })
+    );
+}
+
+const holdReasons: HoldReason[] = ['channel_limit', 'flow_limit', 'global_limit'];
+
+export function holdReasonText(reason: HoldReason): string {
+    return t(`automations.held.reasons.${reason}`);
+}
+
+/** Alerts a limit kept back, such as "Held back: Ops mail (channel limit)"; null when nothing was held. */
+export function heldText(output: Record<string, unknown> | null): string | null {
+    const names = output?.held ?? output?.suppressed;
+
+    if (!Array.isArray(names) || names.length === 0) {
+        return null;
+    }
+
+    const reason = holdReasons.find((candidate) => candidate === output?.held_by);
+    const list = listNames(names.map(String), 3);
+
+    return reason
+        ? t('automations.held.withReason', { names: list, reason: holdReasonText(reason) })
+        : t('automations.held.plain', { names: list });
 }
 
 /** Why a run ended early, such as `resolved`. */

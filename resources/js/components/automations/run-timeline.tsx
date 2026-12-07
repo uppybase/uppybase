@@ -1,7 +1,7 @@
-import { CircleCheck, CircleDashed, CircleX, Clock, LoaderCircle, Ban } from 'lucide-react';
+import { Ban, CircleCheck, CircleDashed, CircleX, Clock, Hand, LoaderCircle } from 'lucide-react';
 
 import { categoryStyles, nodeIcons, stepStyles } from '@/components/automations/node-meta';
-import { categoryOf, describeOutput, handleLabel, nodeTitle } from '@/lib/automations';
+import { categoryOf, describeOutput, handleLabel, heldText, nodeTitle } from '@/lib/automations';
 import { formatDateTime, formatSpan } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -58,6 +58,7 @@ export function RunTimeline({
                 const Icon = node ? nodeIcons[node.type] : CircleDashed;
                 const StatusIcon = stepIcons[step.status];
                 const isLast = index === trace.steps.length - 1;
+                const held = heldText(step.output);
 
                 return (
                     <li key={`${step.node_id}-${index}`} className="relative flex gap-3 pb-4">
@@ -104,6 +105,12 @@ export function RunTimeline({
                                     {line}
                                 </span>
                             ))}
+                            {held && (
+                                <span className="flex items-start gap-1.5 rounded-md bg-status-degraded/12 px-2 py-1 text-xs font-medium text-status-degraded">
+                                    <Hand className="mt-0.5 size-3 shrink-0" />
+                                    {held}
+                                </span>
+                            )}
                             {step.error && <span className="text-xs text-destructive">{step.error}</span>}
                             <span className="font-mono text-[11px] text-subtle">
                                 {formatDateTime(step.started_at)}
