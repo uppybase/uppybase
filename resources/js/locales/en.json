@@ -652,7 +652,11 @@
             "attempts": "Attempts per alert",
             "attemptsHint": "How often one alert is tried before it counts as failed.",
             "attemptsOne": "Try once",
-            "attemptsOther": "Try {count} times"
+            "attemptsOther": "Try {count} times",
+            "backup": "Backup channel",
+            "backupNone": "No backup",
+            "backupHint": "Gets an alert this channel could not deliver after every attempt. An alert is passed on once: a backup's own backup is not used. Admins get an email when it happens, at most once an hour per channel.",
+            "backupEmpty": "Add another channel to use it as a backup."
         },
         "danger": {
             "delete": "Delete channel",
@@ -1871,6 +1875,8 @@
             "removedStep": "A step that was removed",
             "leftBy": "Went on by {handle}",
             "deliveries": "Deliveries",
+            "viaBackup": "Via backup:",
+            "insteadOf": "instead of {channel}",
             "delivery": {
                 "queued": "Sending…",
                 "sent": "Sent",
@@ -1960,10 +1966,13 @@
         },
         "channels": {
             "title": "Channels",
-            "description": "Each channel has its own limit and number of attempts.",
+            "description": "Each channel has its own limit, number of attempts and backup.",
             "name": "Channel",
             "limit": "Limit",
             "attempts": "Attempts",
+            "backup": "Backup",
+            "noBackup": "None",
+            "backupTo": "Backup: {name}",
             "noLimit": "No limit",
             "perWindow": "{count} / {window}",
             "edit": "Edit {name}",

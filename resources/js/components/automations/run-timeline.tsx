@@ -46,9 +46,12 @@ const deliveryStyles: Record<DeliveryStatus, { icon: typeof CircleCheck; classNa
     held: { icon: Hand, className: 'text-status-degraded' },
 };
 
-/** The alerts of a step that are not simply delivered: still on their way, or failed. "Sent to" covers the rest. */
+/**
+ * The alerts of a step that are not simply delivered: still on their way, failed, or passed to a
+ * backup channel. "Sent to" covers the rest.
+ */
 function DeliveryLines({ deliveries }: { deliveries: StepDelivery[] }) {
-    const shown = deliveries.filter((delivery) => delivery.status !== 'sent');
+    const shown = deliveries.filter((delivery) => delivery.status !== 'sent' || delivery.backup_for);
 
     if (shown.length === 0) {
         return null;
@@ -60,13 +63,24 @@ function DeliveryLines({ deliveries }: { deliveries: StepDelivery[] }) {
                 const { icon: Icon, className } = deliveryStyles[delivery.status];
 
                 return (
-                    <li key={delivery.channel} className="flex min-w-0 items-start gap-1.5 text-xs">
+                    <li
+                        key={`${delivery.channel}-${delivery.backup_for ?? ''}`}
+                        className="flex min-w-0 items-start gap-1.5 text-xs"
+                    >
                         <Icon className={cn('mt-0.5 size-3 shrink-0', className)} />
                         <span className="min-w-0">
+                            {delivery.backup_for && (
+                                <span className="mr-1 text-muted-foreground">{t('automations.runs.viaBackup')}</span>
+                            )}
                             <span className="font-medium">{delivery.channel}</span>
                             <span className={cn('ml-1.5', className)}>
                                 {t(`automations.runs.delivery.${delivery.status}`)}
                             </span>
+                            {delivery.backup_for && (
+                                <span className="ml-1.5 text-muted-foreground">
+                                    {t('automations.runs.insteadOf', { channel: delivery.backup_for })}
+                                </span>
+                            )}
                             {delivery.error && (
                                 <span className="block break-words text-muted-foreground">{delivery.error}</span>
                             )}

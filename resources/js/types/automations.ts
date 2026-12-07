@@ -169,6 +169,8 @@ export interface StepDelivery {
     channel: string;
     status: DeliveryStatus;
     error: string | null;
+    /** The channel that could not deliver the alert, when this delivery went to its backup. */
+    backup_for: string | null;
 }
 
 export interface RunStep {
@@ -372,5 +374,7 @@ export interface AlertingProps {
         kind: import('@/types').ChannelKind;
         rate_limit: import('@/types').ChannelRateLimit | null;
         retry_attempts: number;
+        /** The name of the channel a failed alert goes to instead, if any. */
+        backup: string | null;
     }[];
 }

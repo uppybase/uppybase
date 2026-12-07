@@ -132,8 +132,11 @@ export default function Alerting({ settings, usage, channels }: AlertingProps) {
                                 <tr className="text-left text-xs text-muted-foreground">
                                     <th className="py-2 pr-2 pl-5 font-medium">{t('alerting.channels.name')}</th>
                                     <th className="px-2 py-2 font-medium">{t('alerting.channels.limit')}</th>
-                                    <th className="py-2 pr-5 pl-2 text-right font-medium">
+                                    <th className="px-2 py-2 text-right font-medium max-sm:pr-5">
                                         {t('alerting.channels.attempts')}
+                                    </th>
+                                    <th className="py-2 pr-5 pl-2 font-medium max-sm:hidden">
+                                        {t('alerting.channels.backup')}
                                     </th>
                                 </tr>
                             </thead>
@@ -152,6 +155,11 @@ export default function Alerting({ settings, usage, channels }: AlertingProps) {
                                                     <Icon className="size-4 shrink-0 text-muted-foreground" />
                                                     <span className="truncate">{channel.name}</span>
                                                 </Link>
+                                                {channel.backup && (
+                                                    <span className="mt-0.5 block pl-6 text-xs break-words text-muted-foreground sm:hidden">
+                                                        {t('alerting.channels.backupTo', { name: channel.backup })}
+                                                    </span>
+                                                )}
                                             </td>
                                             <td className="px-2 py-2.5 whitespace-nowrap">
                                                 {channel.rate_limit ? (
@@ -167,8 +175,15 @@ export default function Alerting({ settings, usage, channels }: AlertingProps) {
                                                     </span>
                                                 )}
                                             </td>
-                                            <td className="py-2.5 pr-5 pl-2 text-right font-mono text-xs tabular-nums">
+                                            <td className="px-2 py-2.5 text-right font-mono text-xs tabular-nums max-sm:pr-5">
                                                 {channel.retry_attempts}×
+                                            </td>
+                                            <td className="py-2.5 pr-5 pl-2 max-sm:hidden">
+                                                {channel.backup ?? (
+                                                    <span className="text-muted-foreground">
+                                                        {t('alerting.channels.noBackup')}
+                                                    </span>
+                                                )}
                                             </td>
                                         </tr>
                                     );
