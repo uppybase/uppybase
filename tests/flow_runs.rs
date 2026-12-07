@@ -848,3 +848,25 @@ async fn a_failing_run_is_no_news_when_another_flow_alerted_and_two_are_one_warn
 
     Ok(())
 }
+
+#[laravel::test]
+async fn deleting_a_monitor_stops_the_runs_that_wait_on_it(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let flow = flow(alert_wait_and_follow_up().into_graph()).await?;
+    NotificationChannel::factory().create().await?;
+    let (monitor, _, event) = outage("API").await?;
+    let (run, workflow) = start(&app, &flow, &event).await?;
+
+    app::actions::monitors::delete(monitor).await?;
+
+    let run = FlowRun::find_or_fail(run.id).await?;
+    assert_eq!(run.status, RunStatus::Cancelled);
+    assert_eq!(run.reason.as_deref(), Some("monitor_deleted"));
+    assert!(run.waiting_for.is_none());
+
+    app.travel(15.minutes());
+    workflow.advance().await;
+    queue.assert_pushed_times::<SendAlert>(1);
+
+    Ok(())
+}

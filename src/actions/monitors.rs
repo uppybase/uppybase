@@ -8,6 +8,7 @@ use crate::actions::probes::Outcome;
 use crate::actions::tags::{self, TagChoice};
 use crate::actions::{domains, engine, environments, groups, maintenance, rollups};
 use crate::automations::events::{self, EventType};
+use crate::automations::flows;
 use crate::events::{CertificateExpiring, CertificateRenewed, MonitorStatusChanged};
 use crate::jobs::CheckMonitor;
 use crate::models::{CheckResult, HttpAuth, HttpProbe, Incident, Monitor, MonitorStatus, NotificationChannel, Probe};
@@ -245,9 +246,10 @@ pub async fn update(mut monitor: Monitor, settings: MonitorSettings) -> laravel:
 }
 
 pub async fn delete(monitor: Monitor) -> laravel::Result<()> {
+    let id = monitor.id;
     monitor.delete().await?;
 
-    Ok(())
+    flows::stop_runs_about(id).await
 }
 
 async fn relate(
