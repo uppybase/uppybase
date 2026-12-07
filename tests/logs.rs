@@ -315,6 +315,89 @@ async fn the_log_lists_newest_first_and_can_be_narrowed(app: Application) -> lar
 }
 
 #[laravel::test]
+async fn the_log_can_be_narrowed_to_one_subject(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let website = create!(Monitor::factory() { name: "Website" }).await?;
+    let api = create!(Monitor::factory() { name: "API" }).await?;
+    logs::record(Event::MonitorPaused).on(&website).await?;
+    logs::record(Event::MonitorPaused).on(&api).await?;
+    logs::record(Event::MonitorResumed).on(&api).await?;
+
+    app.get(format!("/logs?subject={}", api.id))
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .has_count("entries.data", 2)
+        .equals("subject.name", "API");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_monitor_shows_its_own_activity_to_admins_only(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let viewer = User::factory().viewer().create().await?;
+    let website = create!(Monitor::factory() { name: "Website" }).await?;
+    let api = create!(Monitor::factory() { name: "API" }).await?;
+    logs::record(Event::MonitorPaused).on(&website).await?;
+    logs::record(Event::MonitorDown).by_system().on(&api).await?;
+
+    app.get(format!("/monitors/{}", website.id))
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .has_count("activity", 1)
+        .equals("activity.0.event", "monitor.paused");
+    app.get(format!("/monitors/{}", website.id))
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .equals("activity", json!(null));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_log_downloads_as_a_file_with_the_filters_of_the_page(app: Application) -> laravel::Result<()> {
+    let admin = create!(User::factory() { name: "Dylan" }).await?;
+    let viewer = User::factory().viewer().create().await?;
+    let website = create!(Monitor::factory() { name: "Website, main" }).await?;
+    let formula = create!(Monitor::factory() { name: "=HYPERLINK(1)" }).await?;
+    logs::record(Event::MonitorDown).by_system().on(&website).await?;
+    logs::record(Event::MonitorPaused).on(&formula).await?;
+
+    app.get("/logs/export").acting_as(&viewer).await.assert_forbidden();
+
+    app.get("/logs/export?format=csv")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_header_contains("content-type", "text/csv")
+        .assert_header_contains("content-disposition", "attachment; filename=\"uppybase-log-")
+        .assert_see("time,level,category,event,actor_kind,actor,subject_kind,subject,ip,details")
+        // A comma is quoted, and a name that starts like a formula cannot run in a spreadsheet.
+        .assert_see(",monitor.down,system,,monitor,\"Website, main\",")
+        .assert_see(",monitor.paused,system,,monitor,'=HYPERLINK(1),");
+
+    app.get("/logs/export?format=ndjson&level=error")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_header_contains("content-type", "application/x-ndjson")
+        .assert_see("\"event\":\"monitor.down\"")
+        .assert_dont_see("monitor.paused");
+
+    // Taking the log along is itself worth an entry, and it is not part of its own file.
+    app.assert_database_has(
+        "log_entries",
+        json!({ "event": "log.downloaded", "actor_name": "Dylan", "category": "system" }),
+    )
+    .await;
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn entries_about_checks_are_pruned_sooner_than_who_did_what(app: Application) -> laravel::Result<()> {
     app.freeze_time();
     let present = laravel::now();

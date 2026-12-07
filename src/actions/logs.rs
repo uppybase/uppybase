@@ -147,6 +147,7 @@ events! {
     MailSettingsUpdated => "mail.settings_updated", System, Info;
     MailSettingsRemoved => "mail.settings_removed", System, Warning;
     MailTested => "mail.tested", System, Info;
+    LogDownloaded => "log.downloaded", System, Info;
 }
 
 /// Who an entry is attributed to.
