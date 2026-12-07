@@ -17,8 +17,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { toast } from 'sonner';
 
 import {
+    defaultFlowLimits,
     EditorTopBar,
     EnabledSwitch,
+    type FlowSettings,
     IssuesButton,
     MoreMenu,
     NameField,
@@ -104,9 +106,18 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
     const { graph, change } = history;
 
     const [name, setName] = useState(automation.name);
-    const [settings, setSettings] = useState({
+    const [settings, setSettings] = useState<FlowSettings>({
         description: automation.description ?? '',
         stopOnResolve: automation.stop_on_resolve,
+        // Servers from before the limits send neither field; a flow then starts with the defaults.
+        maxAlertsPerRun:
+            automation.max_alerts_per_run === undefined
+                ? defaultFlowLimits.maxAlertsPerRun
+                : automation.max_alerts_per_run,
+        maxRunsPerHour:
+            automation.max_runs_per_hour === undefined
+                ? defaultFlowLimits.maxRunsPerHour
+                : automation.max_runs_per_hour,
     });
     const [enabled, setEnabled] = useState(automation.enabled);
     const [selection, setSelection] = useState<Selection>({ nodes: [], edges: [] });
@@ -123,7 +134,14 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
     const dragId = useRef<string | null>(null);
 
     const payload = useMemo(
-        () => ({ name, description: settings.description || null, stop_on_resolve: settings.stopOnResolve, graph }),
+        () => ({
+            name,
+            description: settings.description || null,
+            stop_on_resolve: settings.stopOnResolve,
+            max_alerts_per_run: settings.maxAlertsPerRun,
+            max_runs_per_hour: settings.maxRunsPerHour,
+            graph,
+        }),
         [name, settings, graph],
     );
     const autosave = useAutosave(`/automations/${automation.id}`, payload, ['issues', 'draft', 'errors']);
@@ -756,11 +774,7 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
                                 published={published?.number ?? null}
                                 onRestore={(version) => void restore(version.id)}
                             />
-                            <SettingsPopover
-                                description={settings.description}
-                                stopOnResolve={settings.stopOnResolve}
-                                onChange={setSettings}
-                            />
+                            <SettingsPopover settings={settings} onChange={setSettings} />
                             <MoreMenu
                                 automationId={automation.id}
                                 onArchive={() => router.delete(`/automations/${automation.id}`)}
