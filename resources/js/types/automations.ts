@@ -62,8 +62,16 @@ export interface NodeConfigs {
     'action.notify': { targets: Targets; message: MessageOverride | null };
     /** Sends to every channel this incident already reached (from alert_deliveries). */
     'action.notify_alerted': { message: MessageOverride | null };
-    /** Sends to the targets every `interval_seconds` until the incident resolves, at most `max_times` (null = no limit). */
-    'action.remind': { targets: Targets; interval_seconds: number; max_times: number | null; message: MessageOverride | null };
+    /**
+     * Sends to the targets every `interval_seconds` until the incident resolves, at most `max_times` (null = no limit).
+     * `interval_seconds: null` follows each monitor's own reminder setting; a monitor without one gets no reminders.
+     */
+    'action.remind': {
+        targets: Targets;
+        interval_seconds: number | null;
+        max_times: number | null;
+        message: MessageOverride | null;
+    };
 }
 
 export interface GraphNode<T extends NodeType = NodeType> {
