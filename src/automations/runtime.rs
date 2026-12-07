@@ -1043,8 +1043,13 @@ async fn warn_if_silent(run: &FlowRun, error: &str) -> laravel::Result<()> {
         return Ok(());
     }
 
+    // Another flow may have told someone of the same outage, which is as good...
+    let about = match run.incident_id {
+        Some(incident_id) => AlertDelivery::incident_id.eq(incident_id),
+        None => AlertDelivery::flow_run_id.eq(run.id),
+    };
     let has_alerted = scope::deliveries()
-        .filter(AlertDelivery::flow_run_id.eq(run.id) & AlertDelivery::status.eq(DeliveryStatus::Sent))
+        .filter(about & AlertDelivery::status.eq(DeliveryStatus::Sent))
         .exists()
         .await?;
 

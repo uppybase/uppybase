@@ -794,3 +794,57 @@ async fn an_escalation_is_not_sent_while_the_monitor_is_paused_or_under_maintena
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_failing_run_is_no_news_when_another_flow_alerted_and_two_are_one_warning(
+    app: Application,
+) -> laravel::Result<()> {
+    let _queue = queue::fake().only::<SendAlert>();
+    let mail = mail::fake();
+    User::factory().create().await?;
+    let failing = flow_whose_channel_was_deleted(notify_a_channel_that_is_gone()).await?;
+    let mut alerting = flows::create(NewFlow {
+        name: "Alerts".into(),
+        graph: down_then_notify().into_graph(),
+        origin: FlowOrigin::Custom,
+        template_key: None,
+        created_by: None,
+    })
+    .await?;
+    assert!(flows::publish(&mut alerting, None).await?.is_ok());
+    NotificationChannel::factory().create().await?;
+
+    let (_, _, event) = outage("API").await?;
+    start(&app, &alerting, &event).await?;
+    let (run, _) = start(&app, &failing, &event).await?;
+
+    assert_eq!(status(&run).await?, RunStatus::Failed);
+    mail.assert_queued_times::<AlertingFailed>(0);
+
+    // Without the flow that alerts, both runs of an outage fail, and the admins hear of the outage once.
+    flows::enable(&mut alerting, false, None).await?;
+    let mut also_failing = flows::create(NewFlow {
+        name: "Fails too".into(),
+        graph: flows::published(&failing).await?.expect("a published version").graph,
+        origin: FlowOrigin::Custom,
+        template_key: None,
+        created_by: None,
+    })
+    .await?;
+    update!(also_failing {
+        published_version_id: failing.published_version_id
+    })
+    .await?;
+    let (_, _, event) = outage("Shop").await?;
+    start(&app, &failing, &event).await?;
+    let version_id = failing.published_version_id.expect("a published flow");
+    let second = matching::open_run(&event, also_failing.id, version_id)
+        .await?
+        .expect("a new run");
+    app.workflow(RunFlow { flow_run_id: second.id }).await;
+
+    assert_eq!(status(&second).await?, RunStatus::Failed);
+    mail.assert_queued_times::<AlertingFailed>(1);
+
+    Ok(())
+}

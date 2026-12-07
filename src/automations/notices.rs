@@ -1,4 +1,6 @@
+use laravel::cache;
 use laravel::mail as mailer;
+use laravel::prelude::*;
 
 use crate::automations::events::Payload;
 use crate::mail::{self, AlertingFailed, AlertsPaused};
@@ -7,6 +9,12 @@ use crate::models::{RecordedEvent, Role, User};
 /// Emails every admin that a monitor went down without anyone being alerted. A failure to send it
 /// is only logged: it must not undo or retry the work that found the problem.
 pub async fn nobody_alerted(event: &RecordedEvent, reason: &str) {
+    // One outage is one warning, however often its event is matched and however many flows fail on it...
+    let key = format!("automations:nobody_alerted:{}", event.id);
+    if matches!(cache::add(&key, true, 1.days()).await, Ok(false)) {
+        return;
+    }
+
     let monitor = Payload::of(event)
         .monitor
         .map_or_else(|| "A monitor".to_owned(), |monitor| monitor.name);
