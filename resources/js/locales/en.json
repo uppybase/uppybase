@@ -9,16 +9,15 @@
         "monitors": "Monitors",
         "account": "Account",
         "logout": "Log out",
-        "notifications": "Notifications",
         "statusPages": "Status pages",
         "maintenance": "Maintenance",
+        "alerting": "Alerting",
         "apiKeys": "API keys",
         "team": "Team",
         "settings": "Settings",
         "menu": "Menu",
         "version": "Version {version}",
         "incidents": "Incidents",
-        "automations": "Automations",
         "logs": "Logs"
     },
     "theme": {
@@ -648,10 +647,10 @@
         "monitors_imported": "Monitors imported: {name}"
     },
     "notifications": {
-        "title": "Notifications",
+        "title": "Channels",
         "description": "Where alerts can go. Each monitor alerts its own channels, and automations decide who else hears about what.",
         "new": "New channel",
-        "back": "Notifications",
+        "back": "Channels",
         "sendTest": "Send test",
         "edit": "Edit",
         "disabled": "Disabled",
@@ -1362,7 +1361,6 @@
         "apiKeys": "API keys",
         "security": "Security",
         "done": "Done",
-        "alerting": "Alerting",
         "import": "Import & export"
     },
     "onboarding": {
@@ -2418,7 +2416,7 @@
         }
     },
     "alerting": {
-        "title": "Alerting",
+        "title": "Limits",
         "description": "Limits that keep a noisy monitor or a runaway automation from flooding anyone.",
         "explainer": "Alerts over a limit are held, not sent. When the window ends, each channel gets one summary, and admins are mailed if the install-wide limit is reached.",
         "global": {
@@ -2471,6 +2469,11 @@
             "perWindow": "{count} / {window}",
             "edit": "Edit {name}",
             "empty": "No notification channels yet."
+        },
+        "tabs": {
+            "automations": "Automations",
+            "channels": "Channels",
+            "limits": "Limits"
         }
     },
     "limits": {

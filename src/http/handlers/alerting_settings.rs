@@ -67,7 +67,7 @@ pub async fn edit() -> laravel::Result<Page> {
         .collect();
 
     Ok(inertia::render(
-        "settings/Alerting",
+        "alerting/Limits",
         props! {
             settings => json!({ "max_alerts_per_hour": settings.max_alerts_per_hour }),
             usage => json!({

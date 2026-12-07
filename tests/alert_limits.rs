@@ -196,7 +196,7 @@ async fn a_summary_names_ten_monitors_and_counts_the_rest(_app: Application) -> 
     assert_eq!(alert.title, "40 alerts were held back");
     assert!(alert.body.contains("Monitor 10 and 3 more."), "{}", alert.body);
     assert!(!alert.body.contains("Monitor 11"), "{}", alert.body);
-    assert!(alert.url.is_some_and(|url| url.ends_with("/settings/alerting")));
+    assert!(alert.url.is_some_and(|url| url.ends_with("/alerting/limits")));
     assert_eq!(Alert::held_back(1, &names[..1])?.title, "1 alert was held back");
 
     Ok(())

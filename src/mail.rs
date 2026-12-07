@@ -206,7 +206,7 @@ impl Mailable for AlertsPaused {
                  each channel then gets one message saying how many it missed and about which monitors.\n\n\
                  Monitors are still being checked, and their state is up to date in the app.\n\n\
                  If this many alerts are expected, raise the limit or turn it off here:\n\
-                 {}/settings/alerting",
+                 {}/alerting/limits",
                 installation(),
                 self.limit,
                 laravel::config().app.url.trim_end_matches('/'),

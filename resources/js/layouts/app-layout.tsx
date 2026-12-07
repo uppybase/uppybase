@@ -22,14 +22,18 @@ import { cn } from '@/lib/utils';
 import type { SharedProps } from '@/types';
 
 const navigation = [
-    { href: '/', label: t('nav.dashboard'), section: null, adminOnly: false },
-    { href: '/monitors', label: t('nav.monitors'), section: '/monitors', adminOnly: false },
-    { href: '/status-pages', label: t('nav.statusPages'), section: '/status-pages', adminOnly: true },
-    { href: '/incidents', label: t('nav.incidents'), section: '/incidents', adminOnly: false },
-    { href: '/maintenance', label: t('nav.maintenance'), section: '/maintenance', adminOnly: false },
-    { href: '/automations', label: t('nav.automations'), section: '/automations', adminOnly: true },
-    { href: '/notifications', label: t('nav.notifications'), section: '/notifications', adminOnly: true },
-    { href: '/logs', label: t('nav.logs'), section: '/logs', adminOnly: true },
+    { href: '/', label: t('nav.dashboard'), sections: [], adminOnly: false },
+    { href: '/monitors', label: t('nav.monitors'), sections: ['/monitors'], adminOnly: false },
+    { href: '/status-pages', label: t('nav.statusPages'), sections: ['/status-pages'], adminOnly: true },
+    { href: '/incidents', label: t('nav.incidents'), sections: ['/incidents'], adminOnly: false },
+    { href: '/maintenance', label: t('nav.maintenance'), sections: ['/maintenance'], adminOnly: false },
+    {
+        href: '/automations',
+        label: t('nav.alerting'),
+        sections: ['/automations', '/notifications', '/alerting'],
+        adminOnly: true,
+    },
+    { href: '/logs', label: t('nav.logs'), sections: ['/logs'], adminOnly: true },
 ];
 
 export function AppLayout({ children }: { children: ReactNode }) {
@@ -100,8 +104,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
     );
 }
 
-function isCurrent(url: string, item: { href: string; section: string | null }) {
-    return url.split('?')[0] === item.href || (item.section !== null && url.startsWith(item.section));
+function isCurrent(url: string, item: { href: string; sections: string[] }) {
+    return url.split('?')[0] === item.href || item.sections.some((section) => url.startsWith(section));
 }
 
 function AccountMenu() {

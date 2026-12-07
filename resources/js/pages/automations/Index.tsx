@@ -6,6 +6,7 @@ import { ArchiveDialog } from '@/components/automations/editor-top-bar';
 import { categoryStyles, nodeIcons } from '@/components/automations/node-meta';
 import { RunStatusBadge } from '@/components/automations/run-timeline';
 import { RowActions } from '@/components/row-actions';
+import { AlertingTabs } from '@/components/alerting-tabs';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
@@ -23,6 +24,7 @@ export default function Index({ automations, silent_monitors }: IndexProps) {
     return (
         <>
             <Head title={t('automations.title')} />
+            <AlertingTabs />
 
             <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
