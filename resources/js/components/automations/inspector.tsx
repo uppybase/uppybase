@@ -493,6 +493,7 @@ export function ConditionBuilder({
                             </div>
                             {typeof rule.value === 'number' ? (
                                 <DurationInput
+                                    label={t(`automations.condition.fields.${rule.field}`)}
                                     value={rule.value}
                                     onChange={(value) => update(index, { ...rule, value })}
                                 />

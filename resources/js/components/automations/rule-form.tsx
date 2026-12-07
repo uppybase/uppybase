@@ -97,6 +97,7 @@ export function RuleForm({ automationId, rule, options }: Props) {
                             </label>
                             {data.delay_seconds > 0 && (
                                 <DurationInput
+                                    label={t('automations.rule.tokens.delay')}
                                     value={data.delay_seconds}
                                     onChange={(seconds) => form.setData('delay_seconds', seconds)}
                                     presetValues={[60, 300, 900]}
@@ -129,6 +130,7 @@ export function RuleForm({ automationId, rule, options }: Props) {
                                 label={longDuration(data.remind_every_seconds)}
                             >
                                 <DurationInput
+                                    label={t('automations.rule.tokens.remindEvery')}
                                     value={data.remind_every_seconds}
                                     onChange={(seconds) => form.setData('remind_every_seconds', seconds)}
                                     presetValues={[900, 1800, 3600, 14400]}
@@ -192,6 +194,7 @@ export function RuleForm({ automationId, rule, options }: Props) {
                                 label={longDuration(data.escalate.after_seconds)}
                             >
                                 <DurationInput
+                                    label={t('automations.rule.tokens.escalateAfter')}
                                     value={data.escalate.after_seconds}
                                     onChange={(after_seconds) =>
                                         form.setData('escalate', { ...data.escalate!, after_seconds })

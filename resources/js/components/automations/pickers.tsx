@@ -280,6 +280,7 @@ const presets = [300, 900, 3600, 86400];
 /** A length of time typed the way people say it ("15m", "1h 30m"), read back in words. */
 export function DurationInput({
     id,
+    label,
     value,
     onChange,
     allowZero = false,
@@ -287,6 +288,8 @@ export function DurationInput({
     className,
 }: {
     id?: string;
+    /** For fields without a visible label of their own. */
+    label?: string;
     value: number;
     onChange: (seconds: number) => void;
     allowZero?: boolean;
@@ -319,6 +322,7 @@ export function DurationInput({
             <div className="flex items-center gap-2">
                 <Input
                     id={inputId}
+                    aria-label={label}
                     value={text}
                     onChange={(event) => update(event.target.value)}
                     onBlur={() => isValid && setText(shortDuration(parsed!))}

@@ -244,6 +244,7 @@ export function ChannelForm({ channel, submitLabel }: Props) {
                             />
                             <span className="leading-9">{t('notifications.form.rateLimitMiddle')}</span>
                             <DurationInput
+                                label={t('notifications.form.rateLimitWindow')}
                                 value={data.rate_limit.window_seconds}
                                 presetValues={[60, 600, 3600]}
                                 onChange={(window_seconds) => setRateLimit({ ...lastRateLimit, window_seconds })}
