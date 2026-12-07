@@ -150,7 +150,8 @@ export interface RunSummary {
     flow_version_number: number;
     mode: 'live' | 'test';
     status: RunStatus;
-    event_type: string;
+    /** The trigger the event fires, such as `trigger.monitor_down`. */
+    event_type: TriggerType;
     monitor: MonitorRef | null;
     incident_id: string | null;
     /** Such as `resolved` when a run was cancelled because its incident recovered. */
@@ -186,6 +187,8 @@ export interface AutomationSummary {
     /** The published (or else draft) trigger, for the list. */
     trigger_type: TriggerType | null;
     scope: Scope | null;
+    /** The names behind `scope.ids`, in the same order, so the list can say "Tag: production" without the options. */
+    scope_labels: string[];
     published_version: number | null;
     has_unpublished_changes: boolean;
     last_run: RunSummary | null;
@@ -230,7 +233,8 @@ export interface GraphIssue {
 /** A recent real event, offered for test runs and message previews. */
 export interface EventSample {
     id: string;
-    type: string;
+    /** The trigger the event fires, such as `trigger.monitor_down`; test runs send it back as `event_type`. */
+    type: TriggerType;
     monitor: MonitorRef | null;
     occurred_at: string;
     /** Values for the trigger's variables, keyed by path. */

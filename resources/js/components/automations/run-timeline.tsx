@@ -1,0 +1,120 @@
+import { CircleCheck, CircleDashed, CircleX, Clock, LoaderCircle, Ban } from 'lucide-react';
+
+import { categoryStyles, nodeIcons, stepStyles } from '@/components/automations/node-meta';
+import { categoryOf, describeOutput, handleLabel, nodeTitle } from '@/lib/automations';
+import { formatDateTime, formatSpan } from '@/lib/format';
+import { t } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
+import type { Graph, RunStatus, RunTrace, StepStatus } from '@/types/automations';
+
+const stepIcons: Record<StepStatus, typeof CircleCheck> = {
+    succeeded: CircleCheck,
+    waiting: Clock,
+    failed: CircleX,
+    skipped: CircleDashed,
+};
+
+export const runStyles: Record<RunStatus, { icon: typeof CircleCheck; className: string }> = {
+    completed: { icon: CircleCheck, className: 'bg-status-up/15 text-status-up' },
+    running: { icon: LoaderCircle, className: 'bg-brand-soft text-brand' },
+    waiting: { icon: Clock, className: 'bg-status-degraded/15 text-status-degraded' },
+    failed: { icon: CircleX, className: 'bg-destructive/15 text-destructive' },
+    cancelled: { icon: Ban, className: 'bg-surface-raised text-muted-foreground' },
+};
+
+export function RunStatusBadge({ status, className }: { status: RunStatus; className?: string }) {
+    const { icon: Icon, className: tone } = runStyles[status];
+
+    return (
+        <span
+            className={cn(
+                'inline-flex h-6 items-center gap-1.5 rounded-full px-2 text-xs font-medium',
+                tone,
+                className,
+            )}
+        >
+            <Icon className={cn('size-3.5', status === 'running' && 'animate-spin motion-reduce:animate-none')} />
+            {t(`automations.runs.status.${status}`)}
+        </span>
+    );
+}
+
+/** The steps a run took, in order, each with what it did. */
+export function RunTimeline({
+    trace,
+    graph,
+    focused,
+    onFocus,
+}: {
+    trace: RunTrace;
+    graph: Graph;
+    focused?: string | null;
+    onFocus?: (nodeId: string) => void;
+}) {
+    return (
+        <ol className="relative grid gap-0">
+            {trace.steps.map((step, index) => {
+                const node = graph.nodes.find((candidate) => candidate.id === step.node_id);
+                const Icon = node ? nodeIcons[node.type] : CircleDashed;
+                const StatusIcon = stepIcons[step.status];
+                const isLast = index === trace.steps.length - 1;
+
+                return (
+                    <li key={`${step.node_id}-${index}`} className="relative flex gap-3 pb-4">
+                        {!isLast && <span aria-hidden className="absolute top-8 bottom-0 left-[15px] w-px bg-border" />}
+                        <span
+                            className={cn(
+                                'relative z-[1] flex size-8 shrink-0 items-center justify-center rounded-lg',
+                                node ? categoryStyles[categoryOf(node.type)].tile : 'bg-surface-raised',
+                            )}
+                        >
+                            <Icon className="size-4" />
+                        </span>
+                        <button
+                            type="button"
+                            onClick={() => onFocus?.(step.node_id)}
+                            disabled={!onFocus}
+                            aria-current={focused === step.node_id || undefined}
+                            className={cn(
+                                'grid min-w-0 flex-1 gap-1 rounded-lg px-2 py-1 text-left outline-none enabled:hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                                focused === step.node_id && 'bg-brand-soft enabled:hover:bg-brand-soft',
+                            )}
+                        >
+                            <span className="flex items-center gap-2">
+                                <span className="truncate text-sm font-medium">
+                                    {node ? nodeTitle(node.type) : t('automations.runs.removedStep')}
+                                </span>
+                                <span
+                                    className={cn(
+                                        'ml-auto inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-1.5 text-[11px] font-medium',
+                                        stepStyles[step.status],
+                                    )}
+                                >
+                                    <StatusIcon className="size-3" />
+                                    {t(`automations.steps.${step.status}`)}
+                                </span>
+                            </span>
+                            {step.handle && step.handle !== 'next' && (
+                                <span className="text-xs text-muted-foreground">
+                                    {t('automations.runs.leftBy', { handle: handleLabel(step.handle) })}
+                                </span>
+                            )}
+                            {describeOutput(step.output).map((line) => (
+                                <span key={line} className="text-xs text-muted-foreground">
+                                    {line}
+                                </span>
+                            ))}
+                            {step.error && <span className="text-xs text-destructive">{step.error}</span>}
+                            <span className="font-mono text-[11px] text-subtle">
+                                {formatDateTime(step.started_at)}
+                                {step.finished_at && step.finished_at !== step.started_at
+                                    ? ` · ${formatSpan(step.started_at, step.finished_at)}`
+                                    : ''}
+                            </span>
+                        </button>
+                    </li>
+                );
+            })}
+        </ol>
+    );
+}
