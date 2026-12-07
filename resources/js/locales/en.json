@@ -573,7 +573,8 @@
         "automation_archived": "{name} archived",
         "automation_restored": "The draft of {name} was restored",
         "rule_created": "{name} created",
-        "rule_updated": "{name} saved"
+        "rule_updated": "{name} saved",
+        "alerting_settings_saved": "Alerting settings saved"
     },
     "notifications": {
         "title": "Notifications",
@@ -639,7 +640,19 @@
             "routingKeyHint": "From an Events API v2 integration on the PagerDuty service. A recovery resolves the incident again.",
             "url": "URL",
             "urlHint": "Receives a POST with the event, title, body and monitor as JSON.",
-            "enabled": "Send alerts to this channel"
+            "enabled": "Send alerts to this channel",
+            "delivery": "Delivery",
+            "deliveryDescription": "How much this channel may receive, and how hard to try.",
+            "rateLimit": "Limit how often this channel alerts",
+            "rateLimitHint": "Alerts over the limit are held, then sent as one summary when the window ends.",
+            "rateLimitBefore": "At most",
+            "rateLimitMiddle": "alerts per",
+            "rateLimitCount": "Alerts per window",
+            "rateLimitWindow": "Window",
+            "attempts": "Attempts per alert",
+            "attemptsHint": "How often one alert is tried before it counts as failed.",
+            "attemptsOne": "Try once",
+            "attemptsOther": "Try {count} times"
         },
         "danger": {
             "delete": "Delete channel",
@@ -648,7 +661,9 @@
             "confirmDescription": "This channel will no longer receive alerts. This cannot be undone.",
             "confirm": "Delete"
         },
-        "cancel": "Cancel"
+        "cancel": "Cancel",
+        "noLimit": "No limit",
+        "noLimitHint": "Every alert is sent, however many there are."
     },
     "statusPages": {
         "title": "Status pages",
@@ -1267,7 +1282,8 @@
         "backups": "Backups",
         "apiKeys": "API keys",
         "security": "Security",
-        "done": "Done"
+        "done": "Done",
+        "alerting": "Alerting"
     },
     "onboarding": {
         "title": "Getting started",
@@ -1497,7 +1513,18 @@
             "description": "Description",
             "descriptionPlaceholder": "What this automation is for",
             "stopOnResolve": "Stop when the incident resolves",
-            "stopOnResolveHint": "A run ends once its monitor recovers, unless a step is waiting for exactly that."
+            "stopOnResolveHint": "A run ends once its monitor recovers, unless a step is waiting for exactly that.",
+            "limits": "Limits",
+            "limitsHint": "Brakes for when something goes wrong. Alerts over a limit are held and summed up later.",
+            "alertsPerRun": "Limit alerts per run",
+            "alertsPerRunHint": "Later alerts in the same run are held instead of sent.",
+            "alertsPerRunBefore": "At most",
+            "alertsPerRunAfter": "alerts per run",
+            "runsPerHour": "Limit runs per hour",
+            "runsPerHourHint": "Events past the limit don't start a run and are listed as cancelled.",
+            "runsPerHourBefore": "At most",
+            "runsPerHourAfter": "runs per hour",
+            "noLimit": "No limit"
         },
         "issues": {
             "none": "No issues",
@@ -1836,7 +1863,8 @@
                 "disabled": "the automation was turned off",
                 "archived": "the automation was archived",
                 "monitor_deleted": "the monitor was deleted",
-                "step_limit": "the run reached its step limit"
+                "step_limit": "the run reached its step limit",
+                "flow_limit": "the automation hit its runs-per-hour limit"
             },
             "status": {
                 "running": "Running",
@@ -1858,6 +1886,68 @@
                 "title": "No runs yet",
                 "description": "Runs show up here once a monitor this automation listens to has an event."
             }
+        },
+        "held": {
+            "plain": "Held back: {names}",
+            "withReason": "Held back: {names} ({reason})",
+            "reasons": {
+                "channel_limit": "channel limit",
+                "flow_limit": "this automation's alert limit",
+                "global_limit": "install-wide limit"
+            }
+        }
+    },
+    "alerting": {
+        "title": "Alerting",
+        "description": "Limits that keep a noisy monitor or a runaway automation from flooding anyone.",
+        "explainer": "Alerts over a limit are held, not sent. When the window ends, each channel gets one summary, and admins are mailed if the install-wide limit is reached.",
+        "global": {
+            "title": "Install-wide limit",
+            "description": "A last brake across every channel and automation.",
+            "toggle": "Limit alerts for the whole install",
+            "toggleHint": "Once reached, every further alert this hour is held.",
+            "before": "At most",
+            "after": "alerts per hour",
+            "save": "Save",
+            "off": "No install-wide limit. Channel and automation limits still apply."
+        },
+        "usage": {
+            "title": "Last hour",
+            "sent": {
+                "one": "alert sent",
+                "other": "alerts sent"
+            },
+            "ofLimit": {
+                "one": "of {count} alert sent",
+                "other": "of {count} alerts sent"
+            },
+            "noLimit": "no install-wide limit",
+            "left": {
+                "one": "{count} left this hour",
+                "other": "{count} left this hour"
+            },
+            "trippedTitle": "The install-wide limit was reached at {time}",
+            "trippedDescription": "New alerts are held until the hour is over. Each channel then gets one summary, and admins have been mailed."
+        },
+        "held": {
+            "title": "Held in the last 24 hours",
+            "none": "Nothing was held back in the last 24 hours.",
+            "reasons": {
+                "channel_limit": "By a channel limit",
+                "flow_limit": "By an automation limit",
+                "global_limit": "By the install-wide limit"
+            }
+        },
+        "channels": {
+            "title": "Channels",
+            "description": "Each channel has its own limit and number of attempts.",
+            "name": "Channel",
+            "limit": "Limit",
+            "attempts": "Attempts",
+            "noLimit": "No limit",
+            "perWindow": "{count} / {window}",
+            "edit": "Edit {name}",
+            "empty": "No notification channels yet."
         }
     }
 }

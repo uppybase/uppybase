@@ -51,6 +51,14 @@ export default function Index({ channels }: { channels: Channel[] }) {
                                                 {t('notifications.disabled')}
                                             </span>
                                         )}
+                                        {channel.rate_limit === null && (
+                                            <span
+                                                title={t('notifications.noLimitHint')}
+                                                className="rounded-full bg-status-degraded/15 px-1.5 text-[11px] font-medium text-status-degraded"
+                                            >
+                                                {t('notifications.noLimit')}
+                                            </span>
+                                        )}
                                     </div>
                                     <div className="font-mono text-xs text-muted-foreground">
                                         {t(`notifications.kind.${channel.kind}`)}

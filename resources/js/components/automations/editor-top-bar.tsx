@@ -44,6 +44,7 @@ import type { SaveState } from '@/hooks/use-autosave';
 import { nodeTitle, plural } from '@/lib/automations';
 import { formatRelative } from '@/lib/format';
 import { t } from '@/lib/i18n';
+import { CountInput, LimitToggle } from '@/components/limit-field';
 import { cn } from '@/lib/utils';
 import type { GraphIssue, GraphNode, VersionSummary } from '@/types/automations';
 
@@ -314,15 +315,33 @@ export function VersionsMenu({
     );
 }
 
-export function SettingsPopover({
-    description,
-    stopOnResolve,
-    onChange,
-}: {
+export interface FlowSettings {
     description: string;
     stopOnResolve: boolean;
-    onChange: (settings: { description: string; stopOnResolve: boolean }) => void;
+    maxAlertsPerRun: number | null;
+    maxRunsPerHour: number | null;
+}
+
+export const defaultFlowLimits = { maxAlertsPerRun: 50, maxRunsPerHour: 200 };
+
+export function SettingsPopover({
+    settings,
+    onChange,
+}: {
+    settings: FlowSettings;
+    onChange: (settings: FlowSettings) => void;
 }) {
+    const update = (changes: Partial<FlowSettings>) => onChange({ ...settings, ...changes });
+    const [lastLimits, setLastLimits] = useState({
+        maxAlertsPerRun: settings.maxAlertsPerRun ?? defaultFlowLimits.maxAlertsPerRun,
+        maxRunsPerHour: settings.maxRunsPerHour ?? defaultFlowLimits.maxRunsPerHour,
+    });
+
+    function setLimit(key: keyof typeof lastLimits, value: number) {
+        setLastLimits((current) => ({ ...current, [key]: value }));
+        update({ [key]: value });
+    }
+
     return (
         <Popover>
             <Tooltip content={t('automations.settings.label')}>
@@ -332,14 +351,14 @@ export function SettingsPopover({
                     </Button>
                 </PopoverTrigger>
             </Tooltip>
-            <PopoverContent align="end" className="grid w-80 gap-4 p-4">
+            <PopoverContent align="end" className="grid w-96 gap-4 p-4">
                 <div className="grid gap-2">
                     <Label htmlFor="automation-description">{t('automations.settings.description')}</Label>
                     <textarea
                         id="automation-description"
-                        value={description}
+                        value={settings.description}
                         rows={3}
-                        onChange={(event) => onChange({ description: event.target.value, stopOnResolve })}
+                        onChange={(event) => update({ description: event.target.value })}
                         placeholder={t('automations.settings.descriptionPlaceholder')}
                         className="w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
                     />
@@ -347,8 +366,8 @@ export function SettingsPopover({
                 <label className="flex items-start gap-3">
                     <Checkbox
                         className="mt-0.5"
-                        checked={stopOnResolve}
-                        onCheckedChange={(checked) => onChange({ description, stopOnResolve: checked === true })}
+                        checked={settings.stopOnResolve}
+                        onCheckedChange={(checked) => update({ stopOnResolve: checked === true })}
                     />
                     <span className="grid gap-1">
                         <span className="text-sm font-medium">{t('automations.settings.stopOnResolve')}</span>
@@ -357,6 +376,46 @@ export function SettingsPopover({
                         </span>
                     </span>
                 </label>
+                <div className="grid gap-4 border-t pt-4">
+                    <div className="grid gap-0.5">
+                        <h3 className="text-sm font-semibold">{t('automations.settings.limits')}</h3>
+                        <p className="text-xs text-muted-foreground">{t('automations.settings.limitsHint')}</p>
+                    </div>
+                    <LimitToggle
+                        title={t('automations.settings.alertsPerRun')}
+                        description={t('automations.settings.alertsPerRunHint')}
+                        enabled={settings.maxAlertsPerRun !== null}
+                        onEnabledChange={(enabled) =>
+                            update({ maxAlertsPerRun: enabled ? lastLimits.maxAlertsPerRun : null })
+                        }
+                    >
+                        <span>{t('automations.settings.alertsPerRunBefore')}</span>
+                        <CountInput
+                            value={settings.maxAlertsPerRun ?? lastLimits.maxAlertsPerRun}
+                            max={10_000}
+                            label={t('automations.settings.alertsPerRun')}
+                            onChange={(value) => setLimit('maxAlertsPerRun', value)}
+                        />
+                        <span>{t('automations.settings.alertsPerRunAfter')}</span>
+                    </LimitToggle>
+                    <LimitToggle
+                        title={t('automations.settings.runsPerHour')}
+                        description={t('automations.settings.runsPerHourHint')}
+                        enabled={settings.maxRunsPerHour !== null}
+                        onEnabledChange={(enabled) =>
+                            update({ maxRunsPerHour: enabled ? lastLimits.maxRunsPerHour : null })
+                        }
+                    >
+                        <span>{t('automations.settings.runsPerHourBefore')}</span>
+                        <CountInput
+                            value={settings.maxRunsPerHour ?? lastLimits.maxRunsPerHour}
+                            max={100_000}
+                            label={t('automations.settings.runsPerHour')}
+                            onChange={(value) => setLimit('maxRunsPerHour', value)}
+                        />
+                        <span>{t('automations.settings.runsPerHourAfter')}</span>
+                    </LimitToggle>
+                </div>
             </PopoverContent>
         </Popover>
     );
