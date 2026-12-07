@@ -22,8 +22,13 @@ impl SendAlert {
             return Ok(());
         };
 
+        // Turned off since the alert was recorded: nothing goes out, and the record should not say it did...
         if !channel.enabled {
-            return Ok(());
+            return self
+                .mark_failed(&laravel::Error::msg(
+                    "The channel was turned off before the alert went out.",
+                ))
+                .await;
         }
 
         let Err(error) = alerts::deliver(&channel, &self.alert).await else {
