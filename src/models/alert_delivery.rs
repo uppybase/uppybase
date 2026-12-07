@@ -28,6 +28,9 @@ pub enum DeliveryKind {
     Reminder,
     Recovery,
     Escalation,
+    /// The last word of a run that may send no more: says the reminders stop here. The run's own
+    /// limit lets it through; the channel's and the installation's do not.
+    LastReminder,
     /// Tells a channel how many alerts were held back from it. It is sent whatever the limits say.
     Summary,
 }

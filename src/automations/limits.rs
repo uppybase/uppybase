@@ -186,6 +186,16 @@ impl Limits {
     }
 }
 
+/// The limit of a run that has sent as many alerts as it may, or `None` while it has some left.
+pub async fn used_up(run: &FlowRun) -> laravel::Result<Option<i32>> {
+    let Some(max) = Flow::find(run.flow_id).await?.and_then(|flow| flow.max_alerts_per_run) else {
+        return Ok(None);
+    };
+    let sent = sent().filter(AlertDelivery::flow_run_id.eq(run.id)).count().await?;
+
+    Ok((sent >= at_least_zero(max)).then_some(max))
+}
+
 /// The alerts that count towards a limit: those sent, without the summaries, which no limit holds.
 fn sent() -> laravel::db::Builder<AlertDelivery> {
     scope::deliveries()

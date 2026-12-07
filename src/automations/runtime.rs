@@ -14,7 +14,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::actions::alerts::Outage;
+use crate::actions::alerts::{Alert, Outage};
 use crate::actions::maintenance;
 use crate::automations::effects::{self, Purpose, Subject};
 use crate::automations::events::{EventType, Payload};
@@ -22,11 +22,11 @@ use crate::automations::graph::{
     Condition, ConditionField, ConditionOperator, ConditionRule, ConditionValue, Config, Graph, Matching, Node, Notify,
     NotifyAlerted, Remind, Targets,
 };
-use crate::automations::notices;
 use crate::automations::scope;
 use crate::automations::validation::{MAX_REMINDER_ROUNDS, MAX_STEPS};
+use crate::automations::{limits, notices};
 use crate::models::{
-    AlertDelivery, DeliveryStatus, Flow, FlowRun, FlowRunStep, FlowVersion, HoldReason, Incident, Monitor,
+    AlertDelivery, DeliveryKind, DeliveryStatus, Flow, FlowRun, FlowRunStep, FlowVersion, Incident, Monitor,
     RecordedEvent, RunMode, RunStatus, StepStatus,
 };
 
@@ -762,7 +762,11 @@ async fn remind_again(at: &At<'_>, remind: &Remind, round: u32) -> laravel::Resu
             None => {
                 unpark(&mut scene.run).await?;
 
-                let sent = if scene.is_resolved { round - 1 } else { round };
+                let sent = if scene.is_resolved || is_spent {
+                    round - 1
+                } else {
+                    round
+                };
 
                 leave(
                     &scene.run,
@@ -778,33 +782,64 @@ async fn remind_again(at: &At<'_>, remind: &Remind, round: u32) -> laravel::Resu
     .await
 }
 
-/// Sends one reminder. Returns whether the run has used up the alerts it may send, after which every
-/// further round would only be held back and summed up, window after window.
+/// Sends one reminder. A run that has sent as many alerts as it may says so instead, once, and
+/// returns `true`: every further round would only be held back and summed up, window after window.
 async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) -> laravel::Result<bool> {
-    let is_quiet = scene.run.mode == RunMode::Live && is_left_alone(&scene.monitor).await?;
+    let is_live = scene.run.mode == RunMode::Live;
+    let is_quiet = is_live && is_left_alone(&scene.monitor).await?;
     let subject = scene.subject(at);
     let alert = subject.alert(Purpose::Remind, remind.message.as_ref())?;
 
-    let (status, output) = match alert.filter(|_| !is_quiet) {
-        Some(alert) => {
-            let channels = effects::channels(&remind.targets, &scene.monitor).await?;
-            let kind = subject.delivery_kind(Purpose::Remind);
+    let Some(alert) = alert.filter(|_| !is_quiet) else {
+        let output = json!({ "reason": "quiet" });
+        write_step(
+            &scene.run,
+            &at.node.id,
+            step,
+            StepStatus::Skipped,
+            None,
+            Some(output),
+            None,
+        )
+        .await?;
 
-            (
-                StepStatus::Succeeded,
-                effects::send(&scene.run, &at.node.id, kind, &alert, channels).await?,
-            )
-        }
-        None => (StepStatus::Skipped, json!({ "reason": "quiet" })),
+        return Ok(false);
     };
 
-    let is_spent = scene.run.mode == RunMode::Live
-        && output["held_by"] == json!(HoldReason::FlowLimit)
-        && output["sent_to"].as_array().is_some_and(Vec::is_empty);
+    let channels = effects::channels(&remind.targets, &scene.monitor).await?;
+    let spent = match (&scene.outage, is_live) {
+        (Some(outage), true) => limits::used_up(&scene.run).await?.map(|limit| (outage, limit)),
+        _ => None,
+    };
 
-    write_step(&scene.run, &at.node.id, step, status, None, Some(output), None).await?;
+    let output = match spent {
+        Some((outage, limit)) => {
+            let alert = Alert::reminders_stopped(&scene.monitor, outage, limit)?;
+            let mut output =
+                effects::send(&scene.run, &at.node.id, DeliveryKind::LastReminder, &alert, channels).await?;
+            output["final"] = json!(true);
 
-    Ok(is_spent)
+            output
+        }
+        None => {
+            let kind = subject.delivery_kind(Purpose::Remind);
+
+            effects::send(&scene.run, &at.node.id, kind, &alert, channels).await?
+        }
+    };
+
+    write_step(
+        &scene.run,
+        &at.node.id,
+        step,
+        StepStatus::Succeeded,
+        None,
+        Some(output),
+        None,
+    )
+    .await?;
+
+    Ok(spent.is_some())
 }
 
 /// Alerts used to come from checks, which a paused monitor or one under maintenance does not get.

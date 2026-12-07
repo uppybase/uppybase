@@ -545,7 +545,7 @@ async fn an_alert_to_a_channel_turned_off_meanwhile_is_not_recorded_as_sent(app:
 }
 
 #[laravel::test]
-async fn a_run_that_has_used_up_its_alerts_stops_reminding(app: Application) -> laravel::Result<()> {
+async fn a_run_that_has_used_up_its_alerts_says_so_once_and_stops_reminding(app: Application) -> laravel::Result<()> {
     let queue = queue::fake().only::<SendAlert>();
     Flow::query().delete().await?;
     let mut chain = Chain::default();
@@ -597,7 +597,7 @@ async fn a_run_that_has_used_up_its_alerts_stops_reminding(app: Application) -> 
         .claim(runtime::token(run.id, "remind"))
         .await;
 
-    // The alert and one reminder go out; the second reminder is held, and no round follows it.
+    // The alert and one reminder go out; in place of the second the channel is told it was the last.
     for _ in 0..6 {
         app.travel(10.minutes());
         workflow.advance().await;
@@ -605,9 +605,27 @@ async fn a_run_that_has_used_up_its_alerts_stops_reminding(app: Application) -> 
     }
 
     assert_eq!(FlowRun::find_or_fail(run.id).await?.status, RunStatus::Completed);
-    assert_eq!(held(HoldReason::FlowLimit).await?, 1);
     queue.assert_pushed_times::<SendAlert>(3);
-    assert_eq!(summaries(&queue).len(), 1);
+    queue.assert_pushed_where::<SendAlert>(|job| {
+        job.alert.event == "monitor.reminders_stopped"
+            && job.alert.title == "No more reminders for API"
+            && job.alert.body
+                == "This automation reached its limit of 2 alerts per run. You'll still hear when it recovers."
+    });
+    assert_eq!(
+        AlertDelivery::query()
+            .filter(AlertDelivery::kind.eq(DeliveryKind::LastReminder) & AlertDelivery::status.eq(DeliveryStatus::Sent))
+            .count()
+            .await?,
+        1
+    );
+    assert_eq!(held(HoldReason::FlowLimit).await?, 0);
+    assert!(summaries(&queue).is_empty());
+    let done = app::models::FlowRunStep::query()
+        .filter(app::models::FlowRunStep::handle.eq("done"))
+        .first_or_fail()
+        .await?;
+    assert_eq!(done.output, Some(json!({ "times": 1 })));
 
     Ok(())
 }

@@ -15,7 +15,7 @@ use crate::models::{ChannelConfig, Incident, Monitor, MonitorStatus, Notificatio
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Alert {
     /// `monitor.down`, `monitor.still_down`, `monitor.up`, `certificate.expiring`, `certificate.renewed`,
-    /// `alerts.held` or `test`.
+    /// `monitor.reminders_stopped`, `alerts.held` or `test`.
     pub event: String,
     pub title: String,
     pub body: String,
@@ -169,6 +169,26 @@ impl Alert {
         })
     }
 
+    /// Says that an outage is no longer reminded about because its run may send no more alerts.
+    pub fn reminders_stopped(monitor: &Monitor, outage: &Outage, limit: i32) -> laravel::Result<Self> {
+        let alerts = if limit == 1 { "alert" } else { "alerts" };
+
+        Ok(Self {
+            event: "monitor.reminders_stopped".into(),
+            title: format!("No more reminders for {}", monitor.name),
+            body: format!(
+                "This automation reached its limit of {limit} {alerts} per run. You'll still hear when it recovers."
+            ),
+            url: Some(route!(monitors::show, monitor)?),
+            monitor: Some(monitor.name.clone()),
+            occurred_at: laravel::now().timestamp(),
+            checks: Some(checks(&monitor.probe)),
+            downtime: None,
+            incident_id: outage.incident_id,
+            certificate_of: None,
+        })
+    }
+
     pub fn test() -> Self {
         Self {
             event: "test".into(),
@@ -218,7 +238,7 @@ impl Alert {
 
     /// Something to act on while the monitor is still up.
     fn is_warning(&self) -> bool {
-        self.event == "certificate.expiring" || self.event == "alerts.held"
+        ["certificate.expiring", "alerts.held", "monitor.reminders_stopped"].contains(&self.event.as_str())
     }
 
     fn is_recovery(&self) -> bool {

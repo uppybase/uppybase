@@ -214,10 +214,10 @@ pub async fn send(
 
     for channel in channels {
         // Whoever was told a monitor went down is told it is up again; only the installation's limit stands in the way...
-        let waived: &[HoldReason] = if heard.contains(&channel.id) {
-            &[HoldReason::FlowLimit, HoldReason::ChannelLimit]
-        } else {
-            &[]
+        let waived: &[HoldReason] = match kind {
+            _ if heard.contains(&channel.id) => &[HoldReason::FlowLimit, HoldReason::ChannelLimit],
+            DeliveryKind::LastReminder => &[HoldReason::FlowLimit],
+            _ => &[],
         };
         let reason = limits.check_past(&channel, waived).await?;
         held_by = held_by.or(reason);
