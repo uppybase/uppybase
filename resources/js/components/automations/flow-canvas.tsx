@@ -18,7 +18,7 @@ import {
     type NodeChangeset,
     type NodeProps,
 } from '@xyflow/react';
-import { CircleCheck, CircleDashed, CircleX, Clock, Hand, Plus, TriangleAlert, X } from 'lucide-react';
+import { CircleCheck, CircleDashed, CircleX, Clock, Hand, LoaderCircle, Plus, TriangleAlert, X } from 'lucide-react';
 import {
     createContext,
     memo,
@@ -93,6 +93,7 @@ interface CanvasContextValue {
     options: EditorOptions;
     issues: Map<string, GraphIssue[]>;
     trace: TraceView | null;
+    active: string | null;
     editor: CanvasEditor | null;
     hoveredEdge: string | null;
     setHoveredEdge: (id: string | null) => void;
@@ -113,6 +114,8 @@ interface Props {
     options: EditorOptions;
     issues?: GraphIssue[];
     trace?: RunTrace | null;
+    /** The step a trace that is playing back is at. */
+    active?: string | null;
     editor?: CanvasEditor | null;
     /** A small read-only picture of the flow, as on the template cards. */
     compact?: boolean;
@@ -128,6 +131,7 @@ export function FlowCanvas({
     options,
     issues = [],
     trace = null,
+    active = null,
     editor = null,
     compact = false,
     focused = null,
@@ -300,12 +304,13 @@ export function FlowCanvas({
             options,
             issues: issuesByNode,
             trace: view,
+            active,
             editor,
             hoveredEdge,
             setHoveredEdge,
             compact,
         }),
-        [graph, catalog, options, issuesByNode, view, editor, hoveredEdge, compact],
+        [graph, catalog, options, issuesByNode, view, active, editor, hoveredEdge, compact],
     );
 
     return (
@@ -371,7 +376,7 @@ const stepIcons: Record<StepStatus, typeof CircleCheck> = {
 };
 
 const FlowNodeCard = memo(function FlowNodeCard({ data, selected }: NodeProps<FlowNode>) {
-    const { graph, catalog, options, issues, trace, editor, compact } = useCanvas();
+    const { graph, catalog, options, issues, trace, active, editor, compact } = useCanvas();
     const { node } = data;
     const definition = definitionOf(catalog, node.type);
     const category = categoryOf(node.type);
@@ -383,9 +388,11 @@ const FlowNodeCard = memo(function FlowNodeCard({ data, selected }: NodeProps<Fl
     const step = trace?.steps.get(node.id);
     const isDimmed = trace !== null && !step;
     const isSingle = handles.length === 1 && handles[0].id === 'next';
-    const StepIcon = step ? stepIcons[step.status] : null;
-    const output = step ? describeOutput(step.output) : [];
-    const held = step ? heldText(step.output) : null;
+    const isActive = active === node.id;
+    const result = isActive ? undefined : step;
+    const StepIcon = result ? stepIcons[result.status] : null;
+    const output = result ? describeOutput(result.output) : [];
+    const held = result ? heldText(result.output) : null;
 
     return (
         <div
@@ -396,6 +403,7 @@ const FlowNodeCard = memo(function FlowNodeCard({ data, selected }: NodeProps<Fl
                 nodeIssues.length > 0 && !selected && 'border-destructive/50',
                 isDimmed && 'opacity-40',
                 step && 'shadow-md',
+                isActive && 'flow-node-active border-brand',
             )}
         >
             {category !== 'trigger' && (
@@ -443,7 +451,7 @@ const FlowNodeCard = memo(function FlowNodeCard({ data, selected }: NodeProps<Fl
                             <span className="line-clamp-2">{held}</span>
                         </p>
                     )}
-                    {step?.error && <p className="mt-1 line-clamp-2 text-[11px] text-destructive">{step.error}</p>}
+                    {result?.error && <p className="mt-1 line-clamp-2 text-[11px] text-destructive">{result.error}</p>}
                 </div>
             </div>
 
@@ -457,15 +465,22 @@ const FlowNodeCard = memo(function FlowNodeCard({ data, selected }: NodeProps<Fl
                 </span>
             )}
 
-            {step && StepIcon && (
+            {isActive && (
+                <span className="absolute -top-2.5 right-3 flex h-5 items-center gap-1 rounded-full border border-card bg-brand-soft px-2 text-[11px] font-medium text-brand shadow-sm backdrop-blur">
+                    <LoaderCircle className="size-3 animate-spin" />
+                    {t('automations.runs.status.running')}
+                </span>
+            )}
+
+            {result && StepIcon && (
                 <span
                     className={cn(
-                        'absolute -top-2.5 right-3 flex h-5 items-center gap-1 rounded-full border border-card px-2 text-[11px] font-medium shadow-sm backdrop-blur',
-                        stepStyles[step.status],
+                        'absolute -top-2.5 right-3 flex h-5 items-center gap-1 rounded-full border border-card px-2 text-[11px] font-medium shadow-sm backdrop-blur animate-in duration-300 fade-in zoom-in-75',
+                        stepStyles[result.status],
                     )}
                 >
                     <StepIcon className="size-3" />
-                    {t(`automations.steps.${step.status}`)}
+                    {t(`automations.steps.${result.status}`)}
                 </span>
             )}
 
@@ -482,8 +497,7 @@ const FlowNodeCard = memo(function FlowNodeCard({ data, selected }: NodeProps<Fl
                                         handle.primary
                                             ? 'border-border-strong text-foreground'
                                             : 'border-dashed text-muted-foreground',
-                                        trace?.steps.get(node.id)?.handle === handle.id &&
-                                            'border-brand bg-brand-soft text-brand',
+                                        result?.handle === handle.id && 'border-brand bg-brand-soft text-brand',
                                     )}
                                 >
                                     {handleLabel(handle.id)}
