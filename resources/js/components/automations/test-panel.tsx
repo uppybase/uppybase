@@ -22,6 +22,8 @@ interface Props {
     options: EditorOptions;
     trace: RunTrace | null;
     running: boolean;
+    /** The step the trace is at while it plays back. */
+    active: string | null;
     focused: string | null;
     onRun: (request: TestRequest) => void;
     onFocus: (nodeId: string) => void;
@@ -36,6 +38,7 @@ export function TestPanel({
     options,
     trace,
     running,
+    active,
     focused,
     onRun,
     onFocus,
@@ -74,7 +77,7 @@ export function TestPanel({
                             </Button>
                         </div>
                         {trace.run.error && <p className="text-sm text-destructive">{trace.run.error}</p>}
-                        <RunTimeline trace={trace} graph={graph} focused={focused} onFocus={onFocus} />
+                        <RunTimeline trace={trace} graph={graph} focused={focused} active={active} onFocus={onFocus} />
                     </div>
                 ) : !trigger ? (
                     <p className="p-4 text-sm text-muted-foreground">{t('automations.test.noTrigger')}</p>
