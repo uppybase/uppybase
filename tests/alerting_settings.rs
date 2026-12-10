@@ -8,18 +8,27 @@ use laravel::testing::prelude::*;
 async fn only_admins_reach_the_alerting_settings(app: Application) -> laravel::Result<()> {
     let viewer = User::factory().viewer().create().await?;
 
-    app.get("/settings/alerting").await.assert_redirect_to("/login");
-    app.get("/settings/alerting")
-        .acting_as(&viewer)
-        .await
-        .assert_forbidden();
-    app.put("/settings/alerting")
+    app.get("/alerting/limits").await.assert_redirect_to("/login");
+    app.get("/alerting/limits").acting_as(&viewer).await.assert_forbidden();
+    app.put("/alerting/limits")
         .acting_as(&viewer)
         .json(json!({ "max_alerts_per_hour": 20 }))
         .await
         .assert_forbidden();
 
     assert_eq!(AlertingSettings::current().await?.max_alerts_per_hour, Some(300));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_old_address_in_settings_leads_to_the_limits(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+
+    app.get("/settings/alerting")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_to("/alerting/limits");
 
     Ok(())
 }
@@ -75,7 +84,7 @@ async fn the_page_shows_the_limit_how_close_it_is_and_what_each_channel_takes(ap
     })
     .await?;
 
-    app.get("/settings/alerting")
+    app.get("/alerting/limits")
         .acting_as(&admin)
         .await
         .assert_inertia()
@@ -122,12 +131,12 @@ async fn the_page_says_since_when_the_limit_holds_alerts_back(app: Application) 
     })
     .await?;
 
-    let page = app.get("/settings/alerting").acting_as(&admin).await.assert_inertia();
-    page.component("settings/Alerting").has("usage.tripped_at");
+    let page = app.get("/alerting/limits").acting_as(&admin).await.assert_inertia();
+    page.component("alerting/Limits").has("usage.tripped_at");
 
     // A trip lasts an hour.
     app.travel(41.minutes());
-    app.get("/settings/alerting")
+    app.get("/alerting/limits")
         .acting_as(&admin)
         .await
         .assert_inertia()
@@ -140,9 +149,9 @@ async fn the_page_says_since_when_the_limit_holds_alerts_back(app: Application) 
 async fn the_limit_can_be_changed_and_turned_off(app: Application) -> laravel::Result<()> {
     let admin = User::factory().create().await?;
 
-    app.put("/settings/alerting")
+    app.put("/alerting/limits")
         .acting_as(&admin)
-        .from("/settings/alerting")
+        .from("/alerting/limits")
         .json(json!({ "max_alerts_per_hour": 1200 }))
         .follow_redirects()
         .await
@@ -150,18 +159,18 @@ async fn the_limit_can_be_changed_and_turned_off(app: Application) -> laravel::R
         .flash("toast.key", "alerting_settings_saved")
         .equals("settings.max_alerts_per_hour", 1200);
 
-    app.put("/settings/alerting")
+    app.put("/alerting/limits")
         .acting_as(&admin)
-        .from("/settings/alerting")
+        .from("/alerting/limits")
         .json(json!({ "max_alerts_per_hour": null }))
         .await
-        .assert_redirect_to("/settings/alerting");
+        .assert_redirect_to("/alerting/limits");
     assert_eq!(AlertingSettings::current().await?.max_alerts_per_hour, None);
 
     for out_of_range in [9, 100_001, 0, -5] {
-        app.put("/settings/alerting")
+        app.put("/alerting/limits")
             .acting_as(&admin)
-            .from("/settings/alerting")
+            .from("/alerting/limits")
             .json(json!({ "max_alerts_per_hour": out_of_range }))
             .await
             .assert_invalid(&["max_alerts_per_hour"]);

@@ -3,6 +3,7 @@ import { BellRing, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { channelIcons } from '@/components/channel-icon';
+import { AlertingTabs } from '@/components/alerting-tabs';
 import { Button } from '@/components/ui/button';
 import { AppLayout } from '@/layouts/app-layout';
 import { t } from '@/lib/i18n';
@@ -12,6 +13,7 @@ export default function Index({ channels }: { channels: Channel[] }) {
     return (
         <>
             <Head title={t('notifications.title')} />
+            <AlertingTabs />
 
             <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>

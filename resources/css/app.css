@@ -269,6 +269,21 @@
     overflow: hidden;
 }
 
+/* The step a test run that is playing back is at. */
+.automation-flow .flow-node-active {
+    animation: flow-node-pulse 1s ease-out infinite;
+}
+
+@keyframes flow-node-pulse {
+    from {
+        box-shadow: 0 0 0 0 color-mix(in oklab, var(--brand) 45%, transparent);
+    }
+
+    to {
+        box-shadow: 0 0 0 10px transparent;
+    }
+}
+
 @keyframes flow-dash {
     to {
         stroke-dashoffset: -11;
@@ -276,7 +291,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .automation-flow .flow-edge-taken {
+    .automation-flow .flow-edge-taken,
+    .automation-flow .flow-node-active {
         animation: none;
     }
 }

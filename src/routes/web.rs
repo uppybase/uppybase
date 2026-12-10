@@ -181,8 +181,10 @@ fn admin_routes(route: &mut Router) {
     route.put("/settings/tags/{tag}", tags::update);
     route.delete("/settings/tags/{tag}", tags::destroy);
 
-    route.get("/settings/alerting", alerting_settings::edit);
-    route.put("/settings/alerting", alerting_settings::update);
+    route.get("/alerting/limits", alerting_settings::edit);
+    route.put("/alerting/limits", alerting_settings::update);
+    // Emails sent before the limits left Settings still link here.
+    route.permanent_redirect("/settings/alerting", "/alerting/limits");
     route.get("/settings/import", monitor_imports::create);
     route.post("/settings/import", monitor_imports::store);
     route.post("/settings/import/preview", monitor_import_previews::store);

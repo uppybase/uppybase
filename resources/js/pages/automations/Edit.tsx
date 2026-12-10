@@ -44,6 +44,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { WithTooltip } from '@/components/ui/tooltip';
 import { useAutosave } from '@/hooks/use-autosave';
+import { useTracePlayback } from '@/hooks/use-trace-playback';
 import { useGraphHistory } from '@/hooks/use-graph-history';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { EditorLayout } from '@/layouts/editor-layout';
@@ -157,6 +158,7 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
     const variables = variablesFor(graph, catalog);
     const selectedNode =
         selection.nodes.length === 1 ? graph.nodes.find((node) => node.id === selection.nodes[0]) : undefined;
+    const playback = useTracePlayback(trace);
     const isTraceView = trace !== null;
     const canEdit = isWide && !isTraceView;
 
@@ -596,6 +598,8 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
                         setTrace(result);
                         setFocused(null);
                         select([]);
+                        // The palette makes way for the trace, so the flow is fitted again once the canvas has its new width.
+                        setTimeout(() => void flow.fitView({ padding: '10%', maxZoom: 1, duration: 300 }), 60);
                     }
                 },
                 onError: (failed) => toast.error(Object.values(failed)[0] ?? t('automations.test.failed')),
@@ -791,25 +795,25 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
                         </>
                     )}
                     {isWide && (
-                        <TestButton
-                            active={panel === 'test'}
-                            onClick={() => {
-                                if (panel === 'test') {
-                                    setPanel('inspector');
-                                    exitTrace();
-                                } else {
-                                    setPanel('test');
-                                }
-                            }}
-                        />
-                    )}
-                    {isWide && (
-                        <PublishButton
-                            issueCount={liveIssues.length}
-                            hasChanges={hasChanges}
-                            publishing={publishing}
-                            onPublish={() => void publish()}
-                        />
+                        <div className="ml-1 flex items-center gap-2">
+                            <TestButton
+                                active={panel === 'test'}
+                                onClick={() => {
+                                    if (panel === 'test') {
+                                        setPanel('inspector');
+                                        exitTrace();
+                                    } else {
+                                        setPanel('test');
+                                    }
+                                }}
+                            />
+                            <PublishButton
+                                issueCount={liveIssues.length}
+                                hasChanges={hasChanges}
+                                publishing={publishing}
+                                onPublish={() => void publish()}
+                            />
+                        </div>
                     )}
                 </div>
             </EditorTopBar>
@@ -839,7 +843,8 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
                             catalog={catalog}
                             options={options}
                             issues={isTraceView ? [] : liveIssues}
-                            trace={trace}
+                            trace={playback.trace}
+                            active={playback.active}
                             editor={canvasEditor}
                             focused={focused}
                             onNodeClick={isTraceView ? setFocused : undefined}
@@ -975,7 +980,8 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
                                 graph={graph}
                                 catalog={catalog}
                                 options={options}
-                                trace={trace}
+                                trace={playback.trace}
+                                active={playback.active}
                                 running={testing}
                                 focused={focused}
                                 onRun={(request) => void runTest(request)}
