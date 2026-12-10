@@ -1,8 +1,8 @@
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
 // Whether a run stops when its incident resolves is part of how a flow behaves, like its graph: it
 // is drafted, published, and pinned by the runs under way. Every version starts with what its flow said.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .alter("flow_versions", |table| {
             table.boolean("stop_on_resolve").default(true);
