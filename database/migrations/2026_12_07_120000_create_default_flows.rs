@@ -1,5 +1,5 @@
-use laravel::db::AnyTransaction;
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::Transaction;
+use laravel::db::AssertSqlSafe;
 
 // What monitors did before automations, as flows: tell the channels set on the monitor when it goes
 // down, remind them at the monitor's own interval, tell them when it recovers, and the same for a
@@ -31,7 +31,7 @@ const ONLY_NOTIFY: &str =
     r#"],"edges":[{"id":"trigger.next-notify","source":"trigger","source_handle":"next","target":"notify"}]}"#;
 
 // Every value below is a constant of this file or an id made here, so the statements carry no outside input.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     for (name, event, trigger, rest) in FLOWS {
         let flow = laravel::str::uuid7();
         let version = laravel::str::uuid7();

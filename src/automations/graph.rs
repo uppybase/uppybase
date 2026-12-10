@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use laravel::db;
 use laravel::str::Uuid;
+use laravel::validation::Validate;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -10,14 +11,14 @@ use crate::automations::catalog::NodeKind;
 pub const GRAPH_SCHEMA: i16 = 1;
 
 /// What a flow version stores. Node configs stay untyped here, so a draft with a half-filled node still saves.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, db::Json)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, Validate, db::Json)]
 pub struct Graph {
     pub schema: i16,
     pub nodes: Vec<Node>,
     pub edges: Vec<Edge>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Validate)]
 pub struct Node {
     /// Stable within a flow; the durable run names its steps after it.
     pub id: String,
@@ -28,13 +29,13 @@ pub struct Node {
     pub position: Position,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Validate)]
 pub struct Position {
     pub x: f64,
     pub y: f64,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Validate)]
 pub struct Edge {
     pub id: String,
     pub source: String,

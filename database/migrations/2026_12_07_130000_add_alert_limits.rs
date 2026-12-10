@@ -1,9 +1,9 @@
-use laravel::db::AnyTransaction;
-use laravel::db::sqlx::AssertSqlSafe;
+use laravel::db::Transaction;
+use laravel::db::AssertSqlSafe;
 
 // The defaults are the limits every installation starts with, existing ones included: 300 alerts an
 // hour in all, 30 per 10 minutes on a channel, 50 per run, 200 runs of a flow per hour, 3 attempts.
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("alerting_settings", |table| {
             table.uuid("id").primary();
