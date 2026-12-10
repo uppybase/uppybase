@@ -470,7 +470,8 @@
                     "one": "Delete 1 monitor",
                     "other": "Delete {count} monitors"
                 }
-            }
+            },
+            "service": "Create service"
         },
         "environment": {
             "label": "Environment",
@@ -575,7 +576,8 @@
         "edit": "Edit {name}",
         "pause": "Pause {name}",
         "resume": "Resume {name}",
-        "logout": "Log out"
+        "logout": "Log out",
+        "services": "Services"
     },
     "toasts": {
         "monitor_created": "{name} created",
@@ -629,6 +631,11 @@
         "group_deleted": "{name} deleted",
         "group_paused": "Every monitor in {name} is paused and will not be checked",
         "group_resumed": "Monitors in {name} resumed",
+        "service_created": "{name} created",
+        "service_updated": "{name} saved",
+        "service_deleted": "{name} deleted",
+        "service_paused": "Every monitor in {name} is paused and will not be checked",
+        "service_resumed": "Monitors in {name} resumed",
         "environment_updated": "{name} saved",
         "environment_deleted": "{name} deleted",
         "backup_bucket_reached": "The bucket accepts backups",
@@ -936,6 +943,106 @@
             "title": "Scheduled maintenance",
             "inProgress": "In progress",
             "affects": "Affects {monitors}"
+        }
+    },
+    "services": {
+        "title": "Services",
+        "new": "New service",
+        "back": "Services",
+        "edit": "Edit",
+        "cancel": "Cancel",
+        "pause": "Pause",
+        "resume": "Resume",
+        "actions": "Actions for {name}",
+        "expand": "Show the roles of {name}",
+        "collapse": "Hide the roles of {name}",
+        "ungrouped": "No group",
+        "onlyProblems": "Only with problems",
+        "noProblems": "Every service is healthy.",
+        "activity": "Recent activity",
+        "noMargin": "No margin left in {roles}. Everything still works, but the next monitor to fail there may take the service down.",
+        "tabs": {
+            "label": "Monitors or services",
+            "monitors": "Monitors",
+            "services": "Services"
+        },
+        "empty": {
+            "title": "No services yet",
+            "description": "A service bundles the monitors that together deliver one thing, such as a webshop. Each monitor plays a role, so one of two web servers failing reads as a risk and not as an outage."
+        },
+        "status": {
+            "up": "Up",
+            "down": "Down",
+            "degraded": "Degraded",
+            "at_risk": "At risk",
+            "maintenance": "Maintenance",
+            "paused": "Paused",
+            "pending": "Pending"
+        },
+        "explain": {
+            "up": "Every role has all of its monitors working.",
+            "down": "A role the service cannot do without is down.",
+            "degraded": "The service works, but visitors may notice: a supporting role is down or something is responding slowly.",
+            "at_risk": "Everything works, but a monitor is out. Visitors notice nothing yet.",
+            "maintenance": "A role is short of monitors because of planned maintenance.",
+            "paused": "A role is short of monitors because they are paused.",
+            "pending": "The monitors of this service have not been checked yet."
+        },
+        "impact": {
+            "critical": "Critical",
+            "supporting": "Supporting",
+            "criticalHint": "Without this part the service does not work. When it is down, the service is down.",
+            "supportingHint": "Without this part the service works less well. When it is down, the service is degraded."
+        },
+        "requirement": {
+            "redundant": "Redundant",
+            "quorum": "Quorum",
+            "custom": "Choose",
+            "all": "All needed"
+        },
+        "role": {
+            "count": "{working}/{total}, min {minimum}",
+            "working": "{working} of {total} working, needs {minimum}",
+            "external": "run by another party"
+        },
+        "form": {
+            "details": "Details",
+            "name": "Name",
+            "namePlaceholder": "Webshop",
+            "groupHint": "Optional. A service can sit in a group next to its monitors.",
+            "roles": "Roles",
+            "rolesHint": "A role is one part of the service, such as its database. Add the monitors that play it and say how many must work.",
+            "addRole": "Add a role",
+            "removeRole": "Remove this role",
+            "kind": "Kind",
+            "roleName": "Name",
+            "frontDoorHint": "The check on the address a visitor uses. When it is down the service is down, whatever the other roles say.",
+            "impact": "When this role is down",
+            "monitors": "Monitors",
+            "noMonitors": "There are no monitors yet.",
+            "inService": "in {name}",
+            "primary": "Primary",
+            "primaryHint": "When the primary is down the role is down, however many others still work. The mark does not follow a failover: put it on the monitor that checks the address writes go to.",
+            "requirement": "How many must work",
+            "minUp": "Minimum number of working monitors",
+            "requirementMeans": "Down when fewer than {minimum} of the {total} work.",
+            "external": "Run by another party, such as a hosted bucket or a payment provider",
+            "mixedEnvironments": "This service has monitors from several environments: {names}. That is usually a mistake, since a failure in one would count against the other."
+        },
+        "create": {
+            "title": "New service",
+            "submit": "Create service"
+        },
+        "edit_": {
+            "title": "Edit service",
+            "submit": "Save changes"
+        },
+        "danger": {
+            "delete": "Delete service",
+            "deleteDescription": "The monitors keep running and keep their history. They only leave the service.",
+            "confirmTitle": "Delete {name}?",
+            "confirmDescription": "Its roles are removed. The monitors themselves stay.",
+            "confirm": "Delete"
         }
     },
     "status": {
@@ -1514,6 +1621,10 @@
                 "one": "1 monitor",
                 "other": "{count} monitors"
             }
+        },
+        "services": {
+            "title": "Services",
+            "all": "All services"
         }
     },
     "transfer": {
@@ -1687,6 +1798,13 @@
                 "deleted": "Deleted group {subject}",
                 "paused": "Paused group {subject}",
                 "resumed": "Resumed group {subject}"
+            },
+            "service": {
+                "created": "Created service {subject}",
+                "updated": "Changed service {subject}",
+                "deleted": "Deleted service {subject}",
+                "paused": "Paused service {subject}",
+                "resumed": "Resumed service {subject}"
             },
             "tag": {
                 "created": "Created tag {subject}",

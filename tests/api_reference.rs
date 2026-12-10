@@ -2,7 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use app::models::{
     Announcement, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, MaintenanceWindow, Monitor,
-    MonitorEnvironment, MonitorGroup, NotificationChannel, Recurrence, StatusPage, User,
+    MonitorEnvironment, MonitorGroup, NotificationChannel, Recurrence, Service, ServiceRole, ServiceRoleMember,
+    StatusPage, User,
 };
 use laravel::http::client;
 use laravel::model::create;
@@ -12,6 +13,8 @@ use serde_json::Value;
 
 const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
 const UNKNOWN_ID: &str = "01a23667-f4a3-79b4-9c4d-36eaba60ccf6";
+/// The id the examples use wherever they name a monitor.
+const EXAMPLE_ID: &str = "0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d";
 
 async fn token_for(user: &User) -> laravel::Result<String> {
     let token = ApiKey::generate_token();
@@ -71,6 +74,18 @@ async fn routes(app: &Application) -> BTreeMap<(String, String), Vec<String>> {
     }
 
     api
+}
+
+async fn service_with(monitor: &Monitor) -> laravel::Result<Service> {
+    let service = Service::factory().create().await?;
+    let role = create!(ServiceRole::factory() { service_id: service.id }).await?;
+    create!(ServiceRoleMember {
+        service_role_id: role.id,
+        monitor_id: monitor.id
+    })
+    .await?;
+
+    Ok(service)
 }
 
 fn resolve<'a>(document: &'a Value, value: &'a Value) -> &'a Value {
@@ -327,6 +342,7 @@ async fn every_documented_guard_holds(app: Application) -> laravel::Result<()> {
         ("notification_channel", UNKNOWN_ID.to_string()),
         ("maintenance_window", UNKNOWN_ID.to_string()),
         ("announcement", UNKNOWN_ID.to_string()),
+        ("service", UNKNOWN_ID.to_string()),
     ]);
 
     for ((method, path), operation) in operations(&document) {
@@ -381,6 +397,7 @@ async fn errors_are_json_everywhere_under_the_api(app: Application) -> laravel::
         ("/api/v1/status-pages", UNKNOWN_ID),
         ("/api/v1/notification-channels", UNKNOWN_ID),
         ("/api/v1/maintenance-windows", UNKNOWN_ID),
+        ("/api/v1/services", UNKNOWN_ID),
     ] {
         app.get(format!("{url}/{id}"))
             .token(&token)
@@ -418,7 +435,13 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
     let admin = User::factory().create().await?;
     let token = token_for(&admin).await?;
     let announcement = Announcement::factory().create().await?;
+    // An example that names a monitor gets one that sits in no service yet...
+    let free_monitor = Monitor::factory().create().await?.id.to_string();
     let ids = BTreeMap::from([
+        (
+            "service",
+            service_with(&Monitor::factory().create().await?).await?.id.to_string(),
+        ),
         ("monitor", Monitor::factory().create().await?.id.to_string()),
         ("status_page", announcement.status_page_id.to_string()),
         ("announcement", announcement.id.to_string()),
@@ -448,7 +471,8 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
             .clone();
 
         for (name, example) in examples {
-            let response = send(&app, &method, &fill(&path, &ids), Some(&token), Some(&example["value"])).await;
+            let body: Value = serde_json::from_str(&example["value"].to_string().replace(EXAMPLE_ID, &free_monitor))?;
+            let response = send(&app, &method, &fill(&path, &ids), Some(&token), Some(&body)).await;
             assert!(
                 response.status().is_success(),
                 "{method} {path} example {name}: {} {}",
@@ -579,6 +603,16 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
         .json();
     assert_matches(&document, "MaintenanceWindow", &shown);
     assert_matches(&document, "Occurrence", &shown["next_occurrence"]);
+
+    let service = service_with(&monitor).await?;
+    let shown = app
+        .get(format!("/api/v1/services/{}", service.id))
+        .token(&token)
+        .await
+        .json();
+    assert_matches(&document, "Service", &shown);
+    assert_matches(&document, "ServiceRole", &shown["roles"][0]);
+    assert_matches(&document, "ServiceRoleMonitor", &shown["roles"][0]["monitors"][0]);
 
     Backup::factory().create().await?;
     let admin_token = token_for(&User::factory().create().await?).await?;

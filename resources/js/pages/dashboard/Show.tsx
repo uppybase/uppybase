@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { EngineWarning, type Engine } from '@/components/engine-warning';
 import { GettingStarted, type Onboarding } from '@/components/getting-started';
+import { ServiceStatusLabel } from '@/components/service-status';
 import { StatusDot, statusLabel, type DisplayStatus } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
@@ -32,6 +33,7 @@ interface Event {
     at: string;
     cause: string | null;
 }
+import type { ServiceStatus } from '@/types/services';
 
 interface MaintenanceAhead {
     id: string;
@@ -54,6 +56,8 @@ interface Props {
     avgResponseMs: number | null;
     events: Event[];
     maintenance: MaintenanceAhead[];
+    /** The services that are not simply up, most alarming first. */
+    services: { id: string; name: string; status: ServiceStatus }[];
 }
 
 const countOrder: DisplayStatus[] = ['up', 'degraded', 'down', 'maintenance', 'pending', 'paused'];
@@ -68,6 +72,7 @@ export default function Show({
     avgResponseMs,
     events,
     maintenance,
+    services,
 }: Props) {
     useLive([
         'engine',
@@ -79,6 +84,7 @@ export default function Show({
         'avgResponseMs',
         'events',
         'maintenance',
+        'services',
     ]);
     const isAdmin = useIsAdmin();
 
@@ -126,6 +132,32 @@ export default function Show({
                     </dl>
 
                     <NeedsAttention attention={attention} />
+
+                    {services.length > 0 && (
+                        <section aria-labelledby="services" className="mt-6 rounded-xl border bg-card">
+                            <div className="flex items-center justify-between gap-4 border-b px-5 py-3">
+                                <h2 id="services" className="text-sm font-semibold">
+                                    {t('dashboard.services.title')}
+                                </h2>
+                                <Link href="/services" className="text-xs font-medium text-brand hover:underline">
+                                    {t('dashboard.services.all')}
+                                </Link>
+                            </div>
+                            <ul className="divide-y">
+                                {services.map((service) => (
+                                    <li key={service.id} className="flex items-center gap-4 px-5 py-3">
+                                        <Link
+                                            href={`/services/${service.id}`}
+                                            className="min-w-0 flex-1 truncate font-medium hover:underline"
+                                        >
+                                            {service.name}
+                                        </Link>
+                                        <ServiceStatusLabel status={service.status} className="text-xs" />
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
+                    )}
 
                     <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                         <RecentEvents events={events} />

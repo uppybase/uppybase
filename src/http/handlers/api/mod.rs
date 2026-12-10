@@ -10,4 +10,6 @@ pub mod monitors;
 pub mod notification_channel_tests;
 pub mod notification_channels;
 pub mod openapi;
+pub mod service_pauses;
+pub mod services;
 pub mod status_pages;

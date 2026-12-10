@@ -1,0 +1,407 @@
+import { Link, useForm } from '@inertiajs/react';
+import { Plus, Star, Trash2, TriangleAlert } from 'lucide-react';
+import type { FormEvent } from 'react';
+
+import { Field } from '@/components/field';
+import { NamePicker } from '@/components/name-picker';
+import { Section } from '@/components/section';
+import { Segmented } from '@/components/segmented';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { WithTooltip } from '@/components/ui/tooltip';
+import { keepErrorsInView } from '@/lib/form';
+import { t } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
+import type { MonitorGroup } from '@/types';
+import type {
+    Impact,
+    KindOption,
+    Requirement,
+    RoleData,
+    RoleKind,
+    ServiceData,
+    ServiceMonitorOption,
+} from '@/types/services';
+
+/** Matches the longest name the server accepts for a service, a role or a group. */
+const NAME_MAX_LENGTH = 64;
+
+const selectClass =
+    'h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30';
+
+interface Props {
+    service: ServiceData;
+    monitors: ServiceMonitorOption[];
+    groupOptions: MonitorGroup[];
+    kinds: KindOption[];
+    submitLabel: string;
+}
+
+export function ServiceForm({ service, monitors, groupOptions, kinds, submitLabel }: Props) {
+    const form = useForm<ServiceData>({ name: service.name, group: service.group, roles: service.roles });
+    const { data } = form;
+    const errors = form.errors as Record<string, string | undefined>;
+    const cancelHref = service.id ? `/services/${service.id}` : '/services';
+    const picked = new Set(data.roles.flatMap((role) => role.monitors.map((monitor) => monitor.id)));
+    const environments = [
+        ...new Set(
+            monitors.filter((monitor) => picked.has(monitor.id)).flatMap((monitor) => monitor.environment ?? []),
+        ),
+    ].sort();
+
+    function submit(event: FormEvent) {
+        event.preventDefault();
+
+        if (service.id) {
+            form.put(`/services/${service.id}`, keepErrorsInView);
+        } else {
+            form.post('/services', keepErrorsInView);
+        }
+    }
+
+    function setRole(index: number, role: RoleData) {
+        form.setData(
+            'roles',
+            data.roles.map((existing, position) => (position === index ? role : existing)),
+        );
+    }
+
+    function addRole() {
+        const kind = kinds.find((option) => !data.roles.some((role) => role.kind === option.kind)) ?? kinds[0];
+
+        form.setData('roles', [
+            ...data.roles,
+            {
+                id: null,
+                kind: kind.kind,
+                name: '',
+                impact: kind.impact,
+                requirement: kind.requirement,
+                min_up: null,
+                external: false,
+                monitors: [],
+            },
+        ]);
+    }
+
+    return (
+        <form onSubmit={submit} className="grid gap-6">
+            <Section title={t('services.form.details')}>
+                <Field
+                    name="name"
+                    label={t('services.form.name')}
+                    placeholder={t('services.form.namePlaceholder')}
+                    maxLength={NAME_MAX_LENGTH}
+                    value={data.name}
+                    error={errors.name}
+                    onChange={(event) => form.setData('name', event.target.value)}
+                />
+                <NamePicker
+                    id="group"
+                    label={t('monitors.group.label')}
+                    hint={t('services.form.groupHint')}
+                    placeholder={t('monitors.group.placeholder')}
+                    value={data.group}
+                    options={groupOptions.map((group) => group.name)}
+                    maxLength={NAME_MAX_LENGTH}
+                    error={errors.group}
+                    onChange={(group) => form.setData('group', group)}
+                />
+            </Section>
+
+            <Section title={t('services.form.roles')} description={t('services.form.rolesHint')}>
+                {errors.roles && <p className="text-sm text-destructive">{errors.roles}</p>}
+
+                {data.roles.map((role, index) => (
+                    <RoleCard
+                        key={role.id ?? `new-${index}`}
+                        index={index}
+                        role={role}
+                        kinds={kinds}
+                        monitors={monitors}
+                        errors={errors}
+                        onChange={(next) => setRole(index, next)}
+                        onRemove={() =>
+                            form.setData(
+                                'roles',
+                                data.roles.filter((_, position) => position !== index),
+                            )
+                        }
+                    />
+                ))}
+
+                <div>
+                    <Button type="button" variant="outline" size="sm" onClick={addRole}>
+                        <Plus /> {t('services.form.addRole')}
+                    </Button>
+                </div>
+            </Section>
+
+            {environments.length > 1 && (
+                <p
+                    role="status"
+                    className="flex items-start gap-2 rounded-xl border border-status-degraded/40 bg-status-degraded/10 px-4 py-3 text-sm"
+                >
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0 text-status-degraded" />
+                    {t('services.form.mixedEnvironments', { names: environments.join(', ') })}
+                </p>
+            )}
+
+            <div className="flex justify-end gap-2">
+                <Button variant="ghost" asChild>
+                    <Link href={cancelHref}>{t('services.cancel')}</Link>
+                </Button>
+                <Button type="submit" disabled={form.processing}>
+                    {submitLabel}
+                </Button>
+            </div>
+        </form>
+    );
+}
+
+interface RoleCardProps {
+    index: number;
+    role: RoleData;
+    kinds: KindOption[];
+    monitors: ServiceMonitorOption[];
+    errors: Record<string, string | undefined>;
+    onChange: (role: RoleData) => void;
+    onRemove: () => void;
+}
+
+function RoleCard({ index, role, kinds, monitors, errors, onChange, onRemove }: RoleCardProps) {
+    const kind = kinds.find((option) => option.kind === role.kind) ?? kinds[0];
+    const count = role.monitors.length;
+    const minimum = minimumOf(role);
+    const field = (name: string) => `roles-${index}-${name}`;
+
+    const impacts: { value: Impact; label: string }[] = [
+        { value: 'critical', label: t('services.impact.critical') },
+        { value: 'supporting', label: t('services.impact.supporting') },
+    ];
+    const requirements: { value: Requirement; label: string }[] = [
+        { value: 'redundant', label: t('services.requirement.redundant') },
+        { value: 'quorum', label: t('services.requirement.quorum') },
+        { value: 'custom', label: t('services.requirement.custom') },
+        { value: 'all', label: t('services.requirement.all') },
+    ];
+
+    function chooseKind(next: RoleKind) {
+        const option = kinds.find((candidate) => candidate.kind === next) ?? kind;
+
+        onChange({
+            ...role,
+            kind: next,
+            impact: option.impact,
+            requirement: count >= 3 ? option.requirement_for_many : option.requirement,
+            min_up: null,
+        });
+    }
+
+    function toggle(id: string, checked: boolean) {
+        onChange({
+            ...role,
+            monitors: checked
+                ? [...role.monitors, { id, primary: false }]
+                : role.monitors.filter((monitor) => monitor.id !== id),
+        });
+    }
+
+    function togglePrimary(id: string) {
+        onChange({
+            ...role,
+            monitors: role.monitors.map((monitor) => ({
+                ...monitor,
+                primary: monitor.id === id ? !monitor.primary : false,
+            })),
+        });
+    }
+
+    return (
+        <fieldset className="grid gap-4 rounded-lg border p-4">
+            <legend className="sr-only">{role.name || kind.label}</legend>
+
+            <div className="flex flex-wrap items-end gap-3">
+                <div className="grid min-w-40 flex-1 content-start gap-2">
+                    <Label htmlFor={field('kind')}>{t('services.form.kind')}</Label>
+                    <select
+                        id={field('kind')}
+                        value={role.kind}
+                        onChange={(event) => chooseKind(event.target.value as RoleKind)}
+                        className={selectClass}
+                    >
+                        {kinds.map((option) => (
+                            <option key={option.kind} value={option.kind}>
+                                {option.label}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+                <div className="grid min-w-40 flex-1 content-start gap-2">
+                    <Label htmlFor={field('name')}>{t('services.form.roleName')}</Label>
+                    <Input
+                        id={field('name')}
+                        value={role.name}
+                        maxLength={NAME_MAX_LENGTH}
+                        placeholder={kind.label}
+                        onChange={(event) => onChange({ ...role, name: event.target.value })}
+                    />
+                </div>
+                <WithTooltip label={t('services.form.removeRole')}>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={t('services.form.removeRole')}
+                        onClick={onRemove}
+                    >
+                        <Trash2 />
+                    </Button>
+                </WithTooltip>
+            </div>
+
+            {role.kind === 'front_door' && (
+                <p className="text-sm text-muted-foreground">{t('services.form.frontDoorHint')}</p>
+            )}
+
+            <div className="grid gap-2">
+                <span className="text-sm font-medium">{t('services.form.impact')}</span>
+                <div>
+                    <Segmented<Impact>
+                        label={t('services.form.impact')}
+                        value={role.impact}
+                        options={impacts}
+                        onChange={(impact) => onChange({ ...role, impact })}
+                    />
+                </div>
+                <p className="text-sm text-muted-foreground">{t(`services.impact.${role.impact}Hint`)}</p>
+            </div>
+
+            <div className="grid gap-2">
+                <span className="text-sm font-medium">{t('services.form.monitors')}</span>
+                <ul
+                    aria-invalid={Boolean(errors[`roles.${index}.monitors`])}
+                    className="grid max-h-64 gap-1 overflow-y-auto rounded-md border p-1"
+                >
+                    {monitors.length === 0 && (
+                        <li className="px-2 py-2 text-sm text-muted-foreground">{t('services.form.noMonitors')}</li>
+                    )}
+                    {monitors.map((monitor) => {
+                        const member = role.monitors.find((existing) => existing.id === monitor.id);
+                        const isTaken = monitor.service !== null;
+
+                        return (
+                            <li key={monitor.id} className="flex items-center gap-2 rounded-md px-2 hover:bg-accent">
+                                <label
+                                    className={cn(
+                                        'flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2',
+                                        isTaken && 'cursor-not-allowed opacity-60',
+                                    )}
+                                >
+                                    <Checkbox
+                                        checked={Boolean(member)}
+                                        disabled={isTaken}
+                                        onCheckedChange={(checked) => toggle(monitor.id, checked === true)}
+                                    />
+                                    <span className="truncate text-sm font-medium">{monitor.name}</span>
+                                    <span className="shrink-0 font-mono text-xs text-subtle">
+                                        {isTaken
+                                            ? t('services.form.inService', { name: monitor.service ?? '' })
+                                            : t(`monitors.kind.${monitor.kind}`)}
+                                    </span>
+                                </label>
+                                {member && count > 1 && (
+                                    <button
+                                        type="button"
+                                        aria-pressed={member.primary}
+                                        onClick={() => togglePrimary(monitor.id)}
+                                        className={cn(
+                                            'inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                                            member.primary && 'bg-brand-soft text-brand hover:text-brand',
+                                        )}
+                                    >
+                                        <Star className="size-3" /> {t('services.form.primary')}
+                                    </button>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+                {errors[`roles.${index}.monitors`] ? (
+                    <p className="text-sm text-destructive">{errors[`roles.${index}.monitors`]}</p>
+                ) : (
+                    role.monitors.some((monitor) => monitor.primary) && (
+                        <p className="text-sm text-muted-foreground">{t('services.form.primaryHint')}</p>
+                    )
+                )}
+            </div>
+
+            {count > 1 && (
+                <div className="grid gap-2">
+                    <span className="text-sm font-medium">{t('services.form.requirement')}</span>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <Segmented<Requirement>
+                            label={t('services.form.requirement')}
+                            value={role.requirement}
+                            options={requirements}
+                            onChange={(requirement) =>
+                                onChange({
+                                    ...role,
+                                    requirement,
+                                    min_up: requirement === 'custom' ? (role.min_up ?? Math.min(2, count)) : null,
+                                })
+                            }
+                        />
+                        {role.requirement === 'custom' && (
+                            <Input
+                                type="number"
+                                min={1}
+                                max={count}
+                                aria-label={t('services.form.minUp')}
+                                aria-invalid={Boolean(errors[`roles.${index}.min_up`])}
+                                value={role.min_up ?? ''}
+                                onChange={(event) =>
+                                    onChange({
+                                        ...role,
+                                        min_up: event.target.value === '' ? null : Number(event.target.value),
+                                    })
+                                }
+                                className="w-20"
+                            />
+                        )}
+                    </div>
+                    {errors[`roles.${index}.min_up`] ? (
+                        <p className="text-sm text-destructive">{errors[`roles.${index}.min_up`]}</p>
+                    ) : (
+                        <p className="text-sm text-muted-foreground">
+                            {t('services.form.requirementMeans', { minimum, total: count })}
+                        </p>
+                    )}
+                </div>
+            )}
+
+            <label className="flex cursor-pointer items-center gap-3">
+                <Checkbox
+                    checked={role.external}
+                    onCheckedChange={(checked) => onChange({ ...role, external: checked === true })}
+                />
+                <span className="text-sm">{t('services.form.external')}</span>
+            </label>
+        </fieldset>
+    );
+}
+
+/** How many monitors the role needs, as the server will work it out. */
+function minimumOf(role: RoleData): number {
+    const count = role.monitors.length;
+    const minimum = {
+        redundant: 1,
+        quorum: Math.floor(count / 2) + 1,
+        custom: role.min_up ?? 1,
+        all: count,
+    }[role.requirement];
+
+    return Math.max(1, Math.min(minimum, Math.max(count, 1)));
+}

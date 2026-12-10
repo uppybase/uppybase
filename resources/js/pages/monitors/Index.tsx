@@ -8,6 +8,7 @@ import { MonitorRowActions } from '@/components/monitor-actions';
 import { MonitorFilters, filterHref, inPlace } from '@/components/monitor-filters';
 import { SelectionBar, useMonitorSelection, type MonitorSelection } from '@/components/monitor-selection';
 import { StatusDot, displayStatus, statusLabel, type DisplayStatus } from '@/components/status-dot';
+import { ServiceTabs } from '@/components/service-tabs';
 import { TagList } from '@/components/tag-chip';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -49,6 +50,8 @@ interface Props {
     environments: MonitorEnvironment[];
     environment: string | null;
     engine: Engine;
+    /** Whether any service exists; viewers only get the way to them once one does. */
+    hasServices: boolean;
 }
 
 // The last column holds each row's menu and lines up with the menu of a group heading. A tablet has no room
@@ -66,6 +69,7 @@ export default function Index({
     environments,
     environment,
     engine,
+    hasServices,
 }: Props) {
     useLive(['monitors', 'sections', 'engine']);
     const isAdmin = useIsAdmin();
@@ -82,7 +86,10 @@ export default function Index({
             <Head title={t('monitors.title')} />
 
             <div className="flex flex-wrap items-center justify-between gap-4">
-                <h1 className="text-2xl font-semibold tracking-tight">{t('monitors.title')}</h1>
+                <div className="flex flex-wrap items-center gap-4">
+                    <h1 className="text-2xl font-semibold tracking-tight">{t('monitors.title')}</h1>
+                    {(hasServices || isAdmin) && <ServiceTabs />}
+                </div>
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
                     {monitors.length > 0 && <StatusCounts monitors={monitors} />}
                     {monitors.length > 1 && <SortMenu sort={sort} onChoose={choose} />}

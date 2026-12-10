@@ -6,7 +6,8 @@ use serde_json::json;
 use crate::http::guards::ApiKeys;
 use crate::http::handlers::api::{
     announcements, backups, check_results, incidents, maintenance_windows, monitor_incidents, monitor_pauses,
-    monitor_uptime, monitors, notification_channel_tests, notification_channels, openapi, status_pages,
+    monitor_uptime, monitors, notification_channel_tests, notification_channels, openapi, service_pauses, services,
+    status_pages,
 };
 use crate::http::handlers::heartbeats;
 use crate::http::middleware::{identify_api_key, require_write_access};
@@ -33,6 +34,8 @@ pub fn routes(route: &mut Router) {
             route.get("/monitors/{monitor}/results", check_results::index);
             route.get("/monitors/{monitor}/incidents", monitor_incidents::index);
             route.get("/monitors/{monitor}/uptime", monitor_uptime::show);
+            route.get("/services", services::index);
+            route.get("/services/{service}", services::show);
             route.get("/incidents", incidents::index);
             route.get("/status-pages", status_pages::index);
             route.get("/status-pages/{status_page}", status_pages::show);
@@ -58,6 +61,11 @@ pub fn routes(route: &mut Router) {
                 route.delete("/monitors/{monitor}", monitors::destroy);
                 route.post("/monitors/{monitor}/pause", monitor_pauses::store);
                 route.delete("/monitors/{monitor}/pause", monitor_pauses::destroy);
+                route.post("/services", services::store);
+                route.put("/services/{service}", services::update);
+                route.delete("/services/{service}", services::destroy);
+                route.post("/services/{service}/pause", service_pauses::store);
+                route.delete("/services/{service}/pause", service_pauses::destroy);
                 route.post("/status-pages", status_pages::store);
                 route.put("/status-pages/{status_page}", status_pages::update);
                 route.delete("/status-pages/{status_page}", status_pages::destroy);

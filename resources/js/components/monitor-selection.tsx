@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { FolderClosed, Pause, Play, Tag as TagIcon, Trash2, X } from 'lucide-react';
+import { Boxes, FolderClosed, Pause, Play, Tag as TagIcon, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 
 import { NamePicker } from '@/components/name-picker';
@@ -169,6 +169,14 @@ export function SelectionBar({ selection, listed, groups, tags }: Props) {
                     </Button>
                     <Button variant="ghost" size="sm" disabled={isDisabled} onClick={() => setAction('tag')}>
                         <TagIcon /> {t('monitors.selection.tag')}
+                    </Button>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={isDisabled}
+                        onClick={() => router.visit(`/services/create?monitors=${selection.ids.join(',')}`)}
+                    >
+                        <Boxes /> {t('monitors.selection.service')}
                     </Button>
                     <Button
                         variant="ghost"

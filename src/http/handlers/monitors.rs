@@ -20,7 +20,7 @@ use crate::http::toast;
 use crate::models::{
     CheckResult, DisplayStatus, DnsRecordType, HttpAuth, HttpHeader, HttpMethod, HttpProbe, Incident, JsonAssertion,
     JsonOperator, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus,
-    NotificationChannel, Occurrence, Probe, ProbeKind, StatusRange, Tag, User,
+    NotificationChannel, Occurrence, Probe, ProbeKind, Service, StatusRange, Tag, User,
 };
 
 const BUCKET_SECONDS: i64 = 30 * 60;
@@ -182,6 +182,7 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             group,
             environments,
             environment,
+            hasServices => Service::query().count().await? > 0,
         },
     ))
 }

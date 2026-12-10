@@ -4,8 +4,12 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::actions::monitors::{self, MonitorSettings};
+use crate::actions::services::{self, MemberSettings, RoleSettings, ServiceSettings};
 use crate::actions::tags::TagChoice;
-use crate::models::{HttpAuth, Monitor, NotificationChannel, Probe, ProbeKind, Tag, TagColor};
+use crate::models::{
+    HttpAuth, Impact, Monitor, NotificationChannel, Probe, ProbeKind, Requirement, RoleKind, ServiceRoleMember, Tag,
+    TagColor,
+};
 
 pub const FORMAT: &str = "uppybase.monitors";
 pub const VERSION: u32 = 1;
@@ -17,6 +21,39 @@ pub struct Export {
     version: u32,
     exported_at: Timestamp,
     monitors: Vec<ExportedMonitor>,
+    services: Vec<ExportedService>,
+}
+
+/// A service as it travels between installations, naming its monitors rather than pointing at them.
+#[derive(Serialize, Deserialize)]
+struct ExportedService {
+    name: String,
+    #[serde(default)]
+    group: Option<String>,
+    roles: Vec<ExportedRole>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExportedRole {
+    kind: RoleKind,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    impact: Option<Impact>,
+    #[serde(default)]
+    requirement: Option<Requirement>,
+    #[serde(default)]
+    min_up: Option<i32>,
+    #[serde(default)]
+    external: bool,
+    monitors: Vec<ExportedMember>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExportedMember {
+    name: String,
+    #[serde(default)]
+    primary: bool,
 }
 
 /// A monitor as it travels between installations: by names rather than ids, and without its secrets and history.
@@ -159,7 +196,121 @@ pub async fn export() -> laravel::Result<Export> {
         version: VERSION,
         exported_at: laravel::now().timestamp(),
         monitors,
+        services: exported_services().await?,
     })
+}
+
+async fn exported_services() -> laravel::Result<Vec<ExportedService>> {
+    let services = services::all().await?;
+
+    Ok(services
+        .iter()
+        .map(|service| {
+            let mut roles: Vec<_> = service.roles.iter().collect();
+            roles.sort_by_key(|role| (role.position, role.id));
+
+            ExportedService {
+                name: service.name.clone(),
+                group: service.group.as_ref().map(|group| group.name.clone()),
+                roles: roles
+                    .into_iter()
+                    .map(|role| ExportedRole {
+                        kind: role.kind,
+                        name: Some(role.name.clone()),
+                        impact: Some(role.impact),
+                        requirement: Some(role.requirement),
+                        min_up: role.min_up,
+                        external: role.external,
+                        monitors: role
+                            .members
+                            .iter()
+                            .map(|member| ExportedMember {
+                                name: member.monitor.name.clone(),
+                                primary: member.is_primary,
+                            })
+                            .collect(),
+                    })
+                    .collect(),
+            }
+        })
+        .collect())
+}
+
+/// Creates the services of a file whose monitors are all here, and says how many that were.
+///
+/// A service is skipped when its name is taken, or when one of its monitors is missing, shares its name with another
+/// monitor, or already sits in a service: a half-built service would report a wrong status.
+pub async fn import_services(entries: Vec<Value>) -> laravel::Result<usize> {
+    let mut imported = 0;
+
+    for entry in entries {
+        let Ok(service) = serde_json::from_value::<ExportedService>(entry) else {
+            continue;
+        };
+
+        if services::named(&service.name).await?.is_some() {
+            continue;
+        }
+
+        let Some(roles) = role_settings(service.roles).await? else {
+            continue;
+        };
+        let settings = ServiceSettings {
+            name: service.name,
+            group: service.group,
+            roles,
+        };
+
+        // Whatever else the form would refuse is skipped the same way.
+        if services::create(settings).await.is_ok() {
+            imported += 1;
+        }
+    }
+
+    Ok(imported)
+}
+
+async fn role_settings(roles: Vec<ExportedRole>) -> laravel::Result<Option<Vec<RoleSettings>>> {
+    let monitors = Monitor::all().await?;
+    let taken: Vec<_> = ServiceRoleMember::all()
+        .await?
+        .into_iter()
+        .map(|member| member.monitor_id)
+        .collect();
+    let mut settings = Vec::with_capacity(roles.len());
+
+    for role in roles {
+        let mut members = Vec::with_capacity(role.monitors.len());
+
+        for member in role.monitors {
+            let mut named = monitors.iter().filter(|monitor| monitor.name == member.name);
+            let (Some(monitor), None) = (named.next(), named.next()) else {
+                return Ok(None);
+            };
+
+            if taken.contains(&monitor.id) {
+                return Ok(None);
+            }
+
+            members.push(MemberSettings {
+                monitor_id: monitor.id,
+                is_primary: member.primary,
+            });
+        }
+
+        settings.push(RoleSettings {
+            id: None,
+            kind: role.kind,
+            name: role.name,
+            impact: role.impact,
+            requirement: role.requirement,
+            min_up: role.min_up,
+            external: role.external,
+            members,
+        });
+    }
+
+    Ok(Some(settings))
 }
 
 /// One entry of an import file, in this application's own format or beyond what it can take over.

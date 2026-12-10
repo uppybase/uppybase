@@ -32,3 +32,4 @@ A line marked **To confirm** holds a reason that was reconstructed from the code
 | [0010](0010-lenient-defaults-for-new-monitors.md) | New monitors retry before alerting, and the host check fails open | Accepted |
 | [0011](0011-imports-convert-to-the-own-format.md) | Imports from other tools convert to the own format first | Accepted |
 | [0012](0012-alerts-are-sent-by-automations.md) | Alerts are sent by automations, one recorded delivery per channel | Accepted |
+| [0013](0013-services-bundle-monitors-into-roles.md) | A service bundles monitors into roles, and a monitor sits in at most one service | Accepted |

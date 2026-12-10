@@ -27,6 +27,10 @@
             "description": "What uppybase checks, how often, and how."
         },
         {
+            "name": "Services",
+            "description": "Monitors that together deliver one thing, such as a webshop. Each monitor plays a role, and a role says how many of its monitors must work and whether the service can do without it. A service is `down` when a critical role is, `degraded` when visitors may notice a problem, and `at_risk` when a monitor is out but every role still has enough."
+        },
+        {
             "name": "Check results",
             "description": "Every individual check of a monitor."
         },
@@ -440,6 +444,233 @@
                     },
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/services": {
+            "get": {
+                "tags": ["Services"],
+                "operationId": "listServices",
+                "summary": "List services",
+                "description": "Every service with its roles, their monitors and how each is doing, ordered by name.",
+                "responses": {
+                    "200": {
+                        "description": "The services.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Service"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "post": {
+                "tags": ["Services"],
+                "operationId": "createService",
+                "summary": "Create a service",
+                "description": "Admins only. A role left without `impact` or `requirement` takes the defaults of its kind, and one without a name goes by its kind.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/ServiceInput"
+                },
+                "responses": {
+                    "201": {
+                        "description": "The new service.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Service"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/services/{service}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Service"
+                }
+            ],
+            "get": {
+                "tags": ["Services"],
+                "operationId": "getService",
+                "summary": "Get a service",
+                "responses": {
+                    "200": {
+                        "description": "The service.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Service"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "put": {
+                "tags": ["Services"],
+                "operationId": "updateService",
+                "summary": "Update a service",
+                "description": "Admins only. Replaces the whole service. A role sent with its `id` is kept and changed; a role sent without one is new, and a role left out is removed.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/ServiceInput"
+                },
+                "responses": {
+                    "200": {
+                        "description": "The updated service.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Service"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "delete": {
+                "tags": ["Services"],
+                "operationId": "deleteService",
+                "summary": "Delete a service",
+                "description": "Admins only. The monitors are kept and keep running; they only leave the service.",
+                "responses": {
+                    "204": {
+                        "description": "The service is gone."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/services/{service}/pause": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Service"
+                }
+            ],
+            "post": {
+                "tags": ["Services"],
+                "operationId": "pauseService",
+                "summary": "Pause a service",
+                "description": "Admins only. Pauses every monitor in the service, so none of them is checked or raises alerts.",
+                "responses": {
+                    "200": {
+                        "description": "The paused service.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Service"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "delete": {
+                "tags": ["Services"],
+                "operationId": "resumeService",
+                "summary": "Resume a service",
+                "description": "Admins only. The monitors that were paused are checked again right away.",
+                "responses": {
+                    "200": {
+                        "description": "The resumed service.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Service"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
                     },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
@@ -1480,6 +1711,15 @@
                 "schema": {
                     "$ref": "#/components/schemas/Id"
                 }
+            },
+            "Service": {
+                "name": "service",
+                "in": "path",
+                "required": true,
+                "description": "The service's id.",
+                "schema": {
+                    "$ref": "#/components/schemas/Id"
+                }
             }
         },
         "headers": {
@@ -1776,6 +2016,57 @@
                                     "title": "Payments are back",
                                     "body": "The provider recovered at 14:05 UTC.",
                                     "resolved": true
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "ServiceInput": {
+                "required": true,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/ServiceInput"
+                        },
+                        "examples": {
+                            "redundant": {
+                                "summary": "Two web servers of which one may fail",
+                                "value": {
+                                    "name": "Webshop",
+                                    "group": "Acme",
+                                    "roles": [
+                                        {
+                                            "kind": "frontend",
+                                            "requirement": "redundant",
+                                            "monitors": [
+                                                {
+                                                    "id": "0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d"
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            },
+                            "cluster": {
+                                "summary": "A database with a primary, run by another party",
+                                "value": {
+                                    "name": "Database",
+                                    "roles": [
+                                        {
+                                            "kind": "database",
+                                            "name": "Postgres",
+                                            "impact": "critical",
+                                            "requirement": "all",
+                                            "external": true,
+                                            "monitors": [
+                                                {
+                                                    "id": "0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d",
+                                                    "primary": true
+                                                }
+                                            ]
+                                        }
+                                    ]
                                 }
                             }
                         }
@@ -3722,6 +4013,281 @@
                     "finished_at": "2026-01-02T02:00:04.000000Z",
                     "created_at": "2026-01-02T02:00:00.000000Z",
                     "updated_at": "2026-01-02T02:00:04.000000Z"
+                }
+            },
+            "ServiceStatus": {
+                "type": "string",
+                "enum": ["pending", "up", "paused", "maintenance", "at_risk", "degraded", "down"],
+                "description": "From least to most alarming. `at_risk`: everything works, but a monitor is out. `degraded`: works, but visitors may notice. `paused` and `maintenance`: short of monitors only because of those."
+            },
+            "RoleKind": {
+                "type": "string",
+                "enum": [
+                    "front_door",
+                    "load_balancer",
+                    "frontend",
+                    "app_server",
+                    "api",
+                    "database",
+                    "cache",
+                    "queue",
+                    "workers",
+                    "storage",
+                    "other"
+                ],
+                "description": "What part of the service the role is. `front_door` is the check on the address a visitor uses."
+            },
+            "RoleImpact": {
+                "type": "string",
+                "enum": ["critical", "supporting"],
+                "description": "What the role being down means: `critical` takes the service down, `supporting` only degrades it."
+            },
+            "RoleRequirement": {
+                "type": "string",
+                "enum": ["redundant", "quorum", "custom", "all"],
+                "description": "How many monitors must work: one, more than half, the number in `min_up`, or all of them."
+            },
+            "Service": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "name",
+                    "group",
+                    "status",
+                    "paused",
+                    "environments",
+                    "roles",
+                    "created_at",
+                    "updated_at"
+                ],
+                "properties": {
+                    "id": {
+                        "$ref": "#/components/schemas/Id"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "group": {
+                        "type": ["string", "null"],
+                        "description": "The name of the group the service sits in."
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/ServiceStatus"
+                    },
+                    "paused": {
+                        "type": "boolean",
+                        "description": "Whether every monitor in the service is paused."
+                    },
+                    "environments": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "The environments its monitors run in. More than one usually means a monitor is in the wrong service."
+                    },
+                    "roles": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ServiceRole"
+                        }
+                    },
+                    "created_at": {
+                        "$ref": "#/components/schemas/Timestamp"
+                    },
+                    "updated_at": {
+                        "$ref": "#/components/schemas/Timestamp"
+                    }
+                }
+            },
+            "ServiceRole": {
+                "type": "object",
+                "required": [
+                    "id",
+                    "kind",
+                    "name",
+                    "impact",
+                    "requirement",
+                    "min_up",
+                    "external",
+                    "status",
+                    "working",
+                    "total",
+                    "minimum",
+                    "monitors"
+                ],
+                "properties": {
+                    "id": {
+                        "$ref": "#/components/schemas/Id"
+                    },
+                    "kind": {
+                        "$ref": "#/components/schemas/RoleKind"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "impact": {
+                        "$ref": "#/components/schemas/RoleImpact"
+                    },
+                    "requirement": {
+                        "$ref": "#/components/schemas/RoleRequirement"
+                    },
+                    "min_up": {
+                        "type": ["integer", "null"],
+                        "description": "Only set when `requirement` is `custom`."
+                    },
+                    "external": {
+                        "type": "boolean",
+                        "description": "Whether another party runs this part."
+                    },
+                    "status": {
+                        "$ref": "#/components/schemas/ServiceStatus"
+                    },
+                    "working": {
+                        "type": "integer",
+                        "description": "How many of its monitors work right now. Paused monitors and ones under maintenance do not."
+                    },
+                    "total": {
+                        "type": "integer"
+                    },
+                    "minimum": {
+                        "type": "integer",
+                        "description": "How many must work, as worked out from `requirement`."
+                    },
+                    "monitors": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ServiceRoleMonitor"
+                        }
+                    }
+                }
+            },
+            "ServiceRoleMonitor": {
+                "type": "object",
+                "required": ["id", "name", "kind", "target", "status", "primary"],
+                "properties": {
+                    "id": {
+                        "$ref": "#/components/schemas/Id"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "kind": {
+                        "type": "string",
+                        "description": "The type of check, such as `http`."
+                    },
+                    "target": {
+                        "type": ["string", "null"],
+                        "description": "What the monitor checks; `null` for a push monitor."
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["paused", "pending", "up", "maintenance", "degraded", "down"]
+                    },
+                    "primary": {
+                        "type": "boolean",
+                        "description": "The role is down whenever this monitor is, however many others work."
+                    }
+                }
+            },
+            "ServiceInput": {
+                "type": "object",
+                "required": ["name", "roles"],
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "description": "Unique, regardless of case."
+                    },
+                    "group": {
+                        "type": ["string", "null"],
+                        "maxLength": 64,
+                        "description": "A group by name. A name nobody used before creates the group."
+                    },
+                    "roles": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "items": {
+                            "$ref": "#/components/schemas/ServiceRoleInput"
+                        }
+                    }
+                }
+            },
+            "ServiceRoleInput": {
+                "type": "object",
+                "required": ["kind", "monitors"],
+                "properties": {
+                    "id": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Id"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "On an update, the role to keep. Left out, the role is new."
+                    },
+                    "kind": {
+                        "$ref": "#/components/schemas/RoleKind"
+                    },
+                    "name": {
+                        "type": ["string", "null"],
+                        "maxLength": 64,
+                        "description": "Left out, the role goes by its kind."
+                    },
+                    "impact": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/RoleImpact"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Left out, the default of the kind: `supporting` for cache, queue, workers and storage, `critical` for the rest."
+                    },
+                    "requirement": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/RoleRequirement"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Left out, the default of the kind."
+                    },
+                    "min_up": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "description": "Required when `requirement` is `custom`: between 1 and the number of monitors."
+                    },
+                    "external": {
+                        "type": "boolean",
+                        "default": false
+                    },
+                    "monitors": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 200,
+                        "description": "The monitors that play the role. A monitor sits in at most one service, but may play several roles in it.",
+                        "items": {
+                            "type": "object",
+                            "required": ["id"],
+                            "properties": {
+                                "id": {
+                                    "$ref": "#/components/schemas/Id"
+                                },
+                                "primary": {
+                                    "type": "boolean",
+                                    "default": false,
+                                    "description": "At most one per role."
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

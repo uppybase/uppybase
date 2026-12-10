@@ -7,14 +7,14 @@ use crate::http::handlers::{
     accepted_invitations, alerting_settings, announcements, api_key_rotations, api_keys, api_reference,
     automation_activations, automation_publications, automation_rules, automation_runs, automation_test_runs,
     automation_version_restorations, automations, backup_bucket_tests, backup_downloads, backup_recovery_keys,
-    backup_settings, backups, command_palette, dashboard, environments, group_pauses, groups, incidents,
-    invitation_resends, invitations, log_exports, logs, mail_settings, mail_settings_tests, maintenance_windows,
-    monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
+    backup_settings, backups, command_palette, command_palette_services, dashboard, environments, group_pauses, groups,
+    incidents, invitation_resends, invitations, log_exports, logs, mail_settings, mail_settings_tests,
+    maintenance_windows, monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
     monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors,
     notification_channel_tests, notification_channels, onboarding_dismissals, password_reset_links, password_resets,
-    passwords, profile, public_status_pages, recovery_codes, security, sessions, settings, setup, setup_backups,
-    setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags, two_factor, two_factor_challenges,
-    two_factor_confirmations, user_two_factor, users,
+    passwords, profile, public_status_pages, recovery_codes, security, service_pauses, services, sessions, settings,
+    setup, setup_backups, setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags, two_factor,
+    two_factor_challenges, two_factor_confirmations, user_two_factor, users,
 };
 use crate::http::middleware::{identify_user, require_admin};
 
@@ -40,6 +40,8 @@ pub fn routes(route: &mut Router) {
         route.get("/", dashboard::show);
         route.get("/monitors", monitors::index);
         route.get("/monitors/{monitor}", monitors::show);
+        route.get("/services", services::index);
+        route.get("/services/{service}", services::show);
         route.get("/incidents", incidents::index);
         route.get("/incidents/{incident}", incidents::show);
         route.get("/maintenance", maintenance_windows::index);
@@ -61,6 +63,7 @@ pub fn routes(route: &mut Router) {
         );
         route.post("/settings/security/recovery-codes", recovery_codes::store);
         route.get("/command-palette", command_palette::show);
+        route.get("/command-palette/services", command_palette_services::show);
         route.post("/logout", sessions::destroy);
 
         route.middleware(require_admin).group(admin_routes);
@@ -97,6 +100,13 @@ fn admin_routes(route: &mut Router) {
     route.delete("/monitors/{monitor}/pause", monitor_pauses::destroy);
     route.post("/groups/{monitor_group}/pause", group_pauses::store);
     route.delete("/groups/{monitor_group}/pause", group_pauses::destroy);
+    route.get("/services/create", services::create);
+    route.post("/services", services::store);
+    route.get("/services/{service}/edit", services::edit);
+    route.put("/services/{service}", services::update);
+    route.delete("/services/{service}", services::destroy);
+    route.post("/services/{service}/pause", service_pauses::store);
+    route.delete("/services/{service}/pause", service_pauses::destroy);
     route.delete("/monitor-selection", monitor_selections::destroy);
     route.post("/monitor-selection/pause", monitor_selection_pauses::store);
     route.delete("/monitor-selection/pause", monitor_selection_pauses::destroy);

@@ -9,10 +9,11 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::actions::engine;
-use crate::actions::maintenance;
+use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::onboarding;
+use crate::actions::services;
 use crate::actions::uptime::{self, Bucket};
-use crate::models::{DisplayStatus, Incident, Monitor, User};
+use crate::models::{DisplayStatus, Incident, Monitor, ServiceStatus, User};
 
 const DAY_BUCKET_SECONDS: i64 = 30 * 60;
 const DAY_BUCKETS: i64 = 48;
@@ -135,6 +136,7 @@ pub async fn show(
             avgResponseMs => uptime::totals(&all_day).avg_response_ms,
             events => recent_events(&monitors).await?,
             maintenance => maintenance_ahead().await?,
+            services => services_needing_attention(&current).await?,
         },
     )
     .into_response())
@@ -218,4 +220,23 @@ async fn maintenance_ahead() -> laravel::Result<Vec<Value>> {
             })
         })
         .collect())
+}
+
+/// The services that are not simply up, most alarming first. A paused or unchecked service asks for nothing.
+async fn services_needing_attention(maintenance: &Maintenance) -> laravel::Result<Vec<Value>> {
+    let mut services: Vec<(ServiceStatus, Value)> = services::all()
+        .await?
+        .iter()
+        .map(|service| (service, services::states(service, maintenance).1))
+        .filter(|(_, status)| *status > ServiceStatus::Paused)
+        .map(|(service, status)| {
+            (
+                status,
+                json!({ "id": service.id, "name": service.name, "status": status }),
+            )
+        })
+        .collect();
+    services.sort_by_key(|(status, _)| std::cmp::Reverse(*status));
+
+    Ok(services.into_iter().map(|(_, service)| service).collect())
 }

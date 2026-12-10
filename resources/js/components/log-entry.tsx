@@ -7,6 +7,7 @@ import type { LogEntry } from '@/types';
 /** Where an entry's subject can be opened, for the kinds that have a page of their own. */
 const subjectPaths: Record<string, (id: string) => string> = {
     monitor: (id) => `/monitors/${id}`,
+    service: (id) => `/services/${id}`,
     status_page: (id) => `/status-pages/${id}/edit`,
     channel: (id) => `/notifications/${id}/edit`,
     maintenance: (id) => `/maintenance/${id}/edit`,
