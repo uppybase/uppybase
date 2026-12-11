@@ -1,6 +1,6 @@
 use laravel::model::{create, update};
 use laravel::str::Uuid;
-use laravel::time::{Span, Timestamp};
+use laravel::time::{Span, Timestamp, ToSpan};
 use laravel::validation::invalid;
 
 use crate::actions::status_pages;
@@ -135,6 +135,16 @@ pub async fn finish(mut window: MaintenanceWindow) -> laravel::Result<Maintenanc
         Some(_) => update!(window { finished_at: Some(now) }).await?,
     }
 
+    status_pages::forget_all().await?;
+
+    Ok(window)
+}
+
+/// Moves the end of one-off work in progress further away.
+pub async fn extend(mut window: MaintenanceWindow, minutes: i32) -> laravel::Result<MaintenanceWindow> {
+    let ends_at = window.ends_at + minutes.minutes();
+
+    update!(window { ends_at }).await?;
     status_pages::forget_all().await?;
 
     Ok(window)

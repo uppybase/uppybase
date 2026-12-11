@@ -1,3 +1,4 @@
+import { WithTooltip } from '@/components/ui/tooltip';
 import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router } from '@inertiajs/react';
 import { BellRing, Plus } from 'lucide-react';
@@ -60,12 +61,11 @@ export default function Index({ channels }: { channels: Channel[] }) {
                                             </span>
                                         )}
                                         {channel.rate_limit === null && (
-                                            <span
-                                                title={t('notifications.noLimitHint')}
-                                                className="rounded-full bg-status-degraded/15 px-1.5 text-[11px] font-medium text-status-degraded"
-                                            >
-                                                {t('notifications.noLimit')}
-                                            </span>
+                                            <WithTooltip label={t('notifications.noLimitHint')}>
+                                                <span className="rounded-full bg-status-degraded/15 px-1.5 text-[11px] font-medium text-status-degraded">
+                                                    {t('notifications.noLimit')}
+                                                </span>
+                                            </WithTooltip>
                                         )}
                                     </div>
                                     <div className="font-mono text-xs text-muted-foreground">

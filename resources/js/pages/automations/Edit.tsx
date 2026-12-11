@@ -1068,14 +1068,15 @@ function CanvasToolbar({
                 >
                     <Minus />
                 </ToolButton>
-                <button
-                    type="button"
-                    onClick={() => void flow.zoomTo(1, { duration: 200 })}
-                    title={t('automations.canvas.resetZoom')}
-                    className="h-7 w-12 rounded-md font-mono text-[11px] text-muted-foreground tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                >
-                    {Math.round(zoom * 100)}%
-                </button>
+                <WithTooltip label={t('automations.canvas.resetZoom')}>
+                    <button
+                        type="button"
+                        onClick={() => void flow.zoomTo(1, { duration: 200 })}
+                        className="h-7 w-12 rounded-md font-mono text-[11px] text-muted-foreground tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    >
+                        {Math.round(zoom * 100)}%
+                    </button>
+                </WithTooltip>
                 <ToolButton label={t('automations.canvas.zoomIn')} onClick={() => void flow.zoomIn({ duration: 200 })}>
                     <Plus />
                 </ToolButton>

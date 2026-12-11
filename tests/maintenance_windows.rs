@@ -471,3 +471,21 @@ async fn planning_a_window_refreshes_cached_status_pages(app: Application) -> la
 
     Ok(())
 }
+
+#[laravel::test]
+async fn earlier_work_can_be_planned_again_with_its_details_filled_in(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let monitor = Monitor::factory().create().await?;
+    let window = create!(MaintenanceWindow::factory() { title: "Database upgrade" }).await?;
+    window.monitors().attach(&monitor).await?;
+
+    app.get(format!("/maintenance/create?from={}", window.id))
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("window.title", "Database upgrade")
+        .equals("window.starts_at", Value::Null)
+        .equals("window.monitor_ids.0", json!(monitor.id));
+
+    Ok(())
+}

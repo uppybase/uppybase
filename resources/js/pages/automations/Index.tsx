@@ -175,12 +175,11 @@ function Row({ automation }: { automation: AutomationSummary }) {
                 )}
             </div>
 
-            <span
-                className="text-right font-mono text-sm tabular-nums max-md:hidden"
-                title={t('automations.list.runsHint')}
-            >
-                {formatCount(automation.runs_last_7_days)}
-            </span>
+            <WithTooltip label={t('automations.list.runsHint')}>
+                <span className="text-right font-mono text-sm tabular-nums max-md:hidden">
+                    {formatCount(automation.runs_last_7_days)}
+                </span>
+            </WithTooltip>
 
             <WithTooltip label={canEnable ? null : t('automations.enabled.needsPublish')}>
                 <span className="flex justify-end max-md:hidden">

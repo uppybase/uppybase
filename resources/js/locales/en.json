@@ -670,7 +670,8 @@
         "monitors_imported": "Monitors imported: {name}",
         "service_check_started": "Checking the monitors in {name}",
         "display_preferences_updated": "Preferences saved",
-        "maintenance_finished": "{name} finished; its monitors are checked again"
+        "maintenance_finished": "{name} finished; its monitors are checked again",
+        "maintenance_extended": "{name} extended; its monitors stay unchecked until the new end"
     },
     "notifications": {
         "title": "Channels",
@@ -970,7 +971,10 @@
             "recurring": "This occurrence ends now. Its monitors are checked again straight away, and the window comes back at its next time.",
             "confirm": "Finish maintenance",
             "cancel": "Keep it running"
-        }
+        },
+        "extend": "+30 min",
+        "extendLabel": "Extend by 30 minutes",
+        "planAgain": "Plan again"
     },
     "services": {
         "title": "Services",
@@ -1838,7 +1842,8 @@
             "reason": "Reason",
             "limit": "Limit per hour",
             "version": "Version",
-            "held": "Held back by"
+            "held": "Held back by",
+            "minutes": "Minutes longer"
         },
         "deleted": "deleted",
         "events": {
@@ -1915,7 +1920,8 @@
                 "created": "Planned maintenance {subject}",
                 "updated": "Changed maintenance {subject}",
                 "deleted": "Deleted maintenance {subject}",
-                "finished": "Finished maintenance {subject} early"
+                "finished": "Finished maintenance {subject} early",
+                "extended": "Extended maintenance {subject}"
             },
             "auth": {
                 "signed_in": "Signed in",

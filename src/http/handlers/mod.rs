@@ -34,6 +34,7 @@ pub mod logs;
 pub mod mail_settings;
 pub mod mail_settings_tests;
 pub mod maintenance_completions;
+pub mod maintenance_extensions;
 pub mod maintenance_windows;
 pub mod monitor_checks;
 pub mod monitor_exports;

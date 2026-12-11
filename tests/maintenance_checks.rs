@@ -395,3 +395,52 @@ async fn finishing_a_recurring_window_ends_only_the_occurrence_in_progress(app: 
 
     Ok(())
 }
+
+#[laravel::test]
+async fn work_that_takes_longer_gets_a_later_end_while_it_is_in_progress(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let admin = create!(User::factory() { name: "Dylan" }).await?;
+    let viewer = User::factory().viewer().create().await?;
+    let window = MaintenanceWindow::factory().create().await?;
+    let url = format!("/maintenance/{}/extension", window.id);
+
+    app.post(&url)
+        .acting_as(&viewer)
+        .json(json!({ "minutes": 30 }))
+        .await
+        .assert_forbidden();
+    app.post(&url)
+        .acting_as(&admin)
+        .json(json!({ "minutes": 0 }))
+        .await
+        .assert_invalid(&["minutes"]);
+    app.post(&url)
+        .acting_as(&admin)
+        .from("/maintenance")
+        .json(json!({ "minutes": 30 }))
+        .await
+        .assert_redirect_to("/maintenance");
+
+    let extended = MaintenanceWindow::find_or_fail(window.id).await?;
+    assert_eq!(extended.ends_at, window.ends_at + 30.minutes());
+    app.assert_database_has(
+        "log_entries",
+        json!({ "event": "maintenance.extended", "actor_name": "Dylan", "subject_name": window.title }),
+    )
+    .await;
+
+    // Once the work is over there is nothing left to stretch.
+    app.travel_to(extended.ends_at + 1.minutes());
+    app.post(&url)
+        .acting_as(&admin)
+        .from("/maintenance")
+        .json(json!({ "minutes": 30 }))
+        .await
+        .assert_redirect_to("/maintenance");
+    assert_eq!(
+        MaintenanceWindow::find_or_fail(window.id).await?.ends_at,
+        extended.ends_at
+    );
+
+    Ok(())
+}

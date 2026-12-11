@@ -1,3 +1,4 @@
+import { WithTooltip } from '@/components/ui/tooltip';
 import { SelectInput } from '@/components/select-input';
 import { ChevronDown, Copy, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -124,12 +125,9 @@ export function Inspector({
 
             {!readOnly && (
                 <footer className="flex items-center gap-2 border-t px-4 py-3">
-                    <span
-                        className="mr-auto font-mono text-[11px] text-subtle"
-                        title={t('automations.inspector.stepId')}
-                    >
-                        {node.id}
-                    </span>
+                    <WithTooltip label={t('automations.inspector.stepId')}>
+                        <span className="mr-auto font-mono text-[11px] text-subtle">{node.id}</span>
+                    </WithTooltip>
                     {category !== 'trigger' && (
                         <Button variant="outline" size="sm" onClick={onDuplicate}>
                             <Copy /> {t('automations.inspector.duplicate')}

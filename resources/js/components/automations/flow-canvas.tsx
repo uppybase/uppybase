@@ -1,3 +1,4 @@
+import { WithTooltip } from '@/components/ui/tooltip';
 import '@xyflow/react/dist/base.css';
 
 import {
@@ -456,13 +457,14 @@ const FlowNodeCard = memo(function FlowNodeCard({ data, selected }: NodeProps<Fl
             </div>
 
             {nodeIssues.length > 0 && !trace && (
-                <span
-                    className="absolute -top-2 -right-2 flex h-5 items-center gap-1 rounded-full bg-destructive px-1.5 text-[11px] font-semibold text-white shadow-sm"
-                    title={nodeIssues.map(issueText).join('\n')}
+                <WithTooltip
+                    label={<span className="whitespace-pre-line">{nodeIssues.map(issueText).join('\n')}</span>}
                 >
-                    <TriangleAlert className="size-3" />
-                    {nodeIssues.length}
-                </span>
+                    <span className="absolute -top-2 -right-2 flex h-5 items-center gap-1 rounded-full bg-destructive px-1.5 text-[11px] font-semibold text-white shadow-sm">
+                        <TriangleAlert className="size-3" />
+                        {nodeIssues.length}
+                    </span>
+                </WithTooltip>
             )}
 
             {isActive && (
@@ -535,27 +537,28 @@ function OutputHandle({
                 className={cn('flow-handle', !single && '-right-[13px]!')}
             />
             {editor && isOpen && (
-                <button
-                    type="button"
-                    aria-label={t('automations.canvas.addAfter', { handle: handleLabel(handle) })}
-                    title={t('automations.canvas.addAfter', { handle: handleLabel(handle) })}
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        editor.onAddFrom(node.id, handle, event.currentTarget.getBoundingClientRect());
-                    }}
-                    className={cn(
-                        'nodrag nopan absolute top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-xs transition-[color,border-color,transform,opacity] outline-none hover:scale-110 hover:border-brand hover:text-brand focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                        'opacity-70 group-hover/node:opacity-100 focus-visible:opacity-100',
-                        single ? '-right-9' : '-right-[46px]',
-                    )}
-                >
-                    <Plus className="size-3" />
-                    <span
-                        aria-hidden
-                        className="absolute top-1/2 right-full h-px w-[18px] bg-border-strong"
-                        style={{ marginRight: 1 }}
-                    />
-                </button>
+                <WithTooltip label={t('automations.canvas.addAfter', { handle: handleLabel(handle) })}>
+                    <button
+                        type="button"
+                        aria-label={t('automations.canvas.addAfter', { handle: handleLabel(handle) })}
+                        onClick={(event) => {
+                            event.stopPropagation();
+                            editor.onAddFrom(node.id, handle, event.currentTarget.getBoundingClientRect());
+                        }}
+                        className={cn(
+                            'nodrag nopan absolute top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-xs transition-[color,border-color,transform,opacity] outline-none hover:scale-110 hover:border-brand hover:text-brand focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                            'opacity-70 group-hover/node:opacity-100 focus-visible:opacity-100',
+                            single ? '-right-9' : '-right-[46px]',
+                        )}
+                    >
+                        <Plus className="size-3" />
+                        <span
+                            aria-hidden
+                            className="absolute top-1/2 right-full h-px w-[18px] bg-border-strong"
+                            style={{ marginRight: 1 }}
+                        />
+                    </button>
+                </WithTooltip>
             )}
         </>
     );
@@ -628,24 +631,28 @@ function FlowEdgeLine({
                 >
                     {showControls ? (
                         <div className="flex items-center gap-0.5 rounded-full border bg-card p-0.5 shadow-md animate-in duration-150 fade-in zoom-in-90">
-                            <button
-                                type="button"
-                                aria-label={t('automations.canvas.insert')}
-                                title={t('automations.canvas.insert')}
-                                onClick={(event) => editor.onInsertOn(id, event.currentTarget.getBoundingClientRect())}
-                                className="flex size-6 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-brand-soft hover:text-brand focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                            >
-                                <Plus className="size-3.5" />
-                            </button>
-                            <button
-                                type="button"
-                                aria-label={t('automations.canvas.deleteEdge')}
-                                title={t('automations.canvas.deleteEdge')}
-                                onClick={() => editor.onDeleteEdge(id)}
-                                className="flex size-6 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-destructive/10 hover:text-destructive focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                            >
-                                <X className="size-3.5" />
-                            </button>
+                            <WithTooltip label={t('automations.canvas.insert')}>
+                                <button
+                                    type="button"
+                                    aria-label={t('automations.canvas.insert')}
+                                    onClick={(event) =>
+                                        editor.onInsertOn(id, event.currentTarget.getBoundingClientRect())
+                                    }
+                                    className="flex size-6 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-brand-soft hover:text-brand focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                >
+                                    <Plus className="size-3.5" />
+                                </button>
+                            </WithTooltip>
+                            <WithTooltip label={t('automations.canvas.deleteEdge')}>
+                                <button
+                                    type="button"
+                                    aria-label={t('automations.canvas.deleteEdge')}
+                                    onClick={() => editor.onDeleteEdge(id)}
+                                    className="flex size-6 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-destructive/10 hover:text-destructive focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                >
+                                    <X className="size-3.5" />
+                                </button>
+                            </WithTooltip>
                         </div>
                     ) : (
                         // The handle's pill already names short branches; a long edge gets its own label.

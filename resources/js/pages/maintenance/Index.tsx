@@ -134,6 +134,27 @@ function WindowRow({ window, isAdmin }: { window: MaintenanceWindowSummary; isAd
             {isAdmin && (
                 <div className="flex flex-wrap gap-2">
                     {window.state === 'active' && <FinishButton window={window} />}
+                    {window.state === 'active' && !window.recurrence && (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            aria-label={t('maintenance.extendLabel')}
+                            onClick={() =>
+                                router.post(
+                                    `/maintenance/${window.id}/extension`,
+                                    { minutes: 30 },
+                                    { preserveScroll: true },
+                                )
+                            }
+                        >
+                            {t('maintenance.extend')}
+                        </Button>
+                    )}
+                    {window.state === 'past' && !window.recurrence && (
+                        <Button variant="outline" size="sm" asChild>
+                            <Link href={`/maintenance/create?from=${window.id}`}>{t('maintenance.planAgain')}</Link>
+                        </Button>
+                    )}
                     <Button variant="outline" size="sm" asChild>
                         <Link href={`/maintenance/${window.id}/edit`}>{t('maintenance.edit')}</Link>
                     </Button>

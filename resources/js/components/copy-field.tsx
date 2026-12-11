@@ -1,3 +1,4 @@
+import { WithTooltip } from '@/components/ui/tooltip';
 import { Check, Copy } from 'lucide-react';
 import { useState } from 'react';
 
@@ -32,15 +33,16 @@ export function CopyField({ value, label, multiline = false }: Props) {
             >
                 {value}
             </code>
-            <button
-                type="button"
-                onClick={() => void copy()}
-                aria-label={label ?? t(copied ? 'apiKeys.copied' : 'apiKeys.copy')}
-                title={t(copied ? 'apiKeys.copied' : 'apiKeys.copy')}
-                className="absolute top-1.5 right-1.5 flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            >
-                {copied ? <Check className="size-4 text-status-up" /> : <Copy className="size-4" />}
-            </button>
+            <WithTooltip label={t(copied ? 'apiKeys.copied' : 'apiKeys.copy')}>
+                <button
+                    type="button"
+                    onClick={() => void copy()}
+                    aria-label={label ?? t(copied ? 'apiKeys.copied' : 'apiKeys.copy')}
+                    className="absolute top-1.5 right-1.5 flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                    {copied ? <Check className="size-4 text-status-up" /> : <Copy className="size-4" />}
+                </button>
+            </WithTooltip>
         </div>
     );
 }
