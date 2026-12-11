@@ -1,3 +1,4 @@
+import { timeOptions } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import type { DayOfWeek, Recurrence } from '@/types/maintenance';
 
@@ -31,14 +32,16 @@ export function timeZoneName(): string {
 }
 
 export function formatWindow(startsAt: string, endsAt: string): string {
-    return new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short' }).formatRange(
+    return new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short', ...timeOptions() }).formatRange(
         new Date(startsAt),
         new Date(endsAt),
     );
 }
 
 export function formatMoment(timestamp: string): string {
-    return new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(timestamp));
+    return new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short', ...timeOptions() }).format(
+        new Date(timestamp),
+    );
 }
 
 export const daysOfWeek: DayOfWeek[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];

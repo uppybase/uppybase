@@ -1,3 +1,4 @@
+import type { Clock } from '@/lib/format';
 import type { PublicMaintenance } from '@/types/maintenance';
 
 export type Role = 'admin' | 'viewer';
@@ -7,6 +8,9 @@ export interface AuthUser {
     name: string;
     email: string;
     role: Role;
+    /** The time zone times are shown in; absent or `null` follows the device. */
+    timezone?: string | null;
+    clock?: Clock;
     /** Only on the Team page; whether two-factor authentication is on. */
     two_factor_confirmed_at?: string | null;
 }

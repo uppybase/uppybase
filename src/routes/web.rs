@@ -7,14 +7,15 @@ use crate::http::handlers::{
     accepted_invitations, alerting_settings, announcements, api_key_rotations, api_keys, api_reference,
     automation_activations, automation_publications, automation_rules, automation_runs, automation_test_runs,
     automation_version_restorations, automations, backup_bucket_tests, backup_downloads, backup_recovery_keys,
-    backup_settings, backups, command_palette, command_palette_services, dashboard, environments, group_pauses, groups,
-    incidents, invitation_resends, invitations, log_exports, logs, mail_settings, mail_settings_tests,
-    maintenance_windows, monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
-    monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors,
-    notification_channel_tests, notification_channels, onboarding_dismissals, password_reset_links, password_resets,
-    passwords, profile, public_status_pages, recovery_codes, security, service_checks, service_pauses, services,
-    sessions, settings, setup, setup_backups, setup_mail, status_page_badges, status_page_monitor_badges, status_pages,
-    tags, two_factor, two_factor_challenges, two_factor_confirmations, user_two_factor, users,
+    backup_settings, backups, command_palette, command_palette_services, dashboard, display_preferences, environments,
+    group_pauses, groups, incidents, invitation_resends, invitations, log_exports, logs, mail_settings,
+    mail_settings_tests, maintenance_windows, monitor_checks, monitor_exports, monitor_import_previews,
+    monitor_imports, monitor_pauses, monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags,
+    monitor_selections, monitors, notification_channel_tests, notification_channels, onboarding_dismissals,
+    password_reset_links, password_resets, passwords, profile, public_status_pages, recovery_codes, security,
+    service_checks, service_pauses, services, sessions, settings, setup, setup_backups, setup_mail, status_page_badges,
+    status_page_monitor_badges, status_pages, tags, two_factor, two_factor_challenges, two_factor_confirmations,
+    user_two_factor, users,
 };
 use crate::http::middleware::{identify_user, require_admin};
 
@@ -48,6 +49,7 @@ pub fn routes(route: &mut Router) {
         route.get("/settings", settings::show);
         route.get("/settings/profile", profile::edit);
         route.put("/settings/profile", profile::update);
+        route.put("/settings/profile/display", display_preferences::update);
         route.get("/settings/api-keys", api_keys::index);
         route.post("/settings/api-keys", api_keys::store);
         route.delete("/settings/api-keys/{api_key}", api_keys::destroy);

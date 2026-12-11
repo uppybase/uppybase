@@ -17,6 +17,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useIsAdmin } from '@/hooks/use-is-admin';
+import { useTimePreferences } from '@/hooks/use-time-preferences';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { SharedProps } from '@/types';
@@ -38,6 +39,7 @@ const navigation = [
 
 export function AppLayout({ children }: { children: ReactNode }) {
     const { url } = usePage();
+    useTimePreferences();
     const isAdmin = useIsAdmin();
 
     const items = navigation.filter((item) => isAdmin || !item.adminOnly);

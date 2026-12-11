@@ -1,4 +1,5 @@
 import { Head } from '@inertiajs/react';
+import { useTimePreferences } from '@/hooks/use-time-preferences';
 import { CircleAlert, CircleCheck, CircleHelp, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react';
 
 import { announcementLevels } from '@/components/announcements';
@@ -54,6 +55,7 @@ const tones: Record<PublicState, string> = {
 
 export default function Show({ page, status }: Props) {
     useLive(['status'], 30_000);
+    useTimePreferences();
     useForcedTheme(page.theme === 'auto' ? null : page.theme);
 
     const banner = banners[status.overall];

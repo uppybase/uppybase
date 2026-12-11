@@ -10,7 +10,6 @@ import {
     Pause,
     Play,
     Plus,
-    Search,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
@@ -24,7 +23,7 @@ import { ServiceTabs } from '@/components/service-tabs';
 import { TagList } from '@/components/tag-chip';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/search-input';
 import { WithTooltip } from '@/components/ui/tooltip';
 import {
     DropdownMenu,
@@ -128,16 +127,8 @@ export default function Index({
 
             <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
                 {monitors.length > SEARCH_FROM && (
-                    <div role="search" className="relative">
-                        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
-                        <Input
-                            type="search"
-                            value={term}
-                            onChange={(event) => setTerm(event.target.value)}
-                            placeholder={t('monitors.search')}
-                            aria-label={t('monitors.search')}
-                            className="h-7 w-48 rounded-full pl-8 text-xs"
-                        />
+                    <div role="search">
+                        <SearchInput label={t('monitors.search')} value={term} onChange={setTerm} className="w-48" />
                     </div>
                 )}
                 <MonitorFilters

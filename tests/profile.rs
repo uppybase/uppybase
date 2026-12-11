@@ -1,4 +1,4 @@
-use app::models::{Invitation, Role, User};
+use app::models::{Clock, Invitation, Role, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -127,6 +127,59 @@ async fn changing_the_password_needs_the_current_one(app: Application) -> larave
         .form([("email", user.email.as_str()), ("password", "new-password")])
         .await
         .assert_authenticated_as(&user);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn people_choose_the_time_zone_and_clock_their_times_are_shown_in(app: Application) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    let other = User::factory().create().await?;
+
+    app.get("/settings/profile")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .equals("auth.user.timezone", json!(null))
+        .equals("auth.user.clock", "auto");
+
+    app.put("/settings/profile/display")
+        .acting_as(&viewer)
+        .from("/settings/profile")
+        .json(json!({ "timezone": "Europe/Amsterdam", "clock": "24h" }))
+        .await
+        .assert_redirect_to("/settings/profile");
+
+    let viewer = User::find_or_fail(viewer.id).await?;
+    app.get("/settings/profile")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .equals("auth.user.timezone", "Europe/Amsterdam")
+        .equals("auth.user.clock", "24h");
+    assert_eq!(User::find_or_fail(other.id).await?.clock, Clock::Auto);
+
+    // An empty time zone goes back to following the device.
+    app.put("/settings/profile/display")
+        .acting_as(&viewer)
+        .from("/settings/profile")
+        .json(json!({ "timezone": "", "clock": "12h" }))
+        .await
+        .assert_redirect_to("/settings/profile");
+
+    let viewer = User::find_or_fail(viewer.id).await?;
+    assert_eq!(viewer.timezone, None);
+    assert_eq!(viewer.clock, Clock::Twelve);
+
+    app.put("/settings/profile/display")
+        .acting_as(&viewer)
+        .json(json!({ "timezone": "Mars/Olympus", "clock": "24h" }))
+        .await
+        .assert_invalid(&["timezone"]);
+    app.put("/settings/profile/display")
+        .json(json!({ "clock": "24h" }))
+        .await
+        .assert_unauthorized();
 
     Ok(())
 }

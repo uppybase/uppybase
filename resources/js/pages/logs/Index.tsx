@@ -1,5 +1,5 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { ArrowUp, CalendarRange, ChevronDown, Download, ScrollText, Search, SignalHigh, X } from 'lucide-react';
+import { ArrowUp, CalendarRange, ChevronDown, Download, ScrollText, SignalHigh, X } from 'lucide-react';
 import { useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 
 import { LogDetails, logActor, logDetails, LogSentence } from '@/components/log-entry';
@@ -11,7 +11,7 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/search-input';
 import { useLiveWhile } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
 import { dayKey, formatClock, formatDay } from '@/lib/format';
@@ -407,17 +407,8 @@ function SearchField({ value, hrefFor }: { value: string | null; hrefFor: (value
     };
 
     return (
-        <form onSubmit={submit} role="search" className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
-            <Input
-                type="search"
-                value={term}
-                onChange={(event) => setTerm(event.target.value)}
-                placeholder={t('logs.filters.search')}
-                aria-label={t('logs.filters.search')}
-                maxLength={100}
-                className="h-7 w-52 rounded-full pl-8 text-xs"
-            />
+        <form onSubmit={submit} role="search">
+            <SearchInput label={t('logs.filters.search')} value={term} onChange={setTerm} maxLength={100} />
         </form>
     );
 }

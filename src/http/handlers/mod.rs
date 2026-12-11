@@ -20,6 +20,7 @@ pub mod backups;
 pub mod command_palette;
 pub mod command_palette_services;
 pub mod dashboard;
+pub mod display_preferences;
 pub mod environments;
 pub mod group_pauses;
 pub mod groups;

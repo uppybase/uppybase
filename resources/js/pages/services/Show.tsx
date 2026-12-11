@@ -7,6 +7,7 @@ import { RowActions } from '@/components/row-actions';
 import { DeleteServiceDialog, ServiceMenuItems, checkNow } from '@/components/service-actions';
 import { RoleChain, RoleDetail, causeText, hasNoMargin } from '@/components/service-roles';
 import { ServiceStatusLabel } from '@/components/service-status';
+import { Stat } from '@/components/stat';
 import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useLive } from '@/hooks/use-live';
@@ -172,18 +173,6 @@ export default function Show({ service, incidents, activity }: Props) {
                 </section>
             )}
         </>
-    );
-}
-
-function Stat({ label, value, detail }: { label: string; value: string; detail?: string }) {
-    return (
-        <div className="rounded-xl border bg-card px-5 py-4">
-            <dt className="text-xs font-medium tracking-wide text-subtle uppercase">{label}</dt>
-            <dd className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                <span className="font-mono text-xl font-medium whitespace-nowrap tabular-nums">{value}</span>
-                {detail && <span className="text-xs text-muted-foreground">{detail}</span>}
-            </dd>
-        </div>
     );
 }
 

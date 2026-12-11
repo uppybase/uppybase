@@ -2,6 +2,7 @@ import { Link, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 
 import { Field } from '@/components/field';
+import { TimeZoneField } from '@/components/time-zone-field';
 import { MonitorChecklist } from '@/components/monitor-checklist';
 import { Section } from '@/components/section';
 import { Segmented } from '@/components/segmented';
@@ -10,15 +11,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
-import {
-    dayName,
-    daysOfWeek,
-    formatSchedule,
-    fromLocalInput,
-    timeZoneName,
-    timeZones,
-    toLocalInput,
-} from '@/lib/maintenance';
+import { dayName, daysOfWeek, formatSchedule, fromLocalInput, timeZoneName, toLocalInput } from '@/lib/maintenance';
 import { cn } from '@/lib/utils';
 import type { MonitorOption } from '@/types';
 import type {
@@ -210,21 +203,13 @@ export function MaintenanceWindowForm({ window, monitors, submitLabel }: Props) 
                                 error={errors['recurrence.duration_minutes']}
                                 onChange={(event) => form.setData('duration_minutes', event.target.value)}
                             />
-                            <Field
+                            <TimeZoneField
                                 name="timezone"
                                 label={t('maintenance.form.timezone')}
-                                list="maintenance-time-zones"
-                                autoComplete="off"
-                                spellCheck={false}
                                 value={data.timezone}
                                 error={errors['recurrence.timezone']}
-                                onChange={(event) => form.setData('timezone', event.target.value)}
+                                onChange={(zone) => form.setData('timezone', zone)}
                             />
-                            <datalist id="maintenance-time-zones">
-                                {timeZones().map((zone) => (
-                                    <option key={zone} value={zone} />
-                                ))}
-                            </datalist>
                         </div>
 
                         <Field

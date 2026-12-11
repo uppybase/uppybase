@@ -27,6 +27,7 @@ import { filterHref } from '@/components/monitor-filters';
 import { ResponseChart } from '@/components/response-chart';
 import { logActor, LogSentence } from '@/components/log-entry';
 import { Segmented } from '@/components/segmented';
+import { Stat } from '@/components/stat';
 import { StatusDot, displayStatus, statusLabel } from '@/components/status-dot';
 import { TagList } from '@/components/tag-chip';
 import { Button } from '@/components/ui/button';
@@ -40,7 +41,6 @@ import {
 import { WithTooltip } from '@/components/ui/tooltip';
 import { UptimeBar } from '@/components/uptime-bar';
 import { useArrivals } from '@/hooks/use-arrivals';
-import { useChangeCount } from '@/hooks/use-change-count';
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
@@ -901,27 +901,5 @@ function PlannedMaintenance({ windows }: { windows: MonitorMaintenance[] }) {
                 </div>
             ))}
         </section>
-    );
-}
-
-function Stat({ label, value, detail }: { label: string; value: string; detail?: string }) {
-    const changes = useChangeCount(value);
-
-    return (
-        <div className="rounded-xl border bg-card px-5 py-4">
-            <dt className="text-xs font-medium tracking-wide text-subtle uppercase">{label}</dt>
-            <dd className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                <span
-                    key={changes}
-                    className={cn(
-                        'font-mono text-xl font-medium whitespace-nowrap tabular-nums',
-                        changes > 0 && 'inline-block motion-safe:animate-tick',
-                    )}
-                >
-                    {value}
-                </span>
-                {detail && <span className="truncate text-xs text-muted-foreground">{detail}</span>}
-            </dd>
-        </div>
     );
 }

@@ -2,6 +2,7 @@ import { useForm } from '@inertiajs/react';
 import type { FormEvent, ReactNode } from 'react';
 
 import { Field } from '@/components/field';
+import { TimeZoneField } from '@/components/time-zone-field';
 import { Section } from '@/components/section';
 import { Segmented } from '@/components/segmented';
 import { Button } from '@/components/ui/button';
@@ -9,7 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
-import { dayName, daysOfWeek, timeZones } from '@/lib/maintenance';
+import { dayName, daysOfWeek } from '@/lib/maintenance';
 import type { BackupFrequency, BackupSettings } from '@/types/backups';
 import type { DayOfWeek } from '@/types/maintenance';
 
@@ -99,18 +100,13 @@ export function BackupSettingsForm({ settings, action, submitLabel, secondary }:
                             </div>
                         )}
                         <Field {...text('run_at')} type="time" label={t('backups.schedule.time')} />
-                        <Field
-                            {...text('timezone')}
+                        <TimeZoneField
+                            name="timezone"
                             label={t('backups.schedule.timezone')}
-                            list="backup-time-zones"
-                            autoComplete="off"
-                            spellCheck={false}
+                            value={data.timezone}
+                            error={errors.timezone}
+                            onChange={(zone) => form.setData('timezone', zone)}
                         />
-                        <datalist id="backup-time-zones">
-                            {timeZones().map((zone) => (
-                                <option key={zone} value={zone} />
-                            ))}
-                        </datalist>
                     </div>
                 )}
 
