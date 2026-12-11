@@ -50,7 +50,6 @@ import {
     formatDateTime,
     formatDuration,
     formatInterval,
-    formatRelative,
     formatSpan,
     formatPeriod,
     formatUptime,
@@ -264,9 +263,11 @@ export default function Show({
                     label={t('monitors.show.status')}
                     value={statusLabel(status)}
                     detail={
-                        monitor.status_changed_at
-                            ? t('monitors.show.since', { time: formatRelative(monitor.status_changed_at) })
-                            : undefined
+                        monitor.status_changed_at ? (
+                            <Time value={monitor.status_changed_at} format="relative">
+                                {(time) => t('monitors.show.since', { time })}
+                            </Time>
+                        ) : undefined
                     }
                 />
                 <Stat label={t('monitors.show.uptime')} value={uptime} />
@@ -830,15 +831,20 @@ function Certificate({ expiresAt, warningDays }: { expiresAt: string; warningDay
     const daysLeft = (new Date(expiresAt).getTime() - Date.now()) / 86_400_000;
 
     return (
-        <time
-            dateTime={expiresAt}
-            title={formatDateTime(expiresAt)}
+        <Time
+            value={expiresAt}
+            format="relative"
             className={cn(daysLeft < 0 ? 'text-status-down' : daysLeft < warningDays && 'text-status-degraded')}
         >
-            {t(daysLeft < 0 ? 'monitors.show.details.certificateExpired' : 'monitors.show.details.certificateValue', {
-                time: formatRelative(expiresAt),
-            })}
-        </time>
+            {(time) =>
+                t(
+                    daysLeft < 0
+                        ? 'monitors.show.details.certificateExpired'
+                        : 'monitors.show.details.certificateValue',
+                    { time },
+                )
+            }
+        </Time>
     );
 }
 

@@ -1,3 +1,4 @@
+import { Time } from '@/components/time';
 import { Link, router, useForm } from '@inertiajs/react';
 import { BookOpen, KeyRound, Plus, RefreshCw } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
@@ -30,7 +31,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { AppLayout } from '@/layouts/app-layout';
 import { SettingsLayout } from '@/layouts/settings-layout';
-import { formatRelative } from '@/lib/format';
+
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { ApiAccess, ApiKey } from '@/types';
@@ -153,18 +154,24 @@ function KeyRow({ apiKey, canRotate }: { apiKey: ApiKey; canRotate: boolean }) {
                 </div>
                 <div className="flex flex-wrap gap-x-3 font-mono text-xs text-muted-foreground">
                     <span>{apiKey.token_prefix}…</span>
-                    <span className="text-subtle">
-                        {apiKey.last_used_at
-                            ? t('apiKeys.lastUsed', { time: formatRelative(apiKey.last_used_at) })
-                            : t('apiKeys.neverUsed')}
-                    </span>
-                    <span className={isExpired ? 'text-destructive' : 'text-subtle'}>
-                        {apiKey.expires_at === null
-                            ? t('apiKeys.neverExpires')
-                            : t(isExpired ? 'apiKeys.expired' : 'apiKeys.expires', {
-                                  time: formatRelative(apiKey.expires_at),
-                              })}
-                    </span>
+                    {apiKey.last_used_at ? (
+                        <Time value={apiKey.last_used_at} format="relative" className="text-subtle">
+                            {(time) => t('apiKeys.lastUsed', { time })}
+                        </Time>
+                    ) : (
+                        <span className="text-subtle">{t('apiKeys.neverUsed')}</span>
+                    )}
+                    {apiKey.expires_at === null ? (
+                        <span className="text-subtle">{t('apiKeys.neverExpires')}</span>
+                    ) : (
+                        <Time
+                            value={apiKey.expires_at}
+                            format="relative"
+                            className={isExpired ? 'text-destructive' : 'text-subtle'}
+                        >
+                            {(time) => t(isExpired ? 'apiKeys.expired' : 'apiKeys.expires', { time })}
+                        </Time>
+                    )}
                     {apiKey.created_by && (
                         <span className="text-subtle">{t('apiKeys.createdBy', { name: apiKey.created_by.name })}</span>
                     )}

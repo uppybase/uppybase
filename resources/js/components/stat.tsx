@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react';
+
 import { useChangeCount } from '@/hooks/use-change-count';
 import { cn } from '@/lib/utils';
 
 /** One figure in a row of them: a label, the value, and a short note beside it. The value ticks when it changes. */
-export function Stat({ label, value, detail }: { label: string; value: string; detail?: string }) {
+export function Stat({ label, value, detail }: { label: string; value: string; detail?: ReactNode }) {
     const changes = useChangeCount(value);
 
     return (

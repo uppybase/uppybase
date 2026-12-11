@@ -92,7 +92,7 @@ fn name_of(value: &impl Serialize) -> String {
         .unwrap_or_default()
 }
 
-fn cell(value: &str) -> String {
+pub fn cell(value: &str) -> String {
     // A spreadsheet runs a cell that starts like a formula, and names here are whatever someone typed.
     let value = match value.starts_with(['=', '+', '-', '@', '\t', '\r']) {
         true => format!("'{value}"),

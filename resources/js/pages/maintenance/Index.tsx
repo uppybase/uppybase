@@ -1,7 +1,19 @@
 import { EmptyState } from '@/components/empty-state';
-import { Head, Link } from '@inertiajs/react';
-import { Plus, Wrench } from 'lucide-react';
+import { Head, Link, router } from '@inertiajs/react';
+import { Check, Plus, Wrench } from 'lucide-react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
+
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
@@ -120,10 +132,53 @@ function WindowRow({ window, isAdmin }: { window: MaintenanceWindowSummary; isAd
                 {window.description && <p className="text-sm text-muted-foreground">{window.description}</p>}
             </div>
             {isAdmin && (
-                <Button variant="outline" size="sm" asChild>
-                    <Link href={`/maintenance/${window.id}/edit`}>{t('maintenance.edit')}</Link>
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    {window.state === 'active' && <FinishButton window={window} />}
+                    <Button variant="outline" size="sm" asChild>
+                        <Link href={`/maintenance/${window.id}/edit`}>{t('maintenance.edit')}</Link>
+                    </Button>
+                </div>
             )}
         </li>
+    );
+}
+
+/** The work is done before the window is over: end it now, so its monitors are watched again. */
+function FinishButton({ window }: { window: MaintenanceWindowSummary }) {
+    const [confirming, setConfirming] = useState(false);
+
+    return (
+        <>
+            <Button size="sm" onClick={() => setConfirming(true)}>
+                <Check /> {t('maintenance.finish')}
+            </Button>
+            <AlertDialog open={confirming} onOpenChange={setConfirming}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>
+                            {t('maintenance.finishConfirm.title', { name: window.title })}
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {t(
+                                window.recurrence
+                                    ? 'maintenance.finishConfirm.recurring'
+                                    : 'maintenance.finishConfirm.once',
+                            )}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{t('maintenance.finishConfirm.cancel')}</AlertDialogCancel>
+                        <AlertDialogAction
+                            variant="default"
+                            onClick={() =>
+                                router.post(`/maintenance/${window.id}/completion`, {}, { preserveScroll: true })
+                            }
+                        >
+                            {t('maintenance.finishConfirm.confirm')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+        </>
     );
 }

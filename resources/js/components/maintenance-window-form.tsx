@@ -1,3 +1,5 @@
+import { DateTimeField } from '@/components/date-time-field';
+import { timeOptions } from '@/lib/format';
 import { Link, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 
@@ -121,22 +123,20 @@ export function MaintenanceWindowForm({ window, monitors, submitLabel }: Props) 
 
                 {data.repeat === 'once' ? (
                     <div className="grid gap-4 sm:grid-cols-2">
-                        <Field
-                            type="datetime-local"
+                        <DateTimeField
                             name="starts_at"
                             label={t('maintenance.form.startsAt')}
                             value={data.starts_at}
                             error={errors.starts_at}
-                            onChange={(event) => form.setData('starts_at', event.target.value)}
+                            onChange={(value) => form.setData('starts_at', value)}
                         />
-                        <Field
-                            type="datetime-local"
+                        <DateTimeField
                             name="ends_at"
                             label={t('maintenance.form.endsAt')}
                             value={data.ends_at}
                             min={data.starts_at || undefined}
                             error={errors.ends_at}
-                            onChange={(event) => form.setData('ends_at', event.target.value)}
+                            onChange={(value) => form.setData('ends_at', value)}
                         />
                     </div>
                 ) : (
@@ -212,15 +212,16 @@ export function MaintenanceWindowForm({ window, monitors, submitLabel }: Props) 
                             />
                         </div>
 
-                        <Field
-                            type="date"
+                        <DateTimeField
+                            dateOnly
+                            optional
                             name="until"
                             label={t('maintenance.form.until')}
                             hint={t('maintenance.form.untilHint')}
-                            className="max-w-48"
+                            className="max-w-64"
                             value={data.until}
                             error={errors['recurrence.until']}
-                            onChange={(event) => form.setData('until', event.target.value)}
+                            onChange={(value) => form.setData('until', value)}
                         />
 
                         {recurrence && (
@@ -282,7 +283,7 @@ function initialData(window: MaintenanceWindowData): MaintenanceWindowFormData {
         day_of_month: recurrence?.frequency === 'monthly' ? String(recurrence.day_of_month) : '1',
         start_time: recurrence?.start_time ?? '02:00',
         duration_minutes: String(recurrence?.duration_minutes ?? 60),
-        timezone: recurrence?.timezone ?? 'UTC',
+        timezone: recurrence?.timezone ?? timeOptions().timeZone ?? 'UTC',
         until: recurrence?.until ?? '',
         all_monitors: window.all_monitors,
         monitor_ids: window.monitor_ids,

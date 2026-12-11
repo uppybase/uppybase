@@ -244,3 +244,82 @@ async fn an_incident_tells_its_story_from_the_first_failed_check_to_the_recovery
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_long_list_of_incidents_says_how_many_there_are_and_shows_more_on_request(
+    app: Application,
+) -> laravel::Result<()> {
+    app.freeze_time();
+    let viewer = User::factory().viewer().create().await?;
+    let monitor = Monitor::factory().create().await?;
+    for hours_ago in 1..=105 {
+        create!(Incident {
+            monitor_id: monitor.id,
+            started_at: laravel::now().minus(hours_ago.hours()),
+            resolved_at: laravel::now().minus(hours_ago.hours()).plus(5.minutes()),
+        })
+        .await?;
+    }
+
+    app.get("/incidents")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .has_count("incidents", 100)
+        .equals("total", 105)
+        .equals("more", 200);
+
+    app.get("/incidents?shown=200")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .has_count("incidents", 105)
+        .equals("more", serde_json::Value::Null);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn incidents_download_as_a_spreadsheet_with_the_filters_of_the_page(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let viewer = User::factory().viewer().create().await?;
+    let website = create!(Monitor::factory() { name: "Website, main" }).await?;
+    let api = create!(Monitor::factory() { name: "API" }).await?;
+    create!(Incident {
+        monitor_id: website.id,
+        cause: "Timed out",
+        started_at: laravel::now().minus(2.hours()),
+        resolved_at: laravel::now().minus(2.hours()).plus(5.minutes()),
+    })
+    .await?;
+    create!(Incident {
+        monitor_id: api.id,
+        cause: "=HYPERLINK(1)",
+        started_at: laravel::now().minus(1.hours())
+    })
+    .await?;
+
+    app.get("/incidents/export").await.assert_redirect_to("/login");
+
+    app.get("/incidents/export")
+        .acting_as(&viewer)
+        .await
+        .assert_ok()
+        .assert_header_contains("content-type", "text/csv")
+        .assert_header_contains("content-disposition", "attachment; filename=\"uppybase-incidents-")
+        .assert_see("monitor,target,cause,started_at,resolved_at,duration_seconds")
+        .assert_see("\"Website, main\",")
+        .assert_see(",Timed out,")
+        .assert_see(",300\r\n")
+        // A cause that starts like a formula cannot run in a spreadsheet.
+        .assert_see(",'=HYPERLINK(1),");
+
+    app.get("/incidents/export?open=true")
+        .acting_as(&viewer)
+        .await
+        .assert_ok()
+        .assert_see("API,")
+        .assert_dont_see("Website, main");
+
+    Ok(())
+}

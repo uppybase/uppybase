@@ -669,7 +669,8 @@
         "alerting_settings_saved": "Alerting settings saved",
         "monitors_imported": "Monitors imported: {name}",
         "service_check_started": "Checking the monitors in {name}",
-        "display_preferences_updated": "Preferences saved"
+        "display_preferences_updated": "Preferences saved",
+        "maintenance_finished": "{name} finished; its monitors are checked again"
     },
     "notifications": {
         "title": "Channels",
@@ -961,6 +962,14 @@
             "title": "Scheduled maintenance",
             "inProgress": "In progress",
             "affects": "Affects {monitors}"
+        },
+        "finish": "Finish now",
+        "finishConfirm": {
+            "title": "Finish {name} now?",
+            "once": "The window ends now. Its monitors are checked again straight away and can raise incidents and alerts.",
+            "recurring": "This occurrence ends now. Its monitors are checked again straight away, and the window comes back at its next time.",
+            "confirm": "Finish maintenance",
+            "cancel": "Keep it running"
         }
     },
     "services": {
@@ -1593,7 +1602,7 @@
         },
         "unknown": "Check failed",
         "back": "Incidents",
-        "latest": "Showing the latest {count}.",
+        "latest": "Showing the latest {count} of {total}.",
         "show": {
             "status": "Status",
             "resolved": "Resolved",
@@ -1652,7 +1661,10 @@
                 "failedHint": "The channel could not be reached after all its tries.",
                 "heldHint": "An alert limit kept it back. The channel is told in a summary of what was held."
             }
-        }
+        },
+        "showMore": "Show more",
+        "restInDownload": "The download has them all.",
+        "download": "Download CSV"
     },
     "dashboard": {
         "title": "Dashboard",
@@ -1901,7 +1913,8 @@
             "maintenance": {
                 "created": "Planned maintenance {subject}",
                 "updated": "Changed maintenance {subject}",
-                "deleted": "Deleted maintenance {subject}"
+                "deleted": "Deleted maintenance {subject}",
+                "finished": "Finished maintenance {subject} early"
             },
             "auth": {
                 "signed_in": "Signed in",
@@ -2679,5 +2692,13 @@
     },
     "limits": {
         "range": "Enter a whole number from {min} to {max}."
+    },
+    "dateTime": {
+        "pickDate": "Pick a date",
+        "pickDateTime": "Pick a date and time",
+        "hour": "Hour",
+        "minute": "Minute",
+        "clear": "Clear",
+        "done": "Done"
     }
 }

@@ -126,6 +126,7 @@ events! {
     MaintenanceCreated => "maintenance.created", Change, Info;
     MaintenanceUpdated => "maintenance.updated", Change, Info;
     MaintenanceDeleted => "maintenance.deleted", Change, Warning;
+    MaintenanceFinished => "maintenance.finished", Change, Info;
     AutomationCreated => "automation.created", Change, Info;
     AutomationPublished => "automation.published", Change, Info;
     AutomationRestored => "automation.restored", Change, Info;

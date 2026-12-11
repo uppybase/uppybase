@@ -4,31 +4,61 @@ import type { DayOfWeek, Recurrence } from '@/types/maintenance';
 
 const locale = () => (typeof document === 'undefined' ? 'en' : document.documentElement.lang || 'en');
 
-/** A UTC instant as the value of a `datetime-local` input, in the viewer's time zone. */
+/** The time zone the form's times are read in: the one from the profile, or else the device's. */
+export function timeZoneName(): string {
+    return timeOptions().timeZone ?? deviceTimeZone();
+}
+
+/** The time zone of the device the page is open on, whatever the profile says. */
+export function deviceTimeZone(): string {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/** What the clock on the wall reads in a time zone at an instant, as if that reading were UTC. */
+function wallClock(instant: number, zone: string): number {
+    const parts = new Intl.DateTimeFormat('en', {
+        timeZone: zone,
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: 'numeric',
+    }).formatToParts(instant);
+    const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((found) => found.type === type)?.value);
+
+    return Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'));
+}
+
+/** A UTC instant as the value of a `datetime-local` input, in the time zone the reader chose. */
 export function toLocalInput(timestamp: string | null): string {
     if (!timestamp) {
         return '';
     }
 
-    const date = new Date(timestamp);
-    const pad = (value: number) => String(value).padStart(2, '0');
+    const instant = new Date(timestamp).getTime();
 
-    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    return Number.isNaN(instant) ? '' : new Date(wallClock(instant, timeZoneName())).toISOString().slice(0, 16);
 }
 
-/** A `datetime-local` value, read in the viewer's time zone, as the RFC 3339 UTC instant the server expects. */
+/** A `datetime-local` value, read in the time zone the reader chose, as the RFC 3339 UTC instant the server expects. */
 export function fromLocalInput(value: string | null): string | null {
     if (!value) {
         return null;
     }
 
-    const date = new Date(value);
+    const wall = new Date(`${value}Z`).getTime();
 
-    return Number.isNaN(date.getTime()) ? value : date.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
+    if (Number.isNaN(wall)) {
+        return value;
+    }
 
-export function timeZoneName(): string {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const zone = timeZoneName();
+    // The offset at the first guess is off by an hour when a clock change lies in between, so it is taken twice.
+    const guess = wall - (wallClock(wall, zone) - wall);
+    const instant = wall - (wallClock(guess, zone) - guess);
+
+    return new Date(instant).toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
 export function formatWindow(startsAt: string, endsAt: string): string {

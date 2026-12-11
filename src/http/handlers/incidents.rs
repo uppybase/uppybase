@@ -1,3 +1,4 @@
+use laravel::db::Builder;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -8,7 +9,10 @@ use serde_json::{Value, json};
 use crate::actions::services;
 use crate::models::{AlertDelivery, ChannelKind, CheckResult, DeliveryKind, DeliveryStatus, Incident, Monitor, User};
 
+/// How many incidents the list starts with, and how many each "show more" adds.
 const LISTED: u64 = 100;
+/// Beyond this the page gets slow; the export has the rest.
+const MOST_LISTED: u64 = 1_000;
 const TIMELINE_RESULTS: u64 = 300;
 /// How far around an incident its timeline reaches, to show the checks leading up to it and the recovery.
 const MARGIN_MINUTES: i64 = 10;
@@ -62,6 +66,28 @@ pub struct IndexQuery {
     open: bool,
     monitor: Option<Uuid>,
     period: Option<Period>,
+    /// How many to list, once someone asked for more than the first lot.
+    shown: Option<u64>,
+}
+
+impl IndexQuery {
+    /// The incidents these filters leave, newest first.
+    pub fn incidents(&self) -> Builder<Incident> {
+        Incident::query()
+            .with(Incident::monitor)
+            .filter(self.open.then(|| Incident::resolved_at.is_null()))
+            .filter(self.monitor.map(|id| Incident::monitor_id.eq(id)))
+            .filter(
+                self.period
+                    .map(|period| Incident::started_at.ge(laravel::now().minus(period.days().days()).timestamp())),
+            )
+            .order_by(Incident::started_at.desc())
+            .order_by(Incident::id.desc())
+    }
+
+    fn shown(&self) -> u64 {
+        self.shown.unwrap_or(LISTED).clamp(LISTED, MOST_LISTED)
+    }
 }
 
 /// How far back the list reaches; without one it lists every incident still kept.
@@ -86,20 +112,9 @@ impl Period {
 }
 
 pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
-    let incidents = Incident::query()
-        .with(Incident::monitor)
-        .filter(query.open.then(|| Incident::resolved_at.is_null()))
-        .filter(query.monitor.map(|id| Incident::monitor_id.eq(id)))
-        .filter(
-            query
-                .period
-                .map(|period| Incident::started_at.ge(laravel::now().minus(period.days().days()).timestamp())),
-        )
-        .order_by(Incident::started_at.desc())
-        .order_by(Incident::id.desc())
-        .limit(LISTED)
-        .get()
-        .await?;
+    let shown = query.shown();
+    let incidents = query.incidents().limit(shown).get().await?;
+    let total = query.incidents().count().await?;
     let open_count = Incident::query()
         .filter(Incident::resolved_at.is_null())
         .count()
@@ -124,6 +139,8 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             monitors,
             monitor => query.monitor,
             period => query.period,
+            total,
+            more => (total > shown && shown < MOST_LISTED).then(|| shown + LISTED),
         },
     ))
 }

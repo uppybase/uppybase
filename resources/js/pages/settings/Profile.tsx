@@ -12,7 +12,7 @@ import { SettingsLayout } from '@/layouts/settings-layout';
 import { isTimeZone, timeOptionsFor, type Clock } from '@/lib/format';
 import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
-import { timeZoneName } from '@/lib/maintenance';
+import { deviceTimeZone } from '@/lib/maintenance';
 import type { AuthUser, SharedProps, StartPage } from '@/types';
 
 export default function Profile() {
@@ -98,7 +98,7 @@ function DisplayPreferences({ user }: { user: AuthUser | null }) {
                 <TimeZoneField
                     name="timezone"
                     label={t('profile.display.timezone')}
-                    hint={t('profile.display.timezoneHint', { zone: timeZoneName() })}
+                    hint={t('profile.display.timezoneHint', { zone: deviceTimeZone() })}
                     value={data.timezone}
                     error={errors.timezone}
                     onChange={(zone) => form.setData('timezone', zone)}

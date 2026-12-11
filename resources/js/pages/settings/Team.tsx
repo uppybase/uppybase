@@ -1,3 +1,4 @@
+import { Time } from '@/components/time';
 import { router, useForm, usePage } from '@inertiajs/react';
 import { MailPlus, ShieldOff, Trash2, UserPlus } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
@@ -31,7 +32,7 @@ import { Label } from '@/components/ui/label';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { AppLayout } from '@/layouts/app-layout';
 import { SettingsLayout } from '@/layouts/settings-layout';
-import { formatRelative } from '@/lib/format';
+
 import { t } from '@/lib/i18n';
 import type { AuthUser, Invitation, Role, SharedProps } from '@/types';
 
@@ -98,9 +99,9 @@ export default function Team({ users, invitations }: Props) {
                             <li key={invitation.id} className="flex flex-wrap items-center gap-4 px-5 py-3 text-sm">
                                 <span className="min-w-0 flex-1 truncate font-mono">{invitation.email}</span>
                                 <span className="text-muted-foreground">{t(`users.role.${invitation.role}`)}</span>
-                                <span className="text-subtle">
-                                    {t('users.invitations.expires', { time: formatRelative(invitation.expires_at) })}
-                                </span>
+                                <Time value={invitation.expires_at} format="relative" className="text-subtle">
+                                    {(time) => t('users.invitations.expires', { time })}
+                                </Time>
                                 <RowActions label={t('users.invitations.actions', { email: invitation.email })}>
                                     <DropdownMenuItem
                                         onSelect={() =>
