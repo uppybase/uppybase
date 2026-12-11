@@ -100,6 +100,7 @@ function DisplayPreferences({ user }: { user: AuthUser | null }) {
                     label={t('profile.display.timezone')}
                     hint={t('profile.display.timezoneHint', { zone: deviceTimeZone() })}
                     value={data.timezone}
+                    emptyLabel={t('profile.display.timezoneDevice')}
                     error={errors.timezone}
                     onChange={(zone) => form.setData('timezone', zone)}
                 />

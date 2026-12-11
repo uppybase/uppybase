@@ -1,3 +1,4 @@
+import { SelectInput } from '@/components/select-input';
 import { Braces, RotateCcw } from 'lucide-react';
 import { useRef, useState, type KeyboardEvent } from 'react';
 
@@ -68,20 +69,20 @@ export function MessageEditor({ message, variables, samples, onChange }: Props) 
                         {t('automations.message.preview')}
                     </span>
                     {samples.length > 0 && (
-                        <select
+                        <SelectInput
+                            size="xs"
                             value={sampleId}
-                            onChange={(event) => setSampleId(event.target.value)}
+                            onChange={setSampleId}
                             aria-label={t('automations.message.sample')}
-                            className="h-6 max-w-44 truncate rounded border border-input bg-transparent px-1 text-[11px] text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                        >
-                            <option value="">{t('automations.message.examples')}</option>
-                            {samples.map((candidate) => (
-                                <option key={candidate.id} value={candidate.id}>
-                                    {candidate.monitor?.name ?? candidate.type} ·{' '}
-                                    {formatRelative(candidate.occurred_at)}
-                                </option>
-                            ))}
-                        </select>
+                            className="max-w-44"
+                            options={[
+                                { value: '', label: t('automations.message.examples') },
+                                ...samples.map((candidate) => ({
+                                    value: candidate.id,
+                                    label: `${candidate.monitor?.name ?? candidate.type} · ${formatRelative(candidate.occurred_at)}`,
+                                })),
+                            ]}
+                        />
                     )}
                 </div>
                 <p className="text-sm font-medium">

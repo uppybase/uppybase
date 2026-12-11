@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Label } from '@/components/ui/label';
+import { TimePicker } from '@/components/time-field';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { timeOptions } from '@/lib/format';
 import { t } from '@/lib/i18n';
@@ -12,9 +13,6 @@ import { cn } from '@/lib/utils';
 
 const locale = () => (typeof document === 'undefined' ? 'en' : document.documentElement.lang || 'en');
 const pad = (value: number) => String(value).padStart(2, '0');
-
-const selectClass =
-    'h-9 rounded-md border border-input bg-transparent px-2 font-mono text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30';
 
 interface Props {
     name: string;
@@ -45,18 +43,6 @@ function toDay(value: string): Date {
     return new Date(year, month - 1, day);
 }
 
-function hourLabel(hour: number): string {
-    const { hourCycle } = timeOptions();
-
-    return new Intl.DateTimeFormat(locale(), {
-        hour: hourCycle === 'h23' ? '2-digit' : 'numeric',
-        hourCycle,
-        timeZone: 'UTC',
-    })
-        .format(Date.UTC(2024, 0, 1, hour))
-        .replace(/^24/, '00');
-}
-
 /**
  * A day from a calendar and, unless it is a date alone, a time of day beside it. It reads and shows the time zone
  * and clock from the profile, which the browser's own date field does not.
@@ -85,10 +71,6 @@ export function DateTimeField({
         value.length > 10
             ? value.slice(11).split(':').map(Number)
             : [(Number(from.slice(11, 13)) + 1) % 24, from === now ? 0 : Number(from.slice(14, 16))];
-    const minutes = [...new Set([...Array.from({ length: 12 }, (_, index) => index * 5), minute])].sort(
-        (a, b) => a - b,
-    );
-
     const change = (nextDate: string, nextHour: number, nextMinute: number) =>
         onChange(dateOnly ? nextDate : `${nextDate}T${pad(nextHour)}:${pad(nextMinute)}`);
 
@@ -143,35 +125,12 @@ export function DateTimeField({
                     />
                     <div className="mt-3 flex items-center gap-2 border-t pt-3">
                         {!dateOnly && (
-                            <>
-                                <select
-                                    aria-label={t('dateTime.hour')}
-                                    className={selectClass}
-                                    value={hour}
-                                    disabled={!date}
-                                    onChange={(event) => change(date, Number(event.target.value), minute)}
-                                >
-                                    {Array.from({ length: 24 }, (_, option) => (
-                                        <option key={option} value={option}>
-                                            {hourLabel(option)}
-                                        </option>
-                                    ))}
-                                </select>
-                                <span className="text-muted-foreground">:</span>
-                                <select
-                                    aria-label={t('dateTime.minute')}
-                                    className={selectClass}
-                                    value={minute}
-                                    disabled={!date}
-                                    onChange={(event) => change(date, hour, Number(event.target.value))}
-                                >
-                                    {minutes.map((option) => (
-                                        <option key={option} value={option}>
-                                            {pad(option)}
-                                        </option>
-                                    ))}
-                                </select>
-                            </>
+                            <TimePicker
+                                hour={hour}
+                                minute={minute}
+                                disabled={!date}
+                                onChange={(nextHour, nextMinute) => change(date, nextHour, nextMinute)}
+                            />
                         )}
                         <span className="ml-auto flex gap-2">
                             {optional && value && (

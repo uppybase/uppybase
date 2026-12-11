@@ -1443,7 +1443,7 @@
             "title": "Preferences",
             "description": "How times are shown to you and where signing in leads. Nobody else is affected.",
             "timezone": "Time zone",
-            "timezoneHint": "Leave empty to follow the device you are on, now {zone}.",
+            "timezoneHint": "Following the device shows times in the zone you are in, now {zone}.",
             "clock": "Clock",
             "clocks": {
                 "auto": "Automatic",
@@ -1458,7 +1458,8 @@
                 "services": "Services",
                 "incidents": "Incidents"
             },
-            "startPageHint": "Where you land after signing in."
+            "startPageHint": "Where you land after signing in.",
+            "timezoneDevice": "Follow this device"
         }
     },
     "mail": {
@@ -2700,5 +2701,10 @@
         "minute": "Minute",
         "clear": "Clear",
         "done": "Done"
+    },
+    "timeZone": {
+        "choose": "Choose a time zone",
+        "search": "Search a city or region…",
+        "none": "No time zone by that name."
     }
 }

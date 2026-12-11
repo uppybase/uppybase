@@ -1,3 +1,4 @@
+import { SelectInput } from '@/components/select-input';
 import { Link, useForm } from '@inertiajs/react';
 import { Plus, Star, Trash2, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
@@ -30,9 +31,6 @@ import type {
 const NAME_MAX_LENGTH = 64;
 /** A role's monitor list gets a filter once it is longer than this. */
 const FILTER_FROM = 8;
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30';
 
 interface Props {
     service: ServiceData;
@@ -236,18 +234,13 @@ function RoleCard({ index, role, kinds, monitors, errors, onChange, onRemove }: 
             <div className="flex flex-wrap items-end gap-3">
                 <div className="grid min-w-40 flex-1 content-start gap-2">
                     <Label htmlFor={field('kind')}>{t('services.form.kind')}</Label>
-                    <select
+                    <SelectInput
                         id={field('kind')}
                         value={role.kind}
-                        onChange={(event) => chooseKind(event.target.value as RoleKind)}
-                        className={selectClass}
-                    >
-                        {kinds.map((option) => (
-                            <option key={option.kind} value={option.kind}>
-                                {option.label}
-                            </option>
-                        ))}
-                    </select>
+                        onChange={chooseKind}
+                        className="w-full"
+                        options={kinds.map((option) => ({ value: option.kind, label: option.label }))}
+                    />
                 </div>
                 <div className="grid min-w-40 flex-1 content-start gap-2">
                     <Label htmlFor={field('name')}>{t('services.form.roleName')}</Label>

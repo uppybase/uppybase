@@ -1,3 +1,4 @@
+import { TimeField } from '@/components/time-field';
 import { DateTimeField } from '@/components/date-time-field';
 import { timeOptions } from '@/lib/format';
 import { Link, useForm } from '@inertiajs/react';
@@ -184,13 +185,12 @@ export function MaintenanceWindowForm({ window, monitors, submitLabel }: Props) 
                         )}
 
                         <div className="grid gap-4 sm:grid-cols-3">
-                            <Field
-                                type="time"
+                            <TimeField
                                 name="start_time"
                                 label={t('maintenance.form.startTime')}
                                 value={data.start_time}
                                 error={errors['recurrence.start_time']}
-                                onChange={(event) => form.setData('start_time', event.target.value)}
+                                onChange={(time) => form.setData('start_time', time)}
                             />
                             <Field
                                 type="number"
