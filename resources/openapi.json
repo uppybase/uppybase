@@ -4163,7 +4163,7 @@
             },
             "ServiceRoleMonitor": {
                 "type": "object",
-                "required": ["id", "name", "kind", "target", "status", "primary"],
+                "required": ["id", "name", "kind", "target", "status", "status_changed_at", "primary"],
                 "properties": {
                     "id": {
                         "$ref": "#/components/schemas/Id"
@@ -4182,6 +4182,17 @@
                     "status": {
                         "type": "string",
                         "enum": ["paused", "pending", "up", "maintenance", "degraded", "down"]
+                    },
+                    "status_changed_at": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Timestamp"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Since when the monitor has been up, down or pending."
                     },
                     "primary": {
                         "type": "boolean",

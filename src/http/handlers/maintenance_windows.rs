@@ -64,7 +64,20 @@ pub async fn index() -> laravel::Result<Page> {
     Ok(inertia::render("maintenance/Index", props! { windows }))
 }
 
-pub async fn create() -> laravel::Result<Page> {
+#[laravel::query]
+pub struct CreateQuery {
+    /// Monitors to cover from the start, as ids separated by commas: a service's, when the window is planned from it.
+    monitors: Option<String>,
+}
+
+pub async fn create(Query(query): Query<CreateQuery>) -> laravel::Result<Page> {
+    let monitor_ids: Vec<Uuid> = query
+        .monitors
+        .iter()
+        .flat_map(|ids| ids.split(','))
+        .filter_map(|id| id.trim().parse().ok())
+        .collect();
+
     Ok(inertia::render(
         "maintenance/Create",
         props! {
@@ -75,7 +88,7 @@ pub async fn create() -> laravel::Result<Page> {
                 "ends_at": null,
                 "recurrence": null,
                 "all_monitors": false,
-                "monitor_ids": [],
+                "monitor_ids": monitor_ids,
             }),
             monitors => monitor_options().await?,
         },

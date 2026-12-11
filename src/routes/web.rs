@@ -12,9 +12,9 @@ use crate::http::handlers::{
     maintenance_windows, monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
     monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors,
     notification_channel_tests, notification_channels, onboarding_dismissals, password_reset_links, password_resets,
-    passwords, profile, public_status_pages, recovery_codes, security, service_pauses, services, sessions, settings,
-    setup, setup_backups, setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags, two_factor,
-    two_factor_challenges, two_factor_confirmations, user_two_factor, users,
+    passwords, profile, public_status_pages, recovery_codes, security, service_checks, service_pauses, services,
+    sessions, settings, setup, setup_backups, setup_mail, status_page_badges, status_page_monitor_badges, status_pages,
+    tags, two_factor, two_factor_challenges, two_factor_confirmations, user_two_factor, users,
 };
 use crate::http::middleware::{identify_user, require_admin};
 
@@ -105,6 +105,7 @@ fn admin_routes(route: &mut Router) {
     route.get("/services/{service}/edit", services::edit);
     route.put("/services/{service}", services::update);
     route.delete("/services/{service}", services::destroy);
+    route.post("/services/{service}/checks", service_checks::store);
     route.post("/services/{service}/pause", service_pauses::store);
     route.delete("/services/{service}/pause", service_pauses::destroy);
     route.delete("/monitor-selection", monitor_selections::destroy);

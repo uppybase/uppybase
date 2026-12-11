@@ -80,6 +80,8 @@ export interface MonitorSummary {
     tags: import('@/types/tags').Tag[];
     group: MonitorGroup | null;
     environment: MonitorEnvironment | null;
+    /** The service the monitor plays a role in. */
+    service: { id: string; name: string } | null;
 }
 
 export type HttpMethod = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';

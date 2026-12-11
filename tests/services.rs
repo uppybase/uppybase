@@ -1,9 +1,11 @@
 use app::actions::services::{self, Member};
+use app::jobs::CheckMonitor;
 use app::models::{
-    DisplayStatus, Impact, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorStatus, Requirement, Service,
-    ServiceRole, ServiceRoleMember, ServiceStatus, User,
+    DisplayStatus, Impact, Incident, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorStatus, Requirement,
+    Service, ServiceRole, ServiceRoleMember, ServiceStatus, User,
 };
 use laravel::model::create;
+use laravel::queue;
 use laravel::str::Uuid;
 use laravel::testing::prelude::*;
 
@@ -589,6 +591,123 @@ async fn the_dashboard_and_the_command_palette_know_the_services(app: Applicatio
         .await
         .assert_inertia()
         .equals("hasServices", true);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_monitor_names_the_service_it_sits_in(app: Application) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    let web = create!(Monitor::factory() { name: "web" }).await?;
+    let loose = create!(Monitor::factory() { name: "loose" }).await?;
+    let service = services::create(settings("Shop", &[("frontend", &[web.id])])).await?;
+
+    app.get(format!("/monitors/{}", web.id))
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .equals("monitor.service.id", service.id.to_string())
+        .equals("monitor.service.name", "Shop");
+
+    app.get("/monitors")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .equals("monitors.0.name", "loose")
+        .equals("monitors.0.service", json!(null))
+        .equals("monitors.1.service.name", "Shop");
+
+    app.assert_model_exists(&loose).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn checking_a_service_checks_each_of_its_running_monitors(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let viewer = User::factory().viewer().create().await?;
+    let web = Monitor::factory().create().await?;
+    let paused = create!(Monitor::factory() { paused: true }).await?;
+    let outsider = Monitor::factory().create().await?;
+    let service = services::create(settings("Shop", &[("frontend", &[web.id, paused.id])])).await?;
+    let url = format!("/services/{}/checks", service.id);
+    let queue = queue::fake().only::<CheckMonitor>();
+
+    app.post(&url).acting_as(&viewer).await.assert_forbidden();
+    queue.assert_pushed_times::<CheckMonitor>(0);
+
+    app.post(&url)
+        .acting_as(&admin)
+        .from("/services")
+        .await
+        .assert_redirect_to("/services");
+
+    queue.assert_pushed_times::<CheckMonitor>(1);
+    queue.assert_pushed_where::<CheckMonitor>(|job| job.monitor_id == web.id);
+    app.assert_database_has("log_entries", json!({ "event": "service.checked" }))
+        .await;
+    app.assert_model_exists(&outsider).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_service_page_says_which_incidents_are_open_and_since_when_a_monitor_is_down(
+    app: Application,
+) -> laravel::Result<()> {
+    app.freeze_second();
+    let viewer = User::factory().viewer().create().await?;
+    let since = laravel::now().minus(2.hours());
+    let web = create!(Monitor::factory() {
+        name: "web",
+        status: MonitorStatus::Down,
+        status_changed_at: since.clone(),
+    })
+    .await?;
+    let other = Monitor::factory().create().await?;
+    let service = services::create(settings("Shop", &[("frontend", &[web.id])])).await?;
+    let open = create!(Incident {
+        monitor: &web,
+        cause: "Timeout",
+        started_at: since.clone()
+    })
+    .await?;
+    create!(Incident {
+        monitor: &web,
+        cause: "Timeout",
+        started_at: laravel::now().minus(2.days()),
+        resolved_at: laravel::now().minus(1.day()),
+    })
+    .await?;
+    create!(Incident {
+        monitor: &other,
+        cause: "Timeout",
+        started_at: laravel::now()
+    })
+    .await?;
+
+    app.get(format!("/services/{}", service.id))
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .has_count("incidents", 1)
+        .equals("incidents.0.id", open.id.to_string())
+        .equals("incidents.0.monitor", "web")
+        .equals("service.roles.0.monitors.0.status_changed_at", json!(since.timestamp()));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn maintenance_planned_from_a_service_starts_with_its_monitors(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let web = Monitor::factory().create().await?;
+
+    app.get(format!("/maintenance/create?monitors={},nonsense", web.id))
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("window.monitor_ids", json!([web.id]));
 
     Ok(())
 }

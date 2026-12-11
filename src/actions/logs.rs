@@ -107,6 +107,7 @@ events! {
     ServiceDeleted => "service.deleted", Change, Warning;
     ServicePaused => "service.paused", Change, Info;
     ServiceResumed => "service.resumed", Change, Info;
+    ServiceChecked => "service.checked", Change, Info;
     TagCreated => "tag.created", Change, Info;
     TagUpdated => "tag.updated", Change, Info;
     TagDeleted => "tag.deleted", Change, Warning;

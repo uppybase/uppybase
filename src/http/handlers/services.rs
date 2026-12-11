@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::time::Timestamp;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -11,8 +12,8 @@ use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::services::{self, MemberSettings, RoleSettings, RoleState, ServiceSettings};
 use crate::http::toast;
 use crate::models::{
-    DisplayStatus, Impact, LogEntry, Monitor, MonitorGroup, ProbeKind, Requirement, RoleKind, Service, ServiceRole,
-    ServiceStatus, User,
+    DisplayStatus, Impact, Incident, LogEntry, Monitor, MonitorGroup, ProbeKind, Requirement, RoleKind, Service,
+    ServiceRole, ServiceStatus, User,
 };
 
 const ACTIVITY_LIMIT: u64 = 8;
@@ -94,6 +95,8 @@ pub struct MemberSummary {
     pub kind: ProbeKind,
     pub target: Option<String>,
     pub status: DisplayStatus,
+    /// Since when the monitor has been up, down or pending.
+    pub status_changed_at: Option<Timestamp>,
     pub primary: bool,
 }
 
@@ -137,6 +140,7 @@ impl RoleSummary {
                 kind: member.monitor.probe.kind(),
                 target: member.monitor.probe.target(),
                 status: member.monitor.display_status(maintenance.covers(member.monitor_id)),
+                status_changed_at: member.monitor.status_changed_at,
                 primary: member.is_primary,
             })
             .collect();
@@ -177,9 +181,26 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut service: Service
         "services/Show",
         props! {
             service => ServiceSummary::new(&service, &maintenance),
+            incidents => open_incidents(&service).await?,
             activity => activity(&user, &service).await?,
         },
     ))
+}
+
+/// The incidents still open on the service's monitors, newest first.
+async fn open_incidents(service: &Service) -> laravel::Result<Vec<Value>> {
+    let ids = services::monitor_ids(service).await?;
+    let incidents = Incident::query()
+        .with(Incident::monitor)
+        .filter(Incident::monitor_id.is_in(&ids) & Incident::resolved_at.is_null())
+        .order_by(Incident::started_at.desc())
+        .get()
+        .await?;
+
+    Ok(incidents
+        .iter()
+        .map(|incident| json!({ "id": incident.id, "monitor": incident.monitor.name, "started_at": incident.started_at }))
+        .collect())
 }
 
 pub async fn create(Query(query): Query<CreateQuery>) -> laravel::Result<Page> {

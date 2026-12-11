@@ -13,6 +13,7 @@ use crate::actions::hosts;
 use crate::actions::logs::{self, Event, Subject};
 use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
+use crate::actions::services::{self, ServiceRef};
 use crate::actions::tags::TagChoice;
 use crate::actions::uptime::{self, Bucket};
 use crate::http::handlers::heartbeats;
@@ -100,6 +101,8 @@ struct MonitorSummary {
     tags: Vec<Tag>,
     group: Option<MonitorGroup>,
     environment: Option<MonitorEnvironment>,
+    /// The service the monitor plays a role in.
+    service: Option<ServiceRef>,
 }
 
 /// A run of monitors the overview shows together: one group, or the monitors in none.
@@ -157,8 +160,11 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
     let downtime = uptime::downtime(&ids, uptime::starts_at(&history)).await?;
     let maintenance = maintenance::current().await?;
     let sections = sections(&monitors, &maintenance);
+    let mut services = services::by_monitor().await?;
     let group = group.map(|group| group.name.clone());
     let environment = environment.map(|environment| environment.name.clone());
+
+    let has_services = !services.is_empty() || Service::query().count().await? > 0;
 
     let monitors: Vec<MonitorSummary> = monitors
         .into_iter()
@@ -166,7 +172,13 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             let buckets = history.remove(&monitor.id).unwrap_or_default();
             let down_seconds = downtime.get(&monitor.id).copied().unwrap_or(0);
 
-            summarize(&monitor, buckets, down_seconds, maintenance.covers(monitor.id))
+            summarize(
+                &monitor,
+                buckets,
+                down_seconds,
+                maintenance.covers(monitor.id),
+                services.remove(&monitor.id),
+            )
         })
         .collect();
 
@@ -182,7 +194,7 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             group,
             environments,
             environment,
-            hasServices => Service::query().count().await? > 0,
+            hasServices => has_services,
         },
     ))
 }
@@ -268,10 +280,12 @@ pub async fn show(
         })
         .collect();
 
+    let service = services::by_monitor().await?.remove(&monitor.id);
+
     Ok(inertia::render(
         "monitors/Show",
         props! {
-            monitor => summarize(&monitor, buckets, down_seconds, is_under_maintenance),
+            monitor => summarize(&monitor, buckets, down_seconds, is_under_maintenance, service),
             range,
             results,
             selected,
@@ -802,7 +816,13 @@ fn form_values(monitor: &Monitor) -> Value {
     values
 }
 
-fn summarize(monitor: &Monitor, buckets: Vec<Bucket>, down_seconds: i64, is_under_maintenance: bool) -> MonitorSummary {
+fn summarize(
+    monitor: &Monitor,
+    buckets: Vec<Bucket>,
+    down_seconds: i64,
+    is_under_maintenance: bool,
+    service: Option<ServiceRef>,
+) -> MonitorSummary {
     let totals = uptime::totals(&buckets);
 
     MonitorSummary {
@@ -828,6 +848,7 @@ fn summarize(monitor: &Monitor, buckets: Vec<Bucket>, down_seconds: i64, is_unde
         tags: Tag::sorted(&monitor.tags),
         group: (*monitor.group).clone(),
         environment: (*monitor.environment).clone(),
+        service,
     }
 }
 

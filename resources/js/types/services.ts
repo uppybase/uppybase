@@ -26,6 +26,8 @@ export interface RoleMember {
     kind: MonitorKind;
     target: string | null;
     status: DisplayStatus;
+    /** Since when the monitor has been up, down or pending. */
+    status_changed_at: string | null;
     primary: boolean;
 }
 

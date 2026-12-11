@@ -1,5 +1,6 @@
 import { Link, useForm } from '@inertiajs/react';
 import { Plus, Star, Trash2, TriangleAlert } from 'lucide-react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 
 import { Field } from '@/components/field';
@@ -27,6 +28,8 @@ import type {
 
 /** Matches the longest name the server accepts for a service, a role or a group. */
 const NAME_MAX_LENGTH = 64;
+/** A role's monitor list gets a filter once it is longer than this. */
+const FILTER_FROM = 8;
 
 const selectClass =
     'h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30';
@@ -200,6 +203,13 @@ function RoleCard({ index, role, kinds, monitors, errors, onChange, onRemove }: 
         });
     }
 
+    // Chosen monitors lead the list as it opens; they stay put while ticking, so rows don't jump under the pointer.
+    const [leading] = useState(() => new Set(role.monitors.map((monitor) => monitor.id)));
+    const [query, setQuery] = useState('');
+    const listed = [...monitors]
+        .sort((a, b) => Number(leading.has(b.id)) - Number(leading.has(a.id)))
+        .filter((monitor) => monitor.name.toLowerCase().includes(query.trim().toLowerCase()));
+
     function toggle(id: string, checked: boolean) {
         onChange({
             ...role,
@@ -280,7 +290,24 @@ function RoleCard({ index, role, kinds, monitors, errors, onChange, onRemove }: 
             </div>
 
             <div className="grid gap-2">
-                <span className="text-sm font-medium">{t('services.form.monitors')}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-medium">
+                        {t('services.form.monitors')}{' '}
+                        <span className="font-normal text-muted-foreground">
+                            {t('services.form.chosen', { count })}
+                        </span>
+                    </span>
+                    {monitors.length > FILTER_FROM && (
+                        <Input
+                            type="search"
+                            value={query}
+                            aria-label={t('services.form.filter')}
+                            placeholder={t('services.form.filter')}
+                            onChange={(event) => setQuery(event.target.value)}
+                            className="h-8 w-48"
+                        />
+                    )}
+                </div>
                 <ul
                     aria-invalid={Boolean(errors[`roles.${index}.monitors`])}
                     className="grid max-h-64 gap-1 overflow-y-auto rounded-md border p-1"
@@ -288,7 +315,10 @@ function RoleCard({ index, role, kinds, monitors, errors, onChange, onRemove }: 
                     {monitors.length === 0 && (
                         <li className="px-2 py-2 text-sm text-muted-foreground">{t('services.form.noMonitors')}</li>
                     )}
-                    {monitors.map((monitor) => {
+                    {monitors.length > 0 && listed.length === 0 && (
+                        <li className="px-2 py-2 text-sm text-muted-foreground">{t('services.form.noMatch')}</li>
+                    )}
+                    {listed.map((monitor) => {
                         const member = role.monitors.find((existing) => existing.id === monitor.id);
                         const isTaken = monitor.service !== null;
 

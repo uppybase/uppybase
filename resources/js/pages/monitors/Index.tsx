@@ -1,5 +1,16 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { Activity, ArrowUpDown, Check, ChevronRight, Filter, MoreHorizontal, Pause, Play, Plus } from 'lucide-react';
+import {
+    Activity,
+    ArrowUpDown,
+    Boxes,
+    Check,
+    ChevronRight,
+    Filter,
+    MoreHorizontal,
+    Pause,
+    Play,
+    Plus,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { EngineWarning, type Engine } from '@/components/engine-warning';
@@ -426,6 +437,21 @@ function MonitorRow({
                         <TagList tags={monitor.tags} className="min-w-0 shrink-[999] flex-nowrap overflow-hidden" />
                     </div>
                     <div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
+                        {monitor.service && (
+                            <>
+                                <Link
+                                    href={`/services/${monitor.service.id}`}
+                                    aria-label={t('monitors.service.show', { name: monitor.service.name })}
+                                    className="relative z-10 flex max-w-[45%] min-w-0 shrink-0 items-center gap-1 rounded-sm font-sans outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                >
+                                    <Boxes className="size-3 shrink-0" />
+                                    <span className="truncate">{monitor.service.name}</span>
+                                </Link>
+                                <span aria-hidden className="text-subtle">
+                                    ·
+                                </span>
+                            </>
+                        )}
                         {/* A URL already says it is checked over HTTP; every other kind needs naming. */}
                         {(monitor.kind !== 'http' || !monitor.target) && (
                             <span className="text-subtle">{t(`monitors.kind.${monitor.kind}`)}</span>

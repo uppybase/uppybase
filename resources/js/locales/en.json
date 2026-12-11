@@ -376,7 +376,8 @@
                 "certificate": "Certificate",
                 "certificateValue": "Expires {time}",
                 "certificateExpired": "Expired {time}",
-                "degradedAfter": "Slow above"
+                "degradedAfter": "Slow above",
+                "service": "Service"
             },
             "latest": "Latest {count}",
             "checkNow": "Check now",
@@ -558,6 +559,9 @@
             "status": "Needs attention first",
             "response": "Slowest first",
             "uptime": "Lowest uptime first"
+        },
+        "service": {
+            "show": "Open service {name}"
         }
     },
     "palette": {
@@ -651,7 +655,8 @@
         "rule_created": "{name} created",
         "rule_updated": "{name} saved",
         "alerting_settings_saved": "Alerting settings saved",
-        "monitors_imported": "Monitors imported: {name}"
+        "monitors_imported": "Monitors imported: {name}",
+        "service_check_started": "Checking the monitors in {name}"
     },
     "notifications": {
         "title": "Channels",
@@ -997,7 +1002,7 @@
         "requirement": {
             "redundant": "Redundant",
             "quorum": "Quorum",
-            "custom": "Choose",
+            "custom": "At least…",
             "all": "All needed"
         },
         "role": {
@@ -1027,7 +1032,10 @@
             "minUp": "Minimum number of working monitors",
             "requirementMeans": "Down when fewer than {minimum} of the {total} work.",
             "external": "Run by another party, such as a hosted bucket or a payment provider",
-            "mixedEnvironments": "This service has monitors from several environments: {names}. That is usually a mistake, since a failure in one would count against the other."
+            "mixedEnvironments": "This service has monitors from several environments: {names}. That is usually a mistake, since a failure in one would count against the other.",
+            "chosen": "{count} chosen",
+            "filter": "Filter monitors",
+            "noMatch": "No monitor by that name."
         },
         "create": {
             "title": "New service",
@@ -1043,7 +1051,31 @@
             "confirmTitle": "Delete {name}?",
             "confirmDescription": "Its roles are removed. The monitors themselves stay.",
             "confirm": "Delete"
-        }
+        },
+        "checkNow": "Check now",
+        "planMaintenance": "Plan maintenance",
+        "more": "More actions for {name}",
+        "delete": {
+            "action": "Delete",
+            "title": "Delete {name}?",
+            "description": "The monitors are kept and keep running; they only leave the service.",
+            "confirm": "Delete service"
+        },
+        "cause": {
+            "downFor": "{name} has been down for {duration}.",
+            "down": "{name} is down.",
+            "degraded": "{name} responds slowly.",
+            "maintenance": "{name} is under maintenance.",
+            "paused": "{name} is paused.",
+            "more": "{count} more monitors are out."
+        },
+        "stats": {
+            "working": "Monitors working",
+            "workingValue": "{working} of {total}",
+            "incidents": "Open incidents",
+            "roles": "Roles in order"
+        },
+        "chain": "How it fits together"
     },
     "status": {
         "overall": {
@@ -1804,7 +1836,8 @@
                 "updated": "Changed service {subject}",
                 "deleted": "Deleted service {subject}",
                 "paused": "Paused service {subject}",
-                "resumed": "Resumed service {subject}"
+                "resumed": "Resumed service {subject}",
+                "checked": "Started a check of {subject}"
             },
             "tag": {
                 "created": "Created tag {subject}",
@@ -2177,7 +2210,23 @@
             "too_many_nodes": "A flow holds at most {max} steps.",
             "too_deep": "This path is too long; a flow goes at most {max} steps deep.",
             "no_actions": "Nothing after the trigger sends an alert. Connect a step that does.",
-            "duplicate_node": "Two steps share the same id."
+            "duplicate_node": "Two steps share the same id.",
+            "nobody": "Reaches nobody",
+            "nobodyHint": "No channel is turned on, so this flow alerts nobody. Add a channel.",
+            "invalid": {
+                "trigger": "This step does not work with this trigger.",
+                "seconds": "Wait for at least a second and at most 30 days.",
+                "timeout_seconds": "Choose a shorter time to wait for recovery.",
+                "interval_seconds": "Choose a longer or shorter time between reminders.",
+                "max_times": "Remind at least once, or leave the number empty.",
+                "value": "Choose what a rule compares with.",
+                "operator": "A rule compares in a way its field does not allow.",
+                "monitor": "A monitor this step names no longer exists.",
+                "group": "A group this step names no longer exists.",
+                "tag": "A tag this step names no longer exists.",
+                "environment": "An environment this step names no longer exists.",
+                "monitor_kind": "A monitor type this step names is not known."
+            }
         },
         "view": {
             "label": "View",

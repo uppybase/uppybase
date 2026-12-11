@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -111,6 +111,35 @@ pub async fn load(service: &mut Service) -> laravel::Result<()> {
             Service::roles.with(ServiceRole::members.with(ServiceRoleMember::monitor.with(Monitor::environment))),
         ))
         .await
+}
+
+/// A service as a monitor names it.
+#[derive(Clone, Serialize)]
+pub struct ServiceRef {
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// The service each monitor sits in, for the monitors that sit in one.
+pub async fn by_monitor() -> laravel::Result<HashMap<Uuid, ServiceRef>> {
+    let roles = ServiceRole::query()
+        .with((ServiceRole::service, ServiceRole::members))
+        .get()
+        .await?;
+
+    Ok(roles
+        .iter()
+        .flat_map(|role| {
+            let service = ServiceRef {
+                id: role.service.id,
+                name: role.service.name.clone(),
+            };
+
+            role.members
+                .iter()
+                .map(move |member| (member.monitor_id, service.clone()))
+        })
+        .collect())
 }
 
 /// The ids of the monitors that play a role in the service, each once.

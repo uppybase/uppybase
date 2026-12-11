@@ -1,14 +1,14 @@
-import { Head, Link, router } from '@inertiajs/react';
-import { Boxes, ChevronRight, Pause, Pencil, Play, Plus } from 'lucide-react';
+import { Head, Link } from '@inertiajs/react';
+import { Boxes, ChevronRight, Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
 import { RowActions } from '@/components/row-actions';
+import { DeleteServiceDialog, ServiceMenuItems } from '@/components/service-actions';
 import { RoleChip, RoleDetail } from '@/components/service-roles';
 import { ServiceStatusDot, ServiceStatusLabel } from '@/components/service-status';
 import { ServiceTabs } from '@/components/service-tabs';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
@@ -105,6 +105,7 @@ function ServiceRow({ service, isAdmin }: { service: ServiceSummary; isAdmin: bo
     // A service with a problem opens by itself; a click after that is the person's own choice.
     const [choice, setChoice] = useState<boolean | null>(null);
     const isOpen = choice ?? hasProblem;
+    const [isDeleting, setIsDeleting] = useState(false);
     const url = `/services/${service.id}`;
 
     return (
@@ -131,22 +132,10 @@ function ServiceRow({ service, isAdmin }: { service: ServiceSummary; isAdmin: bo
                 <ServiceStatusLabel status={service.status} className="ml-auto text-xs" />
                 {isAdmin && (
                     <RowActions label={t('services.actions', { name: service.name })}>
-                        <DropdownMenuItem onSelect={() => router.visit(`${url}/edit`)}>
-                            <Pencil /> {t('services.edit')}
-                        </DropdownMenuItem>
-                        {service.paused ? (
-                            <DropdownMenuItem onSelect={() => router.delete(`${url}/pause`, { preserveScroll: true })}>
-                                <Play /> {t('services.resume')}
-                            </DropdownMenuItem>
-                        ) : (
-                            <DropdownMenuItem
-                                onSelect={() => router.post(`${url}/pause`, {}, { preserveScroll: true })}
-                            >
-                                <Pause /> {t('services.pause')}
-                            </DropdownMenuItem>
-                        )}
+                        <ServiceMenuItems service={service} onDelete={() => setIsDeleting(true)} />
                     </RowActions>
                 )}
+                {isAdmin && <DeleteServiceDialog service={service} open={isDeleting} onOpenChange={setIsDeleting} />}
             </div>
             {isOpen && (
                 <ul className="divide-y border-t bg-background/40">

@@ -5,6 +5,7 @@ import {
     CircleCheck,
     Copy,
     ExternalLink,
+    Boxes,
     FolderClosed,
     MoreHorizontal,
     Pause,
@@ -175,6 +176,21 @@ export default function Show({
                         )}
                     </h1>
                     <p className="mt-1 flex min-w-0 items-center gap-1.5 font-mono text-sm text-muted-foreground">
+                        {monitor.service && (
+                            <>
+                                <Link
+                                    href={`/services/${monitor.service.id}`}
+                                    aria-label={t('monitors.service.show', { name: monitor.service.name })}
+                                    className="flex max-w-[45%] min-w-0 shrink-0 items-center gap-1 rounded-sm font-sans text-foreground outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                >
+                                    <Boxes className="size-3.5 shrink-0 text-muted-foreground" />
+                                    <span className="truncate">{monitor.service.name}</span>
+                                </Link>
+                                <span aria-hidden className="text-subtle">
+                                    ·
+                                </span>
+                            </>
+                        )}
                         {monitor.group && (
                             <>
                                 <Link
@@ -699,6 +715,13 @@ function Details({ monitor, settings }: { monitor: MonitorSummary; settings: Mon
                 {settings.inverted && (
                     <Detail label={t('monitors.show.details.inverted')}>
                         {t('monitors.show.details.invertedValue')}
+                    </Detail>
+                )}
+                {monitor.service && (
+                    <Detail label={t('monitors.show.details.service')}>
+                        <Link href={`/services/${monitor.service.id}`} className="hover:underline">
+                            {monitor.service.name}
+                        </Link>
                     </Detail>
                 )}
                 {monitor.group && <Detail label={t('monitors.show.details.group')}>{monitor.group.name}</Detail>}
