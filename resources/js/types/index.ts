@@ -192,7 +192,7 @@ export interface Incident {
 
 /** An incident together with the monitor it happened on. */
 export interface IncidentSummary extends Incident {
-    monitor: Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target'>;
+    monitor: Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target' | 'paused'>;
 }
 
 /** One step in the story of an incident, oldest first. */

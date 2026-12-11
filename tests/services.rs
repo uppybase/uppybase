@@ -617,6 +617,19 @@ async fn a_monitor_names_the_service_it_sits_in(app: Application) -> laravel::Re
         .equals("monitors.0.service", json!(null))
         .equals("monitors.1.service.name", "Shop");
 
+    let incident = create!(Incident {
+        monitor: &web,
+        cause: "Timeout",
+        started_at: laravel::now()
+    })
+    .await?;
+    app.get(format!("/incidents/{}", incident.id))
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .equals("service.name", "Shop")
+        .equals("incident.monitor.paused", false);
+
     app.assert_model_exists(&loose).await;
 
     Ok(())

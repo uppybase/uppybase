@@ -13,6 +13,7 @@ import {
     Play,
     RefreshCw,
     Trash2,
+    TriangleAlert,
     Wrench,
     X,
 } from 'lucide-react';
@@ -68,6 +69,8 @@ import type {
     Timings,
 } from '@/types';
 import type { MonitorMaintenance } from '@/types/maintenance';
+import { channelIcons } from '@/components/channel-icon';
+import type { ChannelKind } from '@/types';
 
 interface Props {
     monitor: MonitorSummary;
@@ -81,6 +84,8 @@ interface Props {
     settings: MonitorSettings;
     maintenance: MonitorMaintenance[];
     /** The latest log entries about the monitor; null for viewers, who cannot open the log. */
+    /** Who hears of it when the monitor goes down. */
+    alerting: Alerting;
     activity: LogEntry[] | null;
 }
 
@@ -98,6 +103,7 @@ export default function Show({
     incidents,
     settings,
     maintenance,
+    alerting,
     activity,
 }: Props) {
     useLive(['monitor', 'results', 'selected', 'timings', 'incidents', 'maintenance', 'activity']);
@@ -368,6 +374,7 @@ export default function Show({
                 <aside className={cn('grid items-start gap-3', hasStretch && 'md:grid-cols-2')}>
                     <Timing timings={timings} />
                     <Incidents incidents={incidents} />
+                    <AlertingCard alerting={alerting} isAdmin={isAdmin} />
                     {activity && <Activity monitor={monitor} entries={activity} />}
                     <Details monitor={monitor} settings={settings} />
                 </aside>
@@ -631,6 +638,85 @@ function Incidents({ incidents }: { incidents: Incident[] }) {
                         </li>
                     ))}
                 </ul>
+            )}
+        </section>
+    );
+}
+
+interface Alerting {
+    automations: { id: string; name: string }[];
+    channels: { id: string; name: string; kind: ChannelKind }[];
+    all_channels: boolean;
+}
+
+/** Who hears of it when the monitor goes down: the automations that take it in and the channels they can reach. */
+function AlertingCard({ alerting, isAdmin }: { alerting: Alerting; isAdmin: boolean }) {
+    const isSilent = alerting.automations.length === 0;
+
+    return (
+        <section className="rounded-xl border bg-card">
+            <div className="flex items-baseline justify-between gap-4 border-b px-5 py-3">
+                <h2 className="text-sm font-semibold">{t('monitors.show.alerting.title')}</h2>
+                {isAdmin && (
+                    <Link
+                        href="/automations"
+                        className="rounded-sm text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    >
+                        {t('monitors.show.alerting.manage')}
+                    </Link>
+                )}
+            </div>
+            {isSilent ? (
+                <p className="flex items-start gap-2 px-5 py-4 text-sm text-status-degraded">
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                    {t('monitors.show.alerting.silent')}
+                </p>
+            ) : (
+                <div className="grid gap-4 px-5 py-4 text-sm">
+                    <div className="grid gap-1.5">
+                        <h3 className="text-xs font-medium tracking-wide text-subtle uppercase">
+                            {t('monitors.show.alerting.automations')}
+                        </h3>
+                        <ul className="grid gap-1">
+                            {alerting.automations.map((automation) => (
+                                <li key={automation.id} className="truncate">
+                                    {isAdmin ? (
+                                        <Link href={`/automations/${automation.id}/edit`} className="hover:underline">
+                                            {automation.name}
+                                        </Link>
+                                    ) : (
+                                        automation.name
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                    <div className="grid gap-1.5">
+                        <h3 className="text-xs font-medium tracking-wide text-subtle uppercase">
+                            {t(
+                                alerting.all_channels
+                                    ? 'monitors.show.alerting.allChannels'
+                                    : 'monitors.show.alerting.ownChannels',
+                            )}
+                        </h3>
+                        {alerting.channels.length === 0 ? (
+                            <p className="text-status-degraded">{t('monitors.show.alerting.noChannels')}</p>
+                        ) : (
+                            <ul className="grid gap-1">
+                                {alerting.channels.map((channel) => {
+                                    const Icon = channelIcons[channel.kind];
+
+                                    return (
+                                        <li key={channel.id} className="flex min-w-0 items-center gap-2">
+                                            <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                                            <span className="truncate">{channel.name}</span>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        )}
+                    </div>
+                </div>
             )}
         </section>
     );

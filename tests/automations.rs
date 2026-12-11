@@ -932,3 +932,39 @@ async fn a_run_shows_which_alert_went_to_a_backup_channel(app: Application) -> l
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_monitor_page_says_who_hears_of_an_outage(app: Application) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    let ops = create!(NotificationChannel::factory() { name: "Ops" }).await?;
+    NotificationChannel::factory().disabled().create().await?;
+    NotificationChannel::factory().create().await?;
+    let monitor = create!(Monitor::factory() { alert_all_channels: false }).await?;
+    monitor.notification_channels().attach([&ops]).await?;
+    let url = format!("/monitors/{}", monitor.id);
+    let names = |page: &Value| -> Vec<String> {
+        page["props"]["alerting"]["automations"]
+            .as_array()
+            .expect("the automations are a list")
+            .iter()
+            .map(|automation| automation["name"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    };
+
+    let before = names(&page(&app, &viewer, &url).await);
+    published("Page the on-call", alert_the_monitors_channels()).await?;
+    let mut switched_off = published("Switched off", alert_the_monitors_channels()).await?;
+    flows::enable(&mut switched_off, false, None).await?;
+    let after = page(&app, &viewer, &url).await;
+
+    assert!(!before.contains(&"Page the on-call".to_owned()));
+    assert!(names(&after).contains(&"Page the on-call".to_owned()));
+    assert!(!names(&after).contains(&"Switched off".to_owned()));
+    assert_eq!(after["props"]["alerting"]["all_channels"], json!(false));
+    assert_eq!(
+        after["props"]["alerting"]["channels"],
+        json!([{ "id": ops.id, "name": "Ops", "kind": "webhook" }])
+    );
+
+    Ok(())
+}

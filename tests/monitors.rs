@@ -869,3 +869,26 @@ async fn a_certificate_warning_is_suggested_saved_prefilled_and_validated(app: A
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_overview_keeps_a_status_it_is_narrowed_to_and_still_lists_every_monitor(
+    app: Application,
+) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    Monitor::factory().count(2).create().await?;
+
+    app.get("/monitors?status=down")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("status", "down")
+        .has_count("monitors", 2);
+
+    app.get("/monitors?status=nonsense")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("status", json!(null));
+
+    Ok(())
+}

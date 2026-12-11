@@ -110,24 +110,37 @@ export default function Show({
             {total > 0 && (
                 <>
                     <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border lg:grid-cols-4">
-                        <Stat label={t('dashboard.stats.monitors')} value={String(total)}>
+                        <Stat label={t('dashboard.stats.monitors')} value={String(total)} href="/monitors">
                             <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                                 {countOrder.map(
                                     (status) =>
                                         (counts[status] ?? 0) > 0 && (
-                                            <li key={status} className="flex items-center gap-1.5">
-                                                <StatusDot status={status} still />
-                                                <span className="font-mono text-foreground tabular-nums">
-                                                    {counts[status]}
-                                                </span>
-                                                {statusLabel(status)}
+                                            <li key={status}>
+                                                <Link
+                                                    href={`/monitors?status=${status}`}
+                                                    className="flex items-center gap-1.5 rounded-sm outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                                >
+                                                    <StatusDot status={status} still />
+                                                    <span className="font-mono text-foreground tabular-nums">
+                                                        {counts[status]}
+                                                    </span>
+                                                    {statusLabel(status)}
+                                                </Link>
                                             </li>
                                         ),
                                 )}
                             </ul>
                         </Stat>
-                        <Stat label={t('dashboard.stats.uptimeDay')} value={formatUptime(uptime.day)} />
-                        <Stat label={t('dashboard.stats.uptimeMonth')} value={formatUptime(uptime.month)} />
+                        <Stat
+                            label={t('dashboard.stats.uptimeDay')}
+                            value={formatUptime(uptime.day)}
+                            href="/incidents?period=7d"
+                        />
+                        <Stat
+                            label={t('dashboard.stats.uptimeMonth')}
+                            value={formatUptime(uptime.month)}
+                            href="/incidents?period=30d"
+                        />
                         <Stat label={t('dashboard.stats.response')} value={formatDuration(avgResponseMs)} />
                     </dl>
 
@@ -178,12 +191,35 @@ export default function Show({
 
 Show.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
 
-function Stat({ label, value, children }: { label: string; value: string; children?: ReactNode }) {
+function Stat({
+    label,
+    value,
+    href,
+    children,
+}: {
+    label: string;
+    value: string;
+    /** Where the figure comes from, for a closer look. */
+    href?: string;
+    children?: ReactNode;
+}) {
+    const figure = <span className="font-mono text-2xl font-semibold tabular-nums">{value}</span>;
+
     return (
         <div className="grid content-start gap-1 bg-card px-5 py-4">
             <dt className="text-xs font-medium tracking-wide text-subtle uppercase">{label}</dt>
             <dd className="grid gap-2">
-                <span className="font-mono text-2xl font-semibold tabular-nums">{value}</span>
+                {href ? (
+                    <Link
+                        href={href}
+                        aria-label={`${label}: ${value}`}
+                        className="justify-self-start rounded-sm outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    >
+                        {figure}
+                    </Link>
+                ) : (
+                    figure
+                )}
                 {children}
             </dd>
         </div>

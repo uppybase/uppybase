@@ -16,11 +16,13 @@ use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
 use crate::actions::services::{self, ServiceRef};
 use crate::actions::tags::TagChoice;
 use crate::actions::uptime::{self, Bucket};
+use crate::automations::events::EventType;
+use crate::automations::matching;
 use crate::http::handlers::heartbeats;
 use crate::http::toast;
 use crate::models::{
-    CheckResult, DisplayStatus, DnsRecordType, HttpAuth, HttpHeader, HttpMethod, HttpProbe, Incident, JsonAssertion,
-    JsonOperator, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus,
+    CheckResult, DisplayStatus, DnsRecordType, Flow, HttpAuth, HttpHeader, HttpMethod, HttpProbe, Incident,
+    JsonAssertion, JsonOperator, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus,
     NotificationChannel, Occurrence, Probe, ProbeKind, Service, StatusRange, Tag, User,
 };
 
@@ -55,11 +57,16 @@ impl Range {
     }
 }
 
+/// The statuses the overview can be narrowed to, as the page names them.
+const STATUSES: [&str; 6] = ["up", "degraded", "down", "maintenance", "pending", "paused"];
+
 #[laravel::query]
 pub struct IndexQuery {
     tag: Option<String>,
     group: Option<String>,
     environment: Option<String>,
+    /// Narrows the list to one status. The page does the narrowing, so the counts keep covering every monitor.
+    status: Option<String>,
 }
 
 #[laravel::query]
@@ -136,6 +143,8 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
         .environment
         .and_then(|name| environments.iter().find(|environment| environment.name == name));
 
+    let status = query.status.filter(|status| STATUSES.contains(&status.as_str()));
+
     let mut monitors = Monitor::query().with((Monitor::tags, Monitor::group, Monitor::environment));
 
     if let Some(name) = &tag {
@@ -194,6 +203,7 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             group,
             environments,
             environment,
+            status,
             hasServices => has_services,
         },
     ))
@@ -293,9 +303,43 @@ pub async fn show(
             incidents,
             settings,
             maintenance,
+            alerting => alerting(&monitor).await?,
             activity => activity(&user, &monitor).await?,
         },
     ))
+}
+
+/// Who hears of it when the monitor goes down: the automations that take it in, and the channels that count as
+/// the monitor's own, which those automations may alert.
+async fn alerting(monitor: &Monitor) -> laravel::Result<Value> {
+    let flow_ids: Vec<Uuid> = matching::triggers_for(EventType::MonitorDown, monitor)
+        .await?
+        .iter()
+        .map(|trigger| trigger.flow_id)
+        .collect();
+    let flows = Flow::query()
+        .filter(Flow::id.is_in(&flow_ids) & Flow::enabled.eq(true) & Flow::archived_at.is_null())
+        .order_by(Flow::name.asc())
+        .get()
+        .await?;
+    let channels = if monitor.alert_all_channels {
+        NotificationChannel::query()
+    } else {
+        monitor.notification_channels().query()
+    }
+    .filter(NotificationChannel::enabled.eq(true))
+    .order_by(NotificationChannel::name.asc())
+    .get()
+    .await?;
+
+    Ok(json!({
+        "automations": flows.iter().map(|flow| json!({ "id": flow.id, "name": flow.name })).collect::<Vec<_>>(),
+        "channels": channels
+            .iter()
+            .map(|channel| json!({ "id": channel.id, "name": channel.name, "kind": channel.kind }))
+            .collect::<Vec<_>>(),
+        "all_channels": monitor.alert_all_channels,
+    }))
 }
 
 /// The latest of what happened to the monitor and who did it. The log is for admins, so viewers get none.

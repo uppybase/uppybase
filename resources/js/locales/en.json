@@ -395,6 +395,15 @@
                 "title": "Activity",
                 "all": "In the log",
                 "none": "Nothing has been logged about this monitor yet."
+            },
+            "alerting": {
+                "title": "When it goes down",
+                "manage": "Automations",
+                "automations": "Automations that run",
+                "allChannels": "Channels they can alert: all",
+                "ownChannels": "Channels they can alert",
+                "noChannels": "No channel is switched on, so nobody is alerted.",
+                "silent": "No automation takes this monitor in, so nobody hears when it goes down."
             }
         },
         "tags": {
@@ -562,7 +571,10 @@
         },
         "service": {
             "show": "Open service {name}"
-        }
+        },
+        "search": "Search monitors",
+        "noMatch": "No monitor matches.",
+        "showAll": "Show all monitors"
     },
     "palette": {
         "open": "Search",

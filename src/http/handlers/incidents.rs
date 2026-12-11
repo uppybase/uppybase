@@ -5,6 +5,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::actions::services;
 use crate::models::{AlertDelivery, ChannelKind, CheckResult, DeliveryKind, DeliveryStatus, Incident, Monitor, User};
 
 const LISTED: u64 = 100;
@@ -149,6 +150,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut incident: Incide
         "incidents/Show",
         props! {
             incident => summary(&incident),
+            service => services::by_monitor().await?.remove(&incident.monitor_id),
             timeline => timeline(&incident, user.is_admin()).await?,
             results,
         },
@@ -242,6 +244,7 @@ fn summary(incident: &Incident) -> Value {
             "name": monitor.name,
             "kind": monitor.probe.kind(),
             "target": monitor.probe.target(),
+            "paused": monitor.paused,
         },
     })
 }
