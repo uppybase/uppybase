@@ -40,6 +40,9 @@ pub struct User {
     pub timezone: Option<String>,
     #[default]
     pub clock: Clock,
+    /// Where signing in leads when the person was not on their way somewhere else.
+    #[default]
+    pub start_page: StartPage,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -64,6 +67,16 @@ pub enum Clock {
     Twelve,
     #[serde(rename = "24h")]
     TwentyFour,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum StartPage {
+    #[default]
+    Dashboard,
+    Monitors,
+    Services,
+    Incidents,
 }
 
 impl User {

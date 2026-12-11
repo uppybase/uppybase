@@ -3,6 +3,8 @@ import type { PublicMaintenance } from '@/types/maintenance';
 
 export type Role = 'admin' | 'viewer';
 
+export type StartPage = 'dashboard' | 'monitors' | 'services' | 'incidents';
+
 export interface AuthUser {
     id: string;
     name: string;
@@ -11,6 +13,8 @@ export interface AuthUser {
     /** The time zone times are shown in; absent or `null` follows the device. */
     timezone?: string | null;
     clock?: Clock;
+    /** Where signing in leads. */
+    start_page?: StartPage;
     /** Only on the Team page; whether two-factor authentication is on. */
     two_factor_confirmed_at?: string | null;
 }

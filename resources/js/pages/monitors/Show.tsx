@@ -1,3 +1,4 @@
+import { Time } from '@/components/time';
 import { Head, Link, router } from '@inertiajs/react';
 import {
     ArrowRight,
@@ -625,7 +626,7 @@ function Incidents({ incidents }: { incidents: Incident[] }) {
                                 )}
                             </div>
                             <p className="pl-5 font-mono text-xs text-muted-foreground">
-                                <time dateTime={incident.started_at}>{formatDateTime(incident.started_at)}</time>
+                                <Time value={incident.started_at} />
                                 {incident.resolved_at && (
                                     <>
                                         {' · '}
@@ -757,7 +758,7 @@ function Activity({ monitor, entries }: { monitor: MonitorSummary; entries: LogE
                                 </span>
                             </div>
                             <p className="truncate pl-5 font-mono text-xs text-muted-foreground">
-                                <time dateTime={entry.created_at}>{formatDateTime(entry.created_at)}</time>
+                                <Time value={entry.created_at} />
                                 {' · '}
                                 <span className="font-sans">{logActor(entry)}</span>
                             </p>
@@ -815,7 +816,7 @@ function Details({ monitor, settings }: { monitor: MonitorSummary; settings: Mon
                     <Detail label={t('monitors.show.details.environment')}>{monitor.environment.name}</Detail>
                 )}
                 <Detail label={t('monitors.show.details.created')}>
-                    <time dateTime={settings.created_at}>{formatRelative(settings.created_at)}</time>
+                    <Time value={settings.created_at} format="relative" />
                 </Detail>
             </dl>
         </section>

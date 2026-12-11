@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/empty-state';
 import { Head, Link } from '@inertiajs/react';
 import { Boxes, ChevronRight, Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -58,20 +59,20 @@ export default function Index({ services }: { services: ServiceSummary[] }) {
             </div>
 
             {services.length === 0 ? (
-                <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand">
-                        <Boxes className="size-5" />
-                    </span>
-                    <h2 className="font-medium">{t('services.empty.title')}</h2>
-                    <p className="max-w-md text-sm text-muted-foreground">{t('services.empty.description')}</p>
+                <EmptyState
+                    className="mt-6"
+                    icon={Boxes}
+                    title={t('services.empty.title')}
+                    description={t('services.empty.description')}
+                >
                     {isAdmin && (
-                        <Button asChild size="sm" variant="outline" className="mt-2">
+                        <Button asChild size="sm" variant="outline">
                             <Link href="/services/create">
                                 <Plus /> {t('services.new')}
                             </Link>
                         </Button>
                     )}
-                </div>
+                </EmptyState>
             ) : shown.length === 0 ? (
                 <p className="mt-6 rounded-xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">
                     {t('services.noProblems')}

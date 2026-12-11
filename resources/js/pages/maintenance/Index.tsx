@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/empty-state';
 import { Head, Link } from '@inertiajs/react';
 import { Plus, Wrench } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -34,20 +35,21 @@ export default function Index({ windows }: { windows: MaintenanceWindowSummary[]
             </div>
 
             {windows.length === 0 ? (
-                <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-status-maintenance/15 text-status-maintenance">
-                        <Wrench className="size-5" />
-                    </span>
-                    <h2 className="font-medium">{t('maintenance.empty.title')}</h2>
-                    <p className="max-w-sm text-sm text-muted-foreground">{t('maintenance.empty.description')}</p>
+                <EmptyState
+                    className="mt-6"
+                    icon={Wrench}
+                    tone="maintenance"
+                    title={t('maintenance.empty.title')}
+                    description={t('maintenance.empty.description')}
+                >
                     {isAdmin && (
-                        <Button asChild size="sm" variant="outline" className="mt-2">
+                        <Button asChild size="sm" variant="outline">
                             <Link href="/maintenance/create">
                                 <Plus /> {t('maintenance.new')}
                             </Link>
                         </Button>
                     )}
-                </div>
+                </EmptyState>
             ) : (
                 states.map((state) => {
                     const group = windows.filter((window) => window.state === state);

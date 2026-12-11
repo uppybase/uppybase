@@ -13,7 +13,7 @@ import { isTimeZone, timeOptionsFor, type Clock } from '@/lib/format';
 import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
 import { timeZoneName } from '@/lib/maintenance';
-import type { AuthUser, SharedProps } from '@/types';
+import type { AuthUser, SharedProps, StartPage } from '@/types';
 
 export default function Profile() {
     const user = usePage<SharedProps>().props.auth.user;
@@ -66,10 +66,15 @@ export default function Profile() {
 Profile.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
 
 const clocks: Clock[] = ['auto', '12h', '24h'];
+const startPages: StartPage[] = ['dashboard', 'monitors', 'services', 'incidents'];
 
-/** How times are shown to this person: in which time zone and on which clock. Nobody else is affected. */
+/** What this person chose for themself: how times are shown and where signing in leads. Nobody else is affected. */
 function DisplayPreferences({ user }: { user: AuthUser | null }) {
-    const form = useForm({ timezone: user?.timezone ?? '', clock: user?.clock ?? ('auto' as Clock) });
+    const form = useForm({
+        timezone: user?.timezone ?? '',
+        clock: user?.clock ?? ('auto' as Clock),
+        start_page: user?.start_page ?? ('dashboard' as StartPage),
+    });
     const { data, errors } = form;
     // The example follows the form, so the choice can be judged before it is saved.
     const example = new Intl.DateTimeFormat(
@@ -111,6 +116,20 @@ function DisplayPreferences({ user }: { user: AuthUser | null }) {
                 <p className="text-sm text-muted-foreground">
                     {t('profile.display.example')} <span className="font-mono text-foreground">{example}</span>
                 </p>
+                <div className="grid justify-items-start gap-2">
+                    <Label>{t('profile.display.startPage')}</Label>
+                    <Segmented
+                        label={t('profile.display.startPage')}
+                        value={data.start_page}
+                        options={startPages.map((page) => ({
+                            value: page,
+                            label: t(`profile.display.startPages.${page}`),
+                        }))}
+                        onChange={(page) => form.setData('start_page', page)}
+                    />
+                    <p className="text-sm text-muted-foreground">{t('profile.display.startPageHint')}</p>
+                    {errors.start_page && <p className="text-sm text-destructive">{errors.start_page}</p>}
+                </div>
                 <div>
                     <Button type="submit" disabled={form.processing}>
                         {t('profile.save')}

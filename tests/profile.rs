@@ -1,4 +1,4 @@
-use app::models::{Clock, Invitation, Role, User};
+use app::models::{Clock, Invitation, Role, StartPage, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -146,7 +146,7 @@ async fn people_choose_the_time_zone_and_clock_their_times_are_shown_in(app: App
     app.put("/settings/profile/display")
         .acting_as(&viewer)
         .from("/settings/profile")
-        .json(json!({ "timezone": "Europe/Amsterdam", "clock": "24h" }))
+        .json(json!({ "timezone": "Europe/Amsterdam", "clock": "24h", "start_page": "monitors" }))
         .await
         .assert_redirect_to("/settings/profile");
 
@@ -156,14 +156,16 @@ async fn people_choose_the_time_zone_and_clock_their_times_are_shown_in(app: App
         .await
         .assert_inertia()
         .equals("auth.user.timezone", "Europe/Amsterdam")
-        .equals("auth.user.clock", "24h");
+        .equals("auth.user.clock", "24h")
+        .equals("auth.user.start_page", "monitors");
     assert_eq!(User::find_or_fail(other.id).await?.clock, Clock::Auto);
+    assert_eq!(User::find_or_fail(other.id).await?.start_page, StartPage::Dashboard);
 
     // An empty time zone goes back to following the device.
     app.put("/settings/profile/display")
         .acting_as(&viewer)
         .from("/settings/profile")
-        .json(json!({ "timezone": "", "clock": "12h" }))
+        .json(json!({ "timezone": "", "clock": "12h", "start_page": "dashboard" }))
         .await
         .assert_redirect_to("/settings/profile");
 
@@ -173,7 +175,7 @@ async fn people_choose_the_time_zone_and_clock_their_times_are_shown_in(app: App
 
     app.put("/settings/profile/display")
         .acting_as(&viewer)
-        .json(json!({ "timezone": "Mars/Olympus", "clock": "24h" }))
+        .json(json!({ "timezone": "Mars/Olympus", "clock": "24h", "start_page": "monitors" }))
         .await
         .assert_invalid(&["timezone"]);
     app.put("/settings/profile/display")

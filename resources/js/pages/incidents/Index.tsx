@@ -1,3 +1,5 @@
+import { Time } from '@/components/time';
+import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router } from '@inertiajs/react';
 import { CalendarRange, CircleCheck, Activity } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -7,7 +9,7 @@ import { Segmented } from '@/components/segmented';
 import { StatusDot } from '@/components/status-dot';
 import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
-import { formatDateTime, formatSpan } from '@/lib/format';
+import { formatSpan } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import type { IncidentSummary } from '@/types';
 
@@ -111,15 +113,13 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
             )}
 
             {incidents.length === 0 ? (
-                <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-status-up/15 text-status-up">
-                        <CircleCheck className="size-5" />
-                    </span>
-                    <h2 className="font-medium">{t('incidents.empty.title')}</h2>
-                    <p className="max-w-sm text-sm text-muted-foreground">
-                        {t(open ? 'incidents.empty.open' : 'incidents.empty.description')}
-                    </p>
-                </div>
+                <EmptyState
+                    className="mt-6"
+                    icon={CircleCheck}
+                    tone="up"
+                    title={t('incidents.empty.title')}
+                    description={t(open ? 'incidents.empty.open' : 'incidents.empty.description')}
+                />
             ) : (
                 <div className="mt-6 rounded-xl border bg-card">
                     <div
@@ -149,12 +149,7 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                                 <span className="truncate text-muted-foreground">
                                     {incident.cause ?? t('incidents.unknown')}
                                 </span>
-                                <time
-                                    dateTime={incident.started_at}
-                                    className="font-mono text-xs text-muted-foreground"
-                                >
-                                    {formatDateTime(incident.started_at)}
-                                </time>
+                                <Time value={incident.started_at} className="font-mono text-xs text-muted-foreground" />
                                 <span className="font-mono text-xs md:text-right">
                                     {incident.resolved_at ? (
                                         formatSpan(incident.started_at, incident.resolved_at)

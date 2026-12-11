@@ -1,3 +1,5 @@
+import { Time } from '@/components/time';
+import { EmptyState } from '@/components/empty-state';
 import { Head, Link } from '@inertiajs/react';
 import { ArrowRight, CircleCheck, Plus, Wrench } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -10,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
-import { formatDateTime, formatDuration, formatRelative, formatSpan, formatUptime } from '@/lib/format';
+import { formatDateTime, formatDuration, formatSpan, formatUptime } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
@@ -180,10 +182,11 @@ export default function Show({
             )}
 
             {total === 0 && !onboarding && (
-                <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
-                    <h2 className="font-medium">{t('monitors.empty.title')}</h2>
-                    <p className="max-w-sm text-sm text-muted-foreground">{t('monitors.empty.description')}</p>
-                </div>
+                <EmptyState
+                    className="mt-6"
+                    title={t('monitors.empty.title')}
+                    description={t('monitors.empty.description')}
+                />
             )}
         </>
     );
@@ -335,13 +338,11 @@ function RecentEvents({ events }: { events: Event[] }) {
                                         <span className="truncate text-xs text-muted-foreground">{event.cause}</span>
                                     )}
                                 </span>
-                                <time
-                                    dateTime={event.at}
-                                    title={formatDateTime(event.at)}
+                                <Time
+                                    value={event.at}
+                                    format="relative"
                                     className="shrink-0 font-mono text-xs text-muted-foreground"
-                                >
-                                    {formatRelative(event.at)}
-                                </time>
+                                />
                             </Link>
                         </li>
                     ))}

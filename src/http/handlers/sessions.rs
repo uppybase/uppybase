@@ -8,8 +8,8 @@ use laravel::rate_limit::{self, Limit};
 use laravel::validation::{ValidRequest, invalid};
 
 use crate::actions::logs::{self, Actor, Event};
-use crate::http::handlers::{dashboard, setup, two_factor_challenges};
-use crate::models::User;
+use crate::http::handlers::{dashboard, incidents, monitors, services, setup, two_factor_challenges};
+use crate::models::{StartPage, User};
 
 /// Wrong passwords and wrong two-factor codes count against the same limit.
 pub const LOGIN_LIMIT: Limit = Limit::per_minute(5);
@@ -35,6 +35,16 @@ pub async fn create() -> laravel::Result<Response> {
     Ok(inertia::render("auth/Login", props! {}).into_response())
 }
 
+/// Where a person goes once signed in: the page they were stopped at, or else the start page they chose.
+pub fn landing(user: &User) -> Redirect {
+    match user.start_page {
+        StartPage::Dashboard => Redirect::intended(dashboard::show, ()),
+        StartPage::Monitors => Redirect::intended(monitors::index, ()),
+        StartPage::Services => Redirect::intended(services::index, ()),
+        StartPage::Incidents => Redirect::intended(incidents::index, ()),
+    }
+}
+
 pub async fn store(auth: Auth<User>, session: Session, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
     let ip = login.request().ip();
     let key = throttle_key(&login.email, ip);
@@ -58,7 +68,7 @@ pub async fn store(auth: Auth<User>, session: Session, login: ValidRequest<Login
     auth.login(&user).remember(login.remember).await?;
     logs::record(Event::SignedIn).by(Actor::user(&user, ip)).await?;
 
-    Ok(Redirect::intended(dashboard::show, ()))
+    Ok(landing(&user))
 }
 
 pub async fn destroy(auth: Auth<User>, inertia: Inertia) -> laravel::Result<Redirect> {

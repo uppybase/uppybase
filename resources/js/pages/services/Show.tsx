@@ -1,3 +1,4 @@
+import { Time } from '@/components/time';
 import { Head, Link } from '@inertiajs/react';
 import { ChevronLeft, Pencil, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -12,7 +13,6 @@ import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
-import { formatDateTime, formatRelative } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import type { LogEntry } from '@/types';
 import type { ServiceSummary } from '@/types/services';
@@ -126,9 +126,11 @@ export default function Show({ service, incidents, activity }: Props) {
                                 <Link href={`/incidents/${incident.id}`} className="font-medium hover:underline">
                                     {incident.monitor}
                                 </Link>
-                                <time dateTime={incident.started_at} className="ml-auto text-xs text-muted-foreground">
-                                    {formatRelative(incident.started_at)}
-                                </time>
+                                <Time
+                                    value={incident.started_at}
+                                    format="relative"
+                                    className="ml-auto text-xs text-muted-foreground"
+                                />
                             </li>
                         ))}
                     </ul>
@@ -161,12 +163,10 @@ export default function Show({ service, incidents, activity }: Props) {
                                     <LogSentence entry={entry} canOpen={false} />
                                 </span>
                                 <span className="text-xs text-muted-foreground">{entry.actor_name}</span>
-                                <time
-                                    dateTime={entry.created_at}
+                                <Time
+                                    value={entry.created_at}
                                     className="ml-auto font-mono text-xs text-muted-foreground"
-                                >
-                                    {formatDateTime(entry.created_at)}
-                                </time>
+                                />
                             </li>
                         ))}
                     </ul>

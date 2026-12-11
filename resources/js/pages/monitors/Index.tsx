@@ -1,3 +1,5 @@
+import { Time } from '@/components/time';
+import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router } from '@inertiajs/react';
 import {
     Activity,
@@ -39,7 +41,7 @@ import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useLive } from '@/hooks/use-live';
 import { monitorSorts, useMonitorSort, type MonitorSort } from '@/hooks/use-monitor-sort';
 import { AppLayout } from '@/layouts/app-layout';
-import { formatDuration, formatRelative, formatUptime } from '@/lib/format';
+import { formatDuration, formatUptime } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { MonitorEnvironment, MonitorGroup, MonitorSummary } from '@/types';
@@ -142,7 +144,7 @@ export default function Index({
             {!(engine.scheduler && engine.worker) && <EngineWarning engine={engine} />}
 
             {monitors.length === 0 ? (
-                <EmptyState isAdmin={isAdmin} />
+                <NoMonitors isAdmin={isAdmin} />
             ) : ordered.length === 0 ? (
                 <p className="mt-6 rounded-xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">
                     {t('monitors.noMatch')}{' '}
@@ -522,7 +524,11 @@ function MonitorRow({
                 key={`checked-${checks}`}
                 className={cn('text-right text-sm text-muted-foreground max-lg:hidden', ticking)}
             >
-                {monitor.last_checked_at ? formatRelative(monitor.last_checked_at) : t('monitors.never')}
+                {monitor.last_checked_at ? (
+                    <Time value={monitor.last_checked_at} format="relative" />
+                ) : (
+                    t('monitors.never')
+                )}
             </span>
 
             <div className="flex justify-end max-md:absolute max-md:top-3 max-md:right-3">
@@ -589,16 +595,16 @@ function StatusCounts({ monitors, active }: { monitors: MonitorSummary[]; active
     );
 }
 
-function EmptyState({ isAdmin }: { isAdmin: boolean }) {
+function NoMonitors({ isAdmin }: { isAdmin: boolean }) {
     return (
-        <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
-            <span className="flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand">
-                <Activity className="size-5" />
-            </span>
-            <h2 className="font-medium">{t('monitors.empty.title')}</h2>
-            <p className="max-w-sm text-sm text-muted-foreground">{t('monitors.empty.description')}</p>
+        <EmptyState
+            className="mt-6"
+            icon={Activity}
+            title={t('monitors.empty.title')}
+            description={t('monitors.empty.description')}
+        >
             {isAdmin && <NewMonitorButton />}
-        </div>
+        </EmptyState>
     );
 }
 

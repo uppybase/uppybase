@@ -149,6 +149,21 @@ export function formatDateTime(timestamp: string): string {
     }).format(new Date(timestamp));
 }
 
+/** A moment in full, for a tooltip: the weekday, the date with its year, the second and the time zone. */
+export function formatExact(timestamp: string): string {
+    return new Intl.DateTimeFormat(locale(), {
+        weekday: 'short',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        timeZoneName: 'short',
+        ...preferences,
+    }).format(new Date(timestamp));
+}
+
 /** A moment to the minute, for readers who have no use for the second a check ran in. */
 export function formatDateMinute(timestamp: string): string {
     return new Intl.DateTimeFormat(locale(), {

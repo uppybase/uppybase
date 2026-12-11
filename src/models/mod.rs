@@ -50,4 +50,4 @@ pub use service::{
 };
 pub use status_page::{PagePlacement, PageTheme, StatusPage, StatusPageFactory};
 pub use tag::{Tag, TagColor, TagFactory};
-pub use user::{Clock, Role, User, UserFactory};
+pub use user::{Clock, Role, StartPage, User, UserFactory};

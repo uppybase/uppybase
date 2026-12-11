@@ -1,3 +1,4 @@
+import { Time } from '@/components/time';
 import { Head, Link } from '@inertiajs/react';
 import { Boxes, ChevronLeft, Pause, Play, RefreshCw, TriangleAlert, Wrench } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -316,11 +317,7 @@ function Row({
                     <span className={cn('text-sm font-medium', className)}>{title}</span>
                     {detail && <span className="text-sm break-words text-muted-foreground">{detail}</span>}
                 </div>
-                {at && (
-                    <time dateTime={at} className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-                        {formatDateTime(at)}
-                    </time>
-                )}
+                {at && <Time value={at} className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums" />}
             </div>
         </li>
     );

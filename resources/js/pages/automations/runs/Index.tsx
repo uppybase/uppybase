@@ -1,3 +1,5 @@
+import { Time } from '@/components/time';
+import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router } from '@inertiajs/react';
 import { ChevronLeft, ChevronRight, History } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -5,7 +7,7 @@ import type { ReactNode } from 'react';
 import { RunStatusBadge } from '@/components/automations/run-timeline';
 import { AppLayout } from '@/layouts/app-layout';
 import { nodeTitle, reasonText } from '@/lib/automations';
-import { formatDateTime, formatSpan } from '@/lib/format';
+import { formatSpan } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import type { RunSummary, RunsIndexProps } from '@/types/automations';
 
@@ -24,13 +26,12 @@ export default function Index({ automation, runs }: RunsIndexProps) {
             <p className="mt-1 text-sm text-muted-foreground">{t('automations.runs.description')}</p>
 
             {runs.length === 0 ? (
-                <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand">
-                        <History className="size-5" />
-                    </span>
-                    <h2 className="font-medium">{t('automations.runs.empty.title')}</h2>
-                    <p className="max-w-sm text-sm text-muted-foreground">{t('automations.runs.empty.description')}</p>
-                </div>
+                <EmptyState
+                    className="mt-6"
+                    icon={History}
+                    title={t('automations.runs.empty.title')}
+                    description={t('automations.runs.empty.description')}
+                />
             ) : (
                 <div className="mt-6 overflow-x-auto rounded-xl border bg-card">
                     <table className="w-full min-w-[48rem] text-sm">
@@ -86,7 +87,7 @@ function RunRow({ run, href }: { run: RunSummary; href: string }) {
             <td className="max-w-48 truncate px-3 py-3">{run.monitor?.name ?? '–'}</td>
             <td className="px-3 py-3 text-muted-foreground">{nodeTitle(run.event_type)}</td>
             <td className="px-3 py-3 font-mono text-xs whitespace-nowrap text-muted-foreground">
-                {formatDateTime(run.started_at)}
+                <Time value={run.started_at} />
             </td>
             <td className="px-3 py-3 text-right font-mono text-xs text-muted-foreground tabular-nums">
                 {run.finished_at ? formatSpan(run.started_at, run.finished_at) : '…'}

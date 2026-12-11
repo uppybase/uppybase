@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router } from '@inertiajs/react';
 import { BellRing, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -28,18 +29,18 @@ export default function Index({ channels }: { channels: Channel[] }) {
             </div>
 
             {channels.length === 0 ? (
-                <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand">
-                        <BellRing className="size-5" />
-                    </span>
-                    <h2 className="font-medium">{t('notifications.empty.title')}</h2>
-                    <p className="max-w-sm text-sm text-muted-foreground">{t('notifications.empty.description')}</p>
-                    <Button asChild size="sm" variant="outline" className="mt-2">
+                <EmptyState
+                    className="mt-6"
+                    icon={BellRing}
+                    title={t('notifications.empty.title')}
+                    description={t('notifications.empty.description')}
+                >
+                    <Button asChild size="sm" variant="outline">
                         <Link href="/notifications/create">
                             <Plus /> {t('notifications.new')}
                         </Link>
                     </Button>
-                </div>
+                </EmptyState>
             ) : (
                 <ul className="mt-6 divide-y rounded-xl border bg-card">
                     {channels.map((channel) => {

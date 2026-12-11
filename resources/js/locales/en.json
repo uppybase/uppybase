@@ -669,7 +669,7 @@
         "alerting_settings_saved": "Alerting settings saved",
         "monitors_imported": "Monitors imported: {name}",
         "service_check_started": "Checking the monitors in {name}",
-        "display_preferences_updated": "Display preferences saved"
+        "display_preferences_updated": "Preferences saved"
     },
     "notifications": {
         "title": "Channels",
@@ -1431,8 +1431,8 @@
         "emailHint": "You log in with this address, and password reset links go to it.",
         "save": "Save",
         "display": {
-            "title": "Date and time",
-            "description": "How times are shown to you. Nobody else is affected.",
+            "title": "Preferences",
+            "description": "How times are shown to you and where signing in leads. Nobody else is affected.",
             "timezone": "Time zone",
             "timezoneHint": "Leave empty to follow the device you are on, now {zone}.",
             "clock": "Clock",
@@ -1441,7 +1441,15 @@
                 "12h": "12-hour",
                 "24h": "24-hour"
             },
-            "example": "Right now that reads"
+            "example": "Right now that reads",
+            "startPage": "Start page",
+            "startPages": {
+                "dashboard": "Dashboard",
+                "monitors": "Monitors",
+                "services": "Services",
+                "incidents": "Incidents"
+            },
+            "startPageHint": "Where you land after signing in."
         }
     },
     "mail": {

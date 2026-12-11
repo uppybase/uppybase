@@ -2,9 +2,10 @@ use laravel::model::update;
 use laravel::prelude::*;
 
 use crate::http::toast;
-use crate::models::{Clock, User};
+use crate::models::{Clock, StartPage, User};
 
-/// How a person wants times shown to them. It changes nothing for anyone else.
+/// How a person wants the app to behave for them: how times are shown and where signing in leads. It changes
+/// nothing for anyone else.
 #[laravel::input]
 #[validate(authenticated)]
 pub struct DisplayPreferences {
@@ -13,6 +14,8 @@ pub struct DisplayPreferences {
     timezone: Option<String>,
     #[validate(required)]
     clock: Clock,
+    #[validate(required)]
+    start_page: StartPage,
 }
 
 pub async fn update(
@@ -22,6 +25,7 @@ pub async fn update(
     update!(user {
         timezone: form.timezone.filter(|zone| !zone.is_empty()),
         clock: form.clock,
+        start_page: form.start_page,
     })
     .await?;
 
