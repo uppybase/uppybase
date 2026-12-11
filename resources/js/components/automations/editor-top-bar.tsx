@@ -170,13 +170,28 @@ export function SaveIndicator({ state, onRetry }: { state: SaveState; onRetry: (
 export function IssuesButton({
     issues,
     nodes,
+    reachesNobody = false,
     onFocus,
 }: {
     issues: GraphIssue[];
     nodes: GraphNode[];
+    /** No channel is turned on, so a step that sends to the monitor's own channels reaches nobody. */
+    reachesNobody?: boolean;
     onFocus: (nodeId: string) => void;
 }) {
     const [open, setOpen] = useState(false);
+
+    if (issues.length === 0 && reachesNobody) {
+        return (
+            <WithTooltip label={t('automations.issues.nobodyHint')}>
+                <Button variant="ghost" size="sm" className="text-status-degraded hover:text-status-degraded" asChild>
+                    <Link href="/notifications/create">
+                        <TriangleAlert /> {t('automations.issues.nobody')}
+                    </Link>
+                </Button>
+            </WithTooltip>
+        );
+    }
 
     if (issues.length === 0) {
         return (

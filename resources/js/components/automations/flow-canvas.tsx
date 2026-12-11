@@ -562,7 +562,9 @@ function OutputHandle({
 }
 
 export function issueText(issue: GraphIssue): string {
-    const key = `automations.issues.${issue.code}` as MessageKey;
+    const detail = issue.code === 'invalid_config' ? String(issue.params.detail ?? '') : '';
+    const precise = `automations.issues.invalid.${detail}` as MessageKey;
+    const key = (detail && t(precise) !== precise ? precise : `automations.issues.${issue.code}`) as MessageKey;
     const text = t(key, issue.params);
 
     return text === key ? t('automations.issues.unknown', { code: issue.code }) : text;
