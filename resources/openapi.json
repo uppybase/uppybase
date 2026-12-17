@@ -1437,6 +1437,139 @@
                 }
             }
         },
+        "/api/v1/maintenance-windows/{maintenance_window}/completion": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/MaintenanceWindow"
+                }
+            ],
+            "post": {
+                "tags": ["Maintenance windows"],
+                "operationId": "finishMaintenanceWindow",
+                "summary": "Finish maintenance early",
+                "description": "Admins only. Ends the work in progress now, so its monitors are checked again right away. One-off work is over for good; a repeating window comes back at its next occurrence.",
+                "responses": {
+                    "200": {
+                        "description": "The finished maintenance window.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MaintenanceWindow"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "The window is not in progress.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "example": {
+                                    "message": "The maintenance window is not in progress."
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/maintenance-windows/{maintenance_window}/extension": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/MaintenanceWindow"
+                }
+            ],
+            "post": {
+                "tags": ["Maintenance windows"],
+                "operationId": "extendMaintenanceWindow",
+                "summary": "Extend maintenance in progress",
+                "description": "Admins only. Moves the end of one-off work in progress further away, so its monitors stay unchecked until then. A repeating window cannot be extended.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "required": ["minutes"],
+                                "properties": {
+                                    "minutes": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 1440,
+                                        "description": "How many minutes to add to `ends_at`."
+                                    }
+                                }
+                            },
+                            "examples": {
+                                "half_an_hour": {
+                                    "summary": "Half an hour longer",
+                                    "value": {
+                                        "minutes": 30
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The extended maintenance window.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MaintenanceWindow"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "The window repeats or is not in progress.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "example": {
+                                    "message": "The maintenance window is not in progress."
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
         "/api/v1/backups": {
             "get": {
                 "tags": ["Backups"],

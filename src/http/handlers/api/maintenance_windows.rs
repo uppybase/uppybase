@@ -51,7 +51,7 @@ impl MaintenanceWindowResource {
         }
     }
 
-    async fn load(mut window: MaintenanceWindow) -> laravel::Result<Self> {
+    pub async fn load(mut window: MaintenanceWindow) -> laravel::Result<Self> {
         window.load(MaintenanceWindow::monitors).await?;
 
         Ok(Self::new(window))

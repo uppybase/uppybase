@@ -2,6 +2,8 @@ pub mod announcements;
 pub mod backups;
 pub mod check_results;
 pub mod incidents;
+pub mod maintenance_completions;
+pub mod maintenance_extensions;
 pub mod maintenance_windows;
 pub mod monitor_incidents;
 pub mod monitor_pauses;

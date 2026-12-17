@@ -5,9 +5,9 @@ use serde_json::json;
 
 use crate::http::guards::ApiKeys;
 use crate::http::handlers::api::{
-    announcements, backups, check_results, incidents, maintenance_windows, monitor_incidents, monitor_pauses,
-    monitor_uptime, monitors, notification_channel_tests, notification_channels, openapi, service_pauses, services,
-    status_pages,
+    announcements, backups, check_results, incidents, maintenance_completions, maintenance_extensions,
+    maintenance_windows, monitor_incidents, monitor_pauses, monitor_uptime, monitors, notification_channel_tests,
+    notification_channels, openapi, service_pauses, services, status_pages,
 };
 use crate::http::handlers::heartbeats;
 use crate::http::middleware::{identify_api_key, require_write_access};
@@ -96,6 +96,14 @@ pub fn routes(route: &mut Router) {
                 route.delete(
                     "/maintenance-windows/{maintenance_window}",
                     maintenance_windows::destroy,
+                );
+                route.post(
+                    "/maintenance-windows/{maintenance_window}/completion",
+                    maintenance_completions::store,
+                );
+                route.post(
+                    "/maintenance-windows/{maintenance_window}/extension",
+                    maintenance_extensions::store,
                 );
             });
         });

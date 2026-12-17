@@ -37,18 +37,29 @@ The script asks for a port and your public URL, starts uppybase and waits until 
 - **Inverted monitors** for something that should stay unreachable, such as a closed port or a retired URL.
 - **Groups, environments and tags** to keep many monitors in order.
 
+### Services
+
+A service bundles the monitors that keep one thing running, so you see whether the whole still works instead of one red dot among many.
+
+- **Roles**, such as front door, load balancer, app server, database, queue or workers, each played by one or more monitors.
+- **Redundancy per role**: one monitor is enough, more than half, a number you choose, or all of them. One of two web servers going down leaves the service up, but **at risk**.
+- **Critical or supporting**: a critical role that is down takes the service down, a supporting one only makes it **degraded**.
+- **One place to act**: see which role is in trouble, check every monitor again, pause the service or plan maintenance for it.
+
+A service shows a status. Incidents, uptime and alerts are still per monitor.
+
 ### Alerts
 
 - **Eight channels**: email, Slack, Microsoft Teams, Discord, Telegram, PagerDuty, ntfy or a webhook.
 - **Routing per monitor**: alert every channel, or only the ones a monitor picks.
 - **Reminders** while a monitor stays down, at an interval you set.
-- **Maintenance windows**, once or on a schedule, that pause checks and alerts.
+- **Maintenance windows**, once or on a schedule, that pause checks and alerts. Finish one early when the work is done, or extend it when it takes longer.
 
 ### Status pages
 
 <img src=".github/assets/status-page.png" alt="A public status page with the overall state and 90 days of history for each service." width="100%">
 
-- **Public pages** with the current state and 90 days of history for each service.
+- **Public pages** with the current state and 90 days of history for each monitor.
 - **Announcements** for an outage or planned work.
 - **Your own look**: a logo, a theme and a footer text.
 - **Your own domain**, such as `status.example.com`.

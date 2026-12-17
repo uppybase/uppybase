@@ -9,7 +9,7 @@ use crate::models::MaintenanceWindow;
 #[validate(authenticated)]
 pub struct ExtensionForm {
     #[validate(required, between(1, 1440))]
-    minutes: i32,
+    pub minutes: i32,
 }
 
 /// The work takes longer than planned: the window in progress ends later, so its monitors stay unchecked until then.
