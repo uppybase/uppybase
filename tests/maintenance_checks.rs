@@ -317,7 +317,7 @@ async fn finishing_one_off_work_early_ends_the_window_and_checks_its_monitors_ag
     app: Application,
 ) -> laravel::Result<()> {
     let queue = queue::fake();
-    app.freeze_time();
+    app.freeze_second();
     let admin = create!(User::factory() { name: "Dylan" }).await?;
     let viewer = User::factory().viewer().create().await?;
     let monitor = Monitor::factory().create().await?;
