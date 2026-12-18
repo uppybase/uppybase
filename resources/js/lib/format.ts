@@ -1,5 +1,60 @@
 const locale = () => (typeof document === 'undefined' ? 'en' : document.documentElement.lang || 'en');
 
+export type Clock = 'auto' | '12h' | '24h';
+
+export interface TimePreferences {
+    /** An IANA time zone; without one the device decides. */
+    timezone?: string | null;
+    clock?: Clock | null;
+}
+
+let preferences: Intl.DateTimeFormatOptions = {};
+
+/** What a person chose for times, as the options every time on screen is formatted with. */
+export function timeOptionsFor(chosen: TimePreferences | null | undefined): Intl.DateTimeFormatOptions {
+    const options: Intl.DateTimeFormatOptions = {};
+
+    if (chosen?.timezone && isTimeZone(chosen.timezone)) {
+        options.timeZone = chosen.timezone;
+    }
+
+    if (chosen?.clock === '12h' || chosen?.clock === '24h') {
+        options.hourCycle = chosen.clock === '12h' ? 'h12' : 'h23';
+    }
+
+    return options;
+}
+
+/** Makes every time formatted from here on follow the signed-in person's choices; `null` goes back to the device. */
+export function setTimePreferences(chosen: TimePreferences | null | undefined) {
+    preferences = timeOptionsFor(chosen);
+}
+
+/** The reader's time zone and clock, for formatting a moment the way the rest of the app does. */
+export function timeOptions(): Intl.DateTimeFormatOptions {
+    return preferences;
+}
+
+export function isTimeZone(zone: string): boolean {
+    try {
+        new Intl.DateTimeFormat('en', { timeZone: zone });
+
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/** The calendar day a moment falls on for the reader, as year-month-day. */
+function calendarDay(date: Date): string {
+    return new Intl.DateTimeFormat('en-CA', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        timeZone: preferences.timeZone,
+    }).format(date);
+}
+
 export function formatUptime(uptime: number | null): string {
     if (uptime === null) {
         return '–';
@@ -58,6 +113,7 @@ export function formatTimeRange(startSeconds: number, lengthSeconds: number): st
         ...(lengthSeconds > 3600 ? { month: 'short', day: 'numeric' } : {}),
         hour: '2-digit',
         minute: '2-digit',
+        ...preferences,
     });
 
     return format.formatRange(new Date(startSeconds * 1000), new Date((startSeconds + lengthSeconds) * 1000));
@@ -69,6 +125,7 @@ export function formatPeriod(startSeconds: number, endSeconds: number): string {
         ...(endSeconds - startSeconds > 3600 ? { month: 'short', day: 'numeric' } : {}),
         hour: '2-digit',
         minute: '2-digit',
+        ...preferences,
     });
 
     return format.formatRange(new Date(startSeconds * 1000), new Date(endSeconds * 1000));
@@ -78,7 +135,7 @@ export function formatAxisTime(seconds: number, lengthSeconds: number): string {
     const options: Intl.DateTimeFormatOptions =
         lengthSeconds > 3600 ? { month: 'short', day: 'numeric' } : { hour: '2-digit', minute: '2-digit' };
 
-    return new Intl.DateTimeFormat(locale(), options).format(new Date(seconds * 1000));
+    return new Intl.DateTimeFormat(locale(), { ...options, ...preferences }).format(new Date(seconds * 1000));
 }
 
 export function formatDateTime(timestamp: string): string {
@@ -88,6 +145,22 @@ export function formatDateTime(timestamp: string): string {
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
+        ...preferences,
+    }).format(new Date(timestamp));
+}
+
+/** A moment in full, for a tooltip: the weekday, the date with its year, the second and the time zone. */
+export function formatExact(timestamp: string): string {
+    return new Intl.DateTimeFormat(locale(), {
+        weekday: 'short',
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        timeZoneName: 'short',
+        ...preferences,
     }).format(new Date(timestamp));
 }
 
@@ -98,21 +171,23 @@ export function formatDateMinute(timestamp: string): string {
         day: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
+        ...preferences,
     }).format(new Date(timestamp));
 }
 
 /** The time of day, for rows that sit under a heading with their date. */
 export function formatClock(timestamp: string): string {
-    return new Intl.DateTimeFormat(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(
-        new Date(timestamp),
-    );
+    return new Intl.DateTimeFormat(locale(), {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        ...preferences,
+    }).format(new Date(timestamp));
 }
 
-/** A key that is the same for every moment of one day in the reader's own time zone. */
+/** A key that is the same for every moment of one day in the reader's time zone. */
 export function dayKey(timestamp: string): string {
-    const date = new Date(timestamp);
-
-    return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+    return calendarDay(new Date(timestamp));
 }
 
 /** The date as a heading: the weekday and day, with the year only when it is not this one. */
@@ -123,7 +198,8 @@ export function formatDay(timestamp: string, now = new Date()): string {
         weekday: 'long',
         month: 'long',
         day: 'numeric',
-        year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+        year: calendarDay(date).slice(0, 4) === calendarDay(now).slice(0, 4) ? undefined : 'numeric',
+        timeZone: preferences.timeZone,
     }).format(date);
 }
 

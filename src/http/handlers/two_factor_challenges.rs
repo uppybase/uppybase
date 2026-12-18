@@ -8,7 +8,6 @@ use laravel::validation::{ValidRequest, invalid};
 use serde::{Deserialize, Serialize};
 
 use crate::actions::logs::{self, Actor, Event};
-use crate::http::handlers::dashboard;
 use crate::http::handlers::sessions::{self, LOGIN_LIMIT};
 use crate::models::User;
 
@@ -92,7 +91,7 @@ pub async fn store(
     auth.login(&user).remember(pending.remember).await?;
     logs::record(Event::SignedIn).by(Actor::user(&user, ip)).await?;
 
-    Ok(Redirect::intended(dashboard::show, ()))
+    Ok(sessions::landing(&user))
 }
 
 fn pending(session: &Session) -> Option<PendingLogin> {

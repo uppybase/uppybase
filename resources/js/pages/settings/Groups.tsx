@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/empty-state';
 import { Link, router, useForm } from '@inertiajs/react';
 import { FolderClosed, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
@@ -53,15 +54,12 @@ export default function Groups({ groups }: { groups: GroupSummary[] }) {
             }
         >
             {groups.length === 0 ? (
-                <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-16 text-center">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand">
-                        <FolderClosed className="size-5" />
-                    </span>
-                    <div className="grid gap-1">
-                        <p className="text-sm font-medium">{t('groups.empty.title')}</p>
-                        <p className="max-w-sm text-sm text-muted-foreground">{t('groups.empty.description')}</p>
-                    </div>
-                </div>
+                <EmptyState
+                    compact
+                    icon={FolderClosed}
+                    title={t('groups.empty.title')}
+                    description={t('groups.empty.description')}
+                />
             ) : (
                 <ul className="divide-y rounded-xl border bg-card">
                     {groups.map((group) => (

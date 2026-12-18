@@ -17,13 +17,14 @@ export interface Filters {
     group: string | null;
     environment: string | null;
     tag: string | null;
+    status: string | null;
 }
 
 /** The overview narrowed to these filters; they live in the URL so reloads and polling keep them. */
 export function filterHref(filters: Partial<Filters>): string {
     const params = new URLSearchParams();
 
-    for (const key of ['group', 'environment', 'tag'] as const) {
+    for (const key of ['group', 'environment', 'tag', 'status'] as const) {
         const value = filters[key];
 
         if (value) {
@@ -58,7 +59,7 @@ export function MonitorFilters({ groups, environments, tags, active }: Props) {
     const hasMenus = groups.length > 0 || environments.length > 0;
 
     return (
-        <nav aria-label={t('monitors.filters.label')} className="mt-4">
+        <nav aria-label={t('monitors.filters.label')}>
             <ul className="flex flex-wrap items-center gap-1.5">
                 {groups.length > 0 && (
                     <li className="max-w-full">
@@ -88,7 +89,7 @@ export function MonitorFilters({ groups, environments, tags, active }: Props) {
                 {tags.length > 0 && (
                     <TagPills tags={tags} active={active.tag} hrefFor={(tag) => filterHref({ ...active, tag })} />
                 )}
-                {(active.group || active.environment) && (
+                {(active.group || active.environment || active.status) && (
                     <li>
                         <Link
                             href="/monitors"

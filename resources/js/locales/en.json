@@ -376,7 +376,8 @@
                 "certificate": "Certificate",
                 "certificateValue": "Expires {time}",
                 "certificateExpired": "Expired {time}",
-                "degradedAfter": "Slow above"
+                "degradedAfter": "Slow above",
+                "service": "Service"
             },
             "latest": "Latest {count}",
             "checkNow": "Check now",
@@ -394,6 +395,15 @@
                 "title": "Activity",
                 "all": "In the log",
                 "none": "Nothing has been logged about this monitor yet."
+            },
+            "alerting": {
+                "title": "When it goes down",
+                "manage": "Automations",
+                "automations": "Automations that run",
+                "allChannels": "Channels they can alert: all",
+                "ownChannels": "Channels they can alert",
+                "noChannels": "No channel is switched on, so nobody is alerted.",
+                "silent": "No automation takes this monitor in, so nobody hears when it goes down."
             }
         },
         "tags": {
@@ -470,7 +480,8 @@
                     "one": "Delete 1 monitor",
                     "other": "Delete {count} monitors"
                 }
-            }
+            },
+            "service": "Create service"
         },
         "environment": {
             "label": "Environment",
@@ -557,7 +568,13 @@
             "status": "Needs attention first",
             "response": "Slowest first",
             "uptime": "Lowest uptime first"
-        }
+        },
+        "service": {
+            "show": "Open service {name}"
+        },
+        "search": "Search monitors",
+        "noMatch": "No monitor matches.",
+        "showAll": "Show all monitors"
     },
     "palette": {
         "open": "Search",
@@ -575,7 +592,8 @@
         "edit": "Edit {name}",
         "pause": "Pause {name}",
         "resume": "Resume {name}",
-        "logout": "Log out"
+        "logout": "Log out",
+        "services": "Services"
     },
     "toasts": {
         "monitor_created": "{name} created",
@@ -629,6 +647,11 @@
         "group_deleted": "{name} deleted",
         "group_paused": "Every monitor in {name} is paused and will not be checked",
         "group_resumed": "Monitors in {name} resumed",
+        "service_created": "{name} created",
+        "service_updated": "{name} saved",
+        "service_deleted": "{name} deleted",
+        "service_paused": "Every monitor in {name} is paused and will not be checked",
+        "service_resumed": "Monitors in {name} resumed",
         "environment_updated": "{name} saved",
         "environment_deleted": "{name} deleted",
         "backup_bucket_reached": "The bucket accepts backups",
@@ -644,7 +667,11 @@
         "rule_created": "{name} created",
         "rule_updated": "{name} saved",
         "alerting_settings_saved": "Alerting settings saved",
-        "monitors_imported": "Monitors imported: {name}"
+        "monitors_imported": "Monitors imported: {name}",
+        "service_check_started": "Checking the monitors in {name}",
+        "display_preferences_updated": "Preferences saved",
+        "maintenance_finished": "{name} finished; its monitors are checked again",
+        "maintenance_extended": "{name} extended; its monitors stay unchecked until the new end"
     },
     "notifications": {
         "title": "Channels",
@@ -936,7 +963,145 @@
             "title": "Scheduled maintenance",
             "inProgress": "In progress",
             "affects": "Affects {monitors}"
-        }
+        },
+        "finish": "Finish now",
+        "finishConfirm": {
+            "title": "Finish {name} now?",
+            "once": "The window ends now. Its monitors are checked again straight away and can raise incidents and alerts.",
+            "recurring": "This occurrence ends now. Its monitors are checked again straight away, and the window comes back at its next time.",
+            "confirm": "Finish maintenance",
+            "cancel": "Keep it running"
+        },
+        "extend": "+30 min",
+        "extendLabel": "Extend by 30 minutes",
+        "planAgain": "Plan again"
+    },
+    "services": {
+        "title": "Services",
+        "new": "New service",
+        "back": "Services",
+        "edit": "Edit",
+        "cancel": "Cancel",
+        "pause": "Pause",
+        "resume": "Resume",
+        "actions": "Actions for {name}",
+        "expand": "Show the roles of {name}",
+        "collapse": "Hide the roles of {name}",
+        "ungrouped": "No group",
+        "onlyProblems": "Only with problems",
+        "noProblems": "Every service is healthy.",
+        "activity": "Recent activity",
+        "noMargin": "No margin left in {roles}. Everything still works, but the next monitor to fail there may take the service down.",
+        "tabs": {
+            "label": "Monitors or services",
+            "monitors": "Monitors",
+            "services": "Services"
+        },
+        "empty": {
+            "title": "No services yet",
+            "description": "A service bundles the monitors that together deliver one thing, such as a webshop. Each monitor plays a role, so one of two web servers failing reads as a risk and not as an outage."
+        },
+        "status": {
+            "up": "Up",
+            "down": "Down",
+            "degraded": "Degraded",
+            "at_risk": "At risk",
+            "maintenance": "Maintenance",
+            "paused": "Paused",
+            "pending": "Pending"
+        },
+        "explain": {
+            "up": "Every role has all of its monitors working.",
+            "down": "A role the service cannot do without is down.",
+            "degraded": "The service works, but visitors may notice: a supporting role is down or something is responding slowly.",
+            "at_risk": "Everything works, but a monitor is out. Visitors notice nothing yet.",
+            "maintenance": "A role is short of monitors because of planned maintenance.",
+            "paused": "A role is short of monitors because they are paused.",
+            "pending": "The monitors of this service have not been checked yet."
+        },
+        "impact": {
+            "critical": "Critical",
+            "supporting": "Supporting",
+            "criticalHint": "Without this part the service does not work. When it is down, the service is down.",
+            "supportingHint": "Without this part the service works less well. When it is down, the service is degraded."
+        },
+        "requirement": {
+            "redundant": "Redundant",
+            "quorum": "Quorum",
+            "custom": "At least…",
+            "all": "All needed"
+        },
+        "role": {
+            "count": "{working}/{total}, min {minimum}",
+            "working": "{working} of {total} working, needs {minimum}",
+            "external": "run by another party"
+        },
+        "form": {
+            "details": "Details",
+            "name": "Name",
+            "namePlaceholder": "Webshop",
+            "groupHint": "Optional. A service can sit in a group next to its monitors.",
+            "roles": "Roles",
+            "rolesHint": "A role is one part of the service, such as its database. Add the monitors that play it and say how many must work.",
+            "addRole": "Add a role",
+            "removeRole": "Remove this role",
+            "kind": "Kind",
+            "roleName": "Name",
+            "frontDoorHint": "The check on the address a visitor uses. When it is down the service is down, whatever the other roles say.",
+            "impact": "When this role is down",
+            "monitors": "Monitors",
+            "noMonitors": "There are no monitors yet.",
+            "inService": "in {name}",
+            "primary": "Primary",
+            "primaryHint": "When the primary is down the role is down, however many others still work. The mark does not follow a failover: put it on the monitor that checks the address writes go to.",
+            "requirement": "How many must work",
+            "minUp": "Minimum number of working monitors",
+            "requirementMeans": "Down when fewer than {minimum} of the {total} work.",
+            "external": "Run by another party, such as a hosted bucket or a payment provider",
+            "mixedEnvironments": "This service has monitors from several environments: {names}. That is usually a mistake, since a failure in one would count against the other.",
+            "chosen": "{count} chosen",
+            "filter": "Filter monitors",
+            "noMatch": "No monitor by that name."
+        },
+        "create": {
+            "title": "New service",
+            "submit": "Create service"
+        },
+        "edit_": {
+            "title": "Edit service",
+            "submit": "Save changes"
+        },
+        "danger": {
+            "delete": "Delete service",
+            "deleteDescription": "The monitors keep running and keep their history. They only leave the service.",
+            "confirmTitle": "Delete {name}?",
+            "confirmDescription": "Its roles are removed. The monitors themselves stay.",
+            "confirm": "Delete"
+        },
+        "checkNow": "Check now",
+        "planMaintenance": "Plan maintenance",
+        "more": "More actions for {name}",
+        "delete": {
+            "action": "Delete",
+            "title": "Delete {name}?",
+            "description": "The monitors are kept and keep running; they only leave the service.",
+            "confirm": "Delete service"
+        },
+        "cause": {
+            "downFor": "{name} has been down for {duration}.",
+            "down": "{name} is down.",
+            "degraded": "{name} responds slowly.",
+            "maintenance": "{name} is under maintenance.",
+            "paused": "{name} is paused.",
+            "more": "{count} more monitors are out."
+        },
+        "stats": {
+            "working": "Monitors working",
+            "workingValue": "{working} of {total}",
+            "incidents": "Open incidents",
+            "roles": "Roles in order"
+        },
+        "chain": "How it fits together"
     },
     "status": {
         "overall": {
@@ -1277,7 +1442,29 @@
         "name": "Name",
         "email": "Email",
         "emailHint": "You log in with this address, and password reset links go to it.",
-        "save": "Save"
+        "save": "Save",
+        "display": {
+            "title": "Preferences",
+            "description": "How times are shown to you and where signing in leads. Nobody else is affected.",
+            "timezone": "Time zone",
+            "timezoneHint": "Following the device shows times in the zone you are in, now {zone}.",
+            "clock": "Clock",
+            "clocks": {
+                "auto": "Automatic",
+                "12h": "12-hour",
+                "24h": "24-hour"
+            },
+            "example": "Right now that reads",
+            "startPage": "Start page",
+            "startPages": {
+                "dashboard": "Dashboard",
+                "monitors": "Monitors",
+                "services": "Services",
+                "incidents": "Incidents"
+            },
+            "startPageHint": "Where you land after signing in.",
+            "timezoneDevice": "Follow this device"
+        }
     },
     "mail": {
         "title": "Mail",
@@ -1420,7 +1607,7 @@
         },
         "unknown": "Check failed",
         "back": "Incidents",
-        "latest": "Showing the latest {count}.",
+        "latest": "Showing the latest {count} of {total}.",
         "show": {
             "status": "Status",
             "resolved": "Resolved",
@@ -1479,7 +1666,10 @@
                 "failedHint": "The channel could not be reached after all its tries.",
                 "heldHint": "An alert limit kept it back. The channel is told in a summary of what was held."
             }
-        }
+        },
+        "showMore": "Show more",
+        "restInDownload": "The download has them all.",
+        "download": "Download CSV"
     },
     "dashboard": {
         "title": "Dashboard",
@@ -1514,6 +1704,10 @@
                 "one": "1 monitor",
                 "other": "{count} monitors"
             }
+        },
+        "services": {
+            "title": "Services",
+            "all": "All services"
         }
     },
     "transfer": {
@@ -1648,7 +1842,8 @@
             "reason": "Reason",
             "limit": "Limit per hour",
             "version": "Version",
-            "held": "Held back by"
+            "held": "Held back by",
+            "minutes": "Minutes longer"
         },
         "deleted": "deleted",
         "events": {
@@ -1688,6 +1883,14 @@
                 "paused": "Paused group {subject}",
                 "resumed": "Resumed group {subject}"
             },
+            "service": {
+                "created": "Created service {subject}",
+                "updated": "Changed service {subject}",
+                "deleted": "Deleted service {subject}",
+                "paused": "Paused service {subject}",
+                "resumed": "Resumed service {subject}",
+                "checked": "Started a check of {subject}"
+            },
             "tag": {
                 "created": "Created tag {subject}",
                 "updated": "Changed tag {subject}",
@@ -1716,7 +1919,9 @@
             "maintenance": {
                 "created": "Planned maintenance {subject}",
                 "updated": "Changed maintenance {subject}",
-                "deleted": "Deleted maintenance {subject}"
+                "deleted": "Deleted maintenance {subject}",
+                "finished": "Finished maintenance {subject} early",
+                "extended": "Extended maintenance {subject}"
             },
             "auth": {
                 "signed_in": "Signed in",
@@ -2059,7 +2264,23 @@
             "too_many_nodes": "A flow holds at most {max} steps.",
             "too_deep": "This path is too long; a flow goes at most {max} steps deep.",
             "no_actions": "Nothing after the trigger sends an alert. Connect a step that does.",
-            "duplicate_node": "Two steps share the same id."
+            "duplicate_node": "Two steps share the same id.",
+            "nobody": "Reaches nobody",
+            "nobodyHint": "No channel is turned on, so this flow alerts nobody. Add a channel.",
+            "invalid": {
+                "trigger": "This step does not work with this trigger.",
+                "seconds": "Wait for at least a second and at most 30 days.",
+                "timeout_seconds": "Choose a shorter time to wait for recovery.",
+                "interval_seconds": "Choose a longer or shorter time between reminders.",
+                "max_times": "Remind at least once, or leave the number empty.",
+                "value": "Choose what a rule compares with.",
+                "operator": "A rule compares in a way its field does not allow.",
+                "monitor": "A monitor this step names no longer exists.",
+                "group": "A group this step names no longer exists.",
+                "tag": "A tag this step names no longer exists.",
+                "environment": "An environment this step names no longer exists.",
+                "monitor_kind": "A monitor type this step names is not known."
+            }
         },
         "view": {
             "label": "View",
@@ -2478,5 +2699,18 @@
     },
     "limits": {
         "range": "Enter a whole number from {min} to {max}."
+    },
+    "dateTime": {
+        "pickDate": "Pick a date",
+        "pickDateTime": "Pick a date and time",
+        "hour": "Hour",
+        "minute": "Minute",
+        "clear": "Clear",
+        "done": "Done"
+    },
+    "timeZone": {
+        "choose": "Choose a time zone",
+        "search": "Search a city or region…",
+        "none": "No time zone by that name."
     }
 }

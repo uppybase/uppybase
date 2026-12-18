@@ -36,6 +36,13 @@ pub struct User {
     /// When this admin put the getting-started list away.
     #[serde(skip)]
     pub onboarding_dismissed_at: Option<Timestamp>,
+    /// The IANA time zone times are shown in; `None` follows the device the person is on.
+    pub timezone: Option<String>,
+    #[default]
+    pub clock: Clock,
+    /// Where signing in leads when the person was not on their way somewhere else.
+    #[default]
+    pub start_page: StartPage,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -47,6 +54,29 @@ pub enum Role {
     Admin,
     /// Sees everything on the dashboard but changes nothing.
     Viewer,
+}
+
+/// Whether times of day run to 12 or to 24.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Enum)]
+pub enum Clock {
+    /// Whatever is usual in the person's language.
+    #[default]
+    #[serde(rename = "auto")]
+    Auto,
+    #[serde(rename = "12h")]
+    Twelve,
+    #[serde(rename = "24h")]
+    TwentyFour,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum StartPage {
+    #[default]
+    Dashboard,
+    Monitors,
+    Services,
+    Incidents,
 }
 
 impl User {

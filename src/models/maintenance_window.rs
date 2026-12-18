@@ -24,6 +24,9 @@ pub struct MaintenanceWindow {
     /// Covers every monitor, including ones added after the window was planned.
     #[default]
     pub all_monitors: bool,
+    /// When someone said the work was done while a repeating window was in progress; that occurrence ended then.
+    /// One-off work that is finished early simply gets an earlier end.
+    pub finished_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -90,7 +93,14 @@ impl MaintenanceWindow {
     pub fn next_occurrence(&self, at: Timestamp) -> Option<Occurrence> {
         match &self.recurrence {
             None => (self.ends_at > at).then_some(self.first_occurrence()),
-            Some(recurrence) => recurrence.next_after(at.max(self.starts_at)),
+            Some(recurrence) => {
+                let next = recurrence.next_after(at.max(self.starts_at))?;
+
+                match self.finished_early(next) {
+                    true => recurrence.next_after(next.ends_at),
+                    false => Some(next),
+                }
+            }
         }
     }
 
@@ -98,10 +108,33 @@ impl MaintenanceWindow {
     pub fn last_ended(&self, at: Timestamp) -> Option<Timestamp> {
         let last = match &self.recurrence {
             None => self.first_occurrence(),
-            Some(recurrence) => recurrence.last_before(at)?,
+            Some(recurrence) => match self.finished_occurrence().filter(|finished| finished.ends_at > at) {
+                // The occurrence someone finished would still be running; it ended when they said so.
+                Some(finished) => return Some(finished.ends_at.min(self.finished_at?)),
+                None => recurrence.last_before(at)?,
+            },
+        };
+        let ended_at = match self.finished_early(last) {
+            true => self.finished_at?,
+            false => last.ends_at,
         };
 
-        (last.starts_at >= self.starts_at && last.ends_at <= at).then_some(last.ends_at)
+        (last.starts_at >= self.starts_at && ended_at <= at).then_some(ended_at)
+    }
+
+    /// The occurrence of a repeating window that was in progress when someone finished it.
+    fn finished_occurrence(&self) -> Option<Occurrence> {
+        let finished_at = self.finished_at?;
+
+        self.recurrence
+            .as_ref()?
+            .next_after(finished_at)
+            .filter(|occurrence| occurrence.starts_at <= finished_at)
+    }
+
+    fn finished_early(&self, occurrence: Occurrence) -> bool {
+        self.finished_at
+            .is_some_and(|finished_at| occurrence.starts_at <= finished_at && finished_at < occurrence.ends_at)
     }
 
     pub fn is_active_at(&self, at: Timestamp) -> bool {

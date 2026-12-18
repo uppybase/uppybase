@@ -15,6 +15,7 @@ mod monitor_environment;
 mod monitor_group;
 mod notification_channel;
 mod recorded_event;
+mod service;
 mod status_page;
 mod tag;
 mod user;
@@ -43,6 +44,10 @@ pub use notification_channel::{
     ChannelConfig, ChannelKind, NotificationChannel, NotificationChannelFactory, RateLimit,
 };
 pub use recorded_event::RecordedEvent;
+pub use service::{
+    Impact, Requirement, RoleKind, Service, ServiceFactory, ServiceRole, ServiceRoleFactory, ServiceRoleMember,
+    ServiceStatus,
+};
 pub use status_page::{PagePlacement, PageTheme, StatusPage, StatusPageFactory};
 pub use tag::{Tag, TagColor, TagFactory};
-pub use user::{Role, User, UserFactory};
+pub use user::{Clock, Role, StartPage, User, UserFactory};

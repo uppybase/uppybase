@@ -12,7 +12,7 @@ pub struct ApiKeys;
 impl RequestGuard for ApiKeys {
     type User = ApiKey;
 
-    async fn user(&self, request: &Request) -> laravel::Result<Option<ApiKey>> {
+    async fn user(&self, request: &mut Request) -> laravel::Result<Option<ApiKey>> {
         let Some(token) = request.bearer_token() else {
             return Ok(None);
         };

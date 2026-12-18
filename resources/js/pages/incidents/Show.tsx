@@ -1,12 +1,15 @@
+import { Time } from '@/components/time';
 import { Head, Link } from '@inertiajs/react';
-import { ChevronLeft, TriangleAlert } from 'lucide-react';
+import { Boxes, ChevronLeft, Pause, Play, RefreshCw, TriangleAlert, Wrench } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { channelIcons } from '@/components/channel-icon';
 import { CheckList } from '@/components/check-list';
 import { IncidentChart } from '@/components/incident-chart';
+import { checkNow, togglePause } from '@/components/monitor-actions';
 import { StatusDot } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
+import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
 import { formatCount, formatDateTime, formatRelative, formatSpan } from '@/lib/format';
@@ -16,14 +19,18 @@ import type { CheckResult, IncidentSummary, TimelineStep } from '@/types';
 
 interface Props {
     incident: IncidentSummary;
+    /** The service the monitor sits in, if any. */
+    service: { id: string; name: string } | null;
     /** What happened, from the first failed check to the recovery, oldest first. */
     timeline: TimelineStep[];
     /** The monitor's checks from shortly before the incident to shortly after it, newest first. */
     results: CheckResult[];
 }
 
-export default function Show({ incident, timeline, results }: Props) {
+export default function Show({ incident, service, timeline, results }: Props) {
     useLive(['incident', 'timeline', 'results']);
+    const isAdmin = useIsAdmin();
+    const monitorUrl = `/monitors/${incident.monitor.id}`;
 
     const isOpen = incident.resolved_at === null;
     const started = new Date(incident.started_at).getTime();
@@ -55,7 +62,22 @@ export default function Show({ incident, timeline, results }: Props) {
                         <span className="truncate">{incident.cause ?? t('incidents.unknown')}</span>
                     </h1>
                     <p className="mt-1 flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-                        <span className="truncate font-medium text-foreground">{incident.monitor.name}</span>
+                        <Link href={monitorUrl} className="truncate font-medium text-foreground hover:underline">
+                            {incident.monitor.name}
+                        </Link>
+                        {service && (
+                            <>
+                                <span aria-hidden className="text-subtle">
+                                    ·
+                                </span>
+                                <Link
+                                    href={`/services/${service.id}`}
+                                    className="inline-flex shrink-0 items-center gap-1 hover:text-foreground hover:underline"
+                                >
+                                    <Boxes className="size-3.5" /> {service.name}
+                                </Link>
+                            </>
+                        )}
                         {incident.monitor.target && (
                             <>
                                 <span aria-hidden className="text-subtle">
@@ -66,9 +88,32 @@ export default function Show({ incident, timeline, results }: Props) {
                         )}
                     </p>
                 </div>
-                <Button variant="outline" size="sm" asChild>
-                    <Link href={`/monitors/${incident.monitor.id}`}>{t('incidents.show.monitor')}</Link>
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                    {isAdmin && isOpen && (
+                        <>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={incident.monitor.paused}
+                                onClick={() => checkNow(incident.monitor)}
+                            >
+                                <RefreshCw /> {t('monitors.row.checkNow')}
+                            </Button>
+                            <Button variant="outline" size="sm" onClick={() => togglePause(incident.monitor)}>
+                                {incident.monitor.paused ? <Play /> : <Pause />}
+                                {t(incident.monitor.paused ? 'monitors.row.resume' : 'monitors.row.pause')}
+                            </Button>
+                            <Button variant="outline" size="sm" asChild>
+                                <Link href={`/maintenance/create?monitors=${incident.monitor.id}`}>
+                                    <Wrench /> {t('services.planMaintenance')}
+                                </Link>
+                            </Button>
+                        </>
+                    )}
+                    <Button variant="outline" size="sm" asChild>
+                        <Link href={monitorUrl}>{t('incidents.show.monitor')}</Link>
+                    </Button>
+                </div>
             </div>
 
             <dl className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -272,11 +317,7 @@ function Row({
                     <span className={cn('text-sm font-medium', className)}>{title}</span>
                     {detail && <span className="text-sm break-words text-muted-foreground">{detail}</span>}
                 </div>
-                {at && (
-                    <time dateTime={at} className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-                        {formatDateTime(at)}
-                    </time>
-                )}
+                {at && <Time value={at} className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums" />}
             </div>
         </li>
     );

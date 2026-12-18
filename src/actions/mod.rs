@@ -21,6 +21,7 @@ pub mod onboarding;
 pub mod probes;
 pub mod retention;
 pub mod rollups;
+pub mod services;
 pub mod status_pages;
 pub mod tags;
 pub mod uptime;

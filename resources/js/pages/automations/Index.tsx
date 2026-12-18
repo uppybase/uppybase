@@ -1,3 +1,5 @@
+import { Time } from '@/components/time';
+import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router } from '@inertiajs/react';
 import { BellOff, ListChecks, Pencil, Plus, Workflow, Zap } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -13,7 +15,7 @@ import { Switch } from '@/components/ui/switch';
 import { WithTooltip } from '@/components/ui/tooltip';
 import { AppLayout } from '@/layouts/app-layout';
 import { describeScope, nodeTitle, plural } from '@/lib/automations';
-import { formatCount, formatRelative } from '@/lib/format';
+import { formatCount } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { AutomationSummary, IndexProps, MonitorRef } from '@/types/automations';
@@ -48,7 +50,7 @@ export default function Index({ automations, silent_monitors }: IndexProps) {
             {silent_monitors.length > 0 && <SilentMonitors monitors={silent_monitors} />}
 
             {automations.length === 0 ? (
-                <EmptyState />
+                <NoAutomations />
             ) : (
                 <div className="mt-6 rounded-xl border bg-card">
                     <div
@@ -162,21 +164,22 @@ function Row({ automation }: { automation: AutomationSummary }) {
                         className="flex items-center gap-2 outline-none hover:underline focus-visible:underline"
                     >
                         <RunStatusBadge status={automation.last_run.status} className="h-5 px-1.5" />
-                        <span className="text-xs text-muted-foreground">
-                            {formatRelative(automation.last_run.started_at)}
-                        </span>
+                        <Time
+                            value={automation.last_run.started_at}
+                            format="relative"
+                            className="text-xs text-muted-foreground"
+                        />
                     </Link>
                 ) : (
                     <span className="text-xs text-subtle">{t('automations.list.neverRan')}</span>
                 )}
             </div>
 
-            <span
-                className="text-right font-mono text-sm tabular-nums max-md:hidden"
-                title={t('automations.list.runsHint')}
-            >
-                {formatCount(automation.runs_last_7_days)}
-            </span>
+            <WithTooltip label={t('automations.list.runsHint')}>
+                <span className="text-right font-mono text-sm tabular-nums max-md:hidden">
+                    {formatCount(automation.runs_last_7_days)}
+                </span>
+            </WithTooltip>
 
             <WithTooltip label={canEnable ? null : t('automations.enabled.needsPublish')}>
                 <span className="flex justify-end max-md:hidden">
@@ -260,26 +263,24 @@ function SilentMonitors({ monitors }: { monitors: MonitorRef[] }) {
     );
 }
 
-function EmptyState() {
+function NoAutomations() {
     return (
-        <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
-            <span className="flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand">
-                <Workflow className="size-5" />
-            </span>
-            <h2 className="font-medium">{t('automations.emptyList.title')}</h2>
-            <p className="max-w-md text-sm text-muted-foreground">{t('automations.emptyList.description')}</p>
-            <div className="mt-2 flex flex-wrap justify-center gap-2">
-                <Button asChild size="sm" variant="outline">
-                    <Link href="/automations/rules/create">
-                        <Zap /> {t('automations.newRule')}
-                    </Link>
-                </Button>
-                <Button asChild size="sm">
-                    <Link href="/automations/create">
-                        <Plus /> {t('automations.new')}
-                    </Link>
-                </Button>
-            </div>
-        </div>
+        <EmptyState
+            className="mt-6"
+            icon={Workflow}
+            title={t('automations.emptyList.title')}
+            description={t('automations.emptyList.description')}
+        >
+            <Button asChild size="sm" variant="outline">
+                <Link href="/automations/rules/create">
+                    <Zap /> {t('automations.newRule')}
+                </Link>
+            </Button>
+            <Button asChild size="sm">
+                <Link href="/automations/create">
+                    <Plus /> {t('automations.new')}
+                </Link>
+            </Button>
+        </EmptyState>
     );
 }

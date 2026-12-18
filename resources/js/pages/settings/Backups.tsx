@@ -1,3 +1,4 @@
+import { Time } from '@/components/time';
 import { router } from '@inertiajs/react';
 import { DatabaseBackup, Download, KeyRound, TriangleAlert } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
@@ -19,7 +20,7 @@ import {
 import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
 import { SettingsLayout } from '@/layouts/settings-layout';
-import { formatBytes, formatDateTime } from '@/lib/format';
+import { formatBytes } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { Backup, BackupSettings, BackupStatus } from '@/types/backups';
@@ -276,7 +277,7 @@ function BackupList({ backups }: { backups: Backup[] }) {
                                     </span>
                                 </div>
                                 <div className="mt-1 flex flex-wrap gap-x-3 font-mono text-xs text-muted-foreground">
-                                    <span>{formatDateTime(backup.created_at)}</span>
+                                    <Time value={backup.created_at} />
                                     {backup.size_bytes !== null && <span>{formatBytes(backup.size_bytes)}</span>}
                                 </div>
                                 {backup.error && (

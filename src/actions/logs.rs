@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::models::{
     ActorKind, Announcement, ApiKey, Flow, Invitation, LogCategory, LogEntry, LogLevel, MaintenanceWindow, Monitor,
-    MonitorEnvironment, MonitorGroup, NotificationChannel, StatusPage, Tag, User,
+    MonitorEnvironment, MonitorGroup, NotificationChannel, Service, StatusPage, Tag, User,
 };
 
 const ACTOR: &str = "log_actor";
@@ -102,6 +102,12 @@ events! {
     GroupDeleted => "group.deleted", Change, Warning;
     GroupPaused => "group.paused", Change, Info;
     GroupResumed => "group.resumed", Change, Info;
+    ServiceCreated => "service.created", Change, Info;
+    ServiceUpdated => "service.updated", Change, Info;
+    ServiceDeleted => "service.deleted", Change, Warning;
+    ServicePaused => "service.paused", Change, Info;
+    ServiceResumed => "service.resumed", Change, Info;
+    ServiceChecked => "service.checked", Change, Info;
     TagCreated => "tag.created", Change, Info;
     TagUpdated => "tag.updated", Change, Info;
     TagDeleted => "tag.deleted", Change, Warning;
@@ -120,6 +126,8 @@ events! {
     MaintenanceCreated => "maintenance.created", Change, Info;
     MaintenanceUpdated => "maintenance.updated", Change, Info;
     MaintenanceDeleted => "maintenance.deleted", Change, Warning;
+    MaintenanceFinished => "maintenance.finished", Change, Info;
+    MaintenanceExtended => "maintenance.extended", Change, Info;
     AutomationCreated => "automation.created", Change, Info;
     AutomationPublished => "automation.published", Change, Info;
     AutomationRestored => "automation.restored", Change, Info;
@@ -248,6 +256,7 @@ macro_rules! subjects {
 subjects! {
     Monitor => "monitor", name;
     MonitorGroup => "group", name;
+    Service => "service", name;
     MonitorEnvironment => "environment", name;
     Tag => "tag", name;
     StatusPage => "status_page", name;

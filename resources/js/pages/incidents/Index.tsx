@@ -1,5 +1,7 @@
+import { Time } from '@/components/time';
+import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router } from '@inertiajs/react';
-import { CalendarRange, CircleCheck, Activity } from 'lucide-react';
+import { CalendarRange, CircleCheck, Activity, Download } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { FilterMenu, inPlace } from '@/components/monitor-filters';
@@ -7,7 +9,7 @@ import { Segmented } from '@/components/segmented';
 import { StatusDot } from '@/components/status-dot';
 import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
-import { formatDateTime, formatSpan } from '@/lib/format';
+import { formatSpan } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import type { IncidentSummary } from '@/types';
 
@@ -22,6 +24,10 @@ interface Props {
     monitors: { id: string; name: string }[];
     monitor: string | null;
     period: Period | null;
+    /** How many incidents the filters leave, listed or not. */
+    total: number;
+    /** How many to ask for to see the next lot; null when everything is listed or the list is at its longest. */
+    more: number | null;
 }
 
 interface Filters {
@@ -31,7 +37,7 @@ interface Filters {
 }
 
 /** The list narrowed to these filters; they live in the URL so reloads and polling keep them. */
-function incidentsHref({ open, monitor, period }: Filters): string {
+function incidentsHref({ open, monitor, period }: Filters, path = '/incidents', shown?: number): string {
     const params = new URLSearchParams();
 
     if (open) {
@@ -46,17 +52,18 @@ function incidentsHref({ open, monitor, period }: Filters): string {
         params.set('period', period);
     }
 
+    if (shown) {
+        params.set('shown', String(shown));
+    }
+
     const query = params.toString();
 
-    return query === '' ? '/incidents' : `/incidents?${query}`;
+    return query === '' ? path : `${path}?${query}`;
 }
-
-/** The server lists at most this many. */
-const LISTED = 100;
 
 const columns = 'grid items-center gap-x-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_11rem_6rem]';
 
-export default function Index({ incidents, open, openCount, monitors, monitor, period }: Props) {
+export default function Index({ incidents, open, openCount, monitors, monitor, period, total, more }: Props) {
     useLive(['incidents', 'openCount']);
 
     const active: Filters = { open, monitor, period };
@@ -107,19 +114,28 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                         value={period}
                         hrefFor={(next) => incidentsHref({ ...active, period: next as Period | null })}
                     />
+                    {incidents.length > 0 && (
+                        // A file, so a plain link: Inertia would try to render the response as a page.
+                        <a
+                            href={incidentsHref(active, '/incidents/export')}
+                            download
+                            className="ml-auto flex h-8 items-center gap-1.5 rounded-md border bg-background px-3 text-xs font-medium text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                        >
+                            <Download className="size-3.5" />
+                            {t('incidents.download')}
+                        </a>
+                    )}
                 </nav>
             )}
 
             {incidents.length === 0 ? (
-                <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-status-up/15 text-status-up">
-                        <CircleCheck className="size-5" />
-                    </span>
-                    <h2 className="font-medium">{t('incidents.empty.title')}</h2>
-                    <p className="max-w-sm text-sm text-muted-foreground">
-                        {t(open ? 'incidents.empty.open' : 'incidents.empty.description')}
-                    </p>
-                </div>
+                <EmptyState
+                    className="mt-6"
+                    icon={CircleCheck}
+                    tone="up"
+                    title={t('incidents.empty.title')}
+                    description={t(open ? 'incidents.empty.open' : 'incidents.empty.description')}
+                />
             ) : (
                 <div className="mt-6 rounded-xl border bg-card">
                     <div
@@ -149,12 +165,7 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                                 <span className="truncate text-muted-foreground">
                                     {incident.cause ?? t('incidents.unknown')}
                                 </span>
-                                <time
-                                    dateTime={incident.started_at}
-                                    className="font-mono text-xs text-muted-foreground"
-                                >
-                                    {formatDateTime(incident.started_at)}
-                                </time>
+                                <Time value={incident.started_at} className="font-mono text-xs text-muted-foreground" />
                                 <span className="font-mono text-xs md:text-right">
                                     {incident.resolved_at ? (
                                         formatSpan(incident.started_at, incident.resolved_at)
@@ -169,9 +180,21 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                             </li>
                         ))}
                     </ul>
-                    {incidents.length >= LISTED && (
-                        <p className="border-t px-5 py-2.5 text-xs text-subtle">
-                            {t('incidents.latest', { count: incidents.length })}
+                    {total > incidents.length && (
+                        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-5 py-2.5 text-xs text-subtle">
+                            {t('incidents.latest', { count: incidents.length, total })}
+                            {more ? (
+                                <Link
+                                    href={incidentsHref(active, '/incidents', more)}
+                                    {...inPlace}
+                                    replace
+                                    className="font-medium text-foreground hover:underline"
+                                >
+                                    {t('incidents.showMore')}
+                                </Link>
+                            ) : (
+                                t('incidents.restInDownload')
+                            )}
                         </p>
                     )}
                 </div>

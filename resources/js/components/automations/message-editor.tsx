@@ -1,3 +1,5 @@
+import { WithTooltip } from '@/components/ui/tooltip';
+import { SelectInput } from '@/components/select-input';
 import { Braces, RotateCcw } from 'lucide-react';
 import { useRef, useState, type KeyboardEvent } from 'react';
 
@@ -68,20 +70,20 @@ export function MessageEditor({ message, variables, samples, onChange }: Props) 
                         {t('automations.message.preview')}
                     </span>
                     {samples.length > 0 && (
-                        <select
+                        <SelectInput
+                            size="xs"
                             value={sampleId}
-                            onChange={(event) => setSampleId(event.target.value)}
+                            onChange={setSampleId}
                             aria-label={t('automations.message.sample')}
-                            className="h-6 max-w-44 truncate rounded border border-input bg-transparent px-1 text-[11px] text-muted-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                        >
-                            <option value="">{t('automations.message.examples')}</option>
-                            {samples.map((candidate) => (
-                                <option key={candidate.id} value={candidate.id}>
-                                    {candidate.monitor?.name ?? candidate.type} ·{' '}
-                                    {formatRelative(candidate.occurred_at)}
-                                </option>
-                            ))}
-                        </select>
+                            className="max-w-44"
+                            options={[
+                                { value: '', label: t('automations.message.examples') },
+                                ...samples.map((candidate) => ({
+                                    value: candidate.id,
+                                    label: `${candidate.monitor?.name ?? candidate.type} · ${formatRelative(candidate.occurred_at)}`,
+                                })),
+                            ]}
+                        />
                     )}
                 </div>
                 <p className="text-sm font-medium">
@@ -264,17 +266,18 @@ function VariableMenu({ variables, onPick }: { variables: VariableDefinition[]; 
 
     return (
         <div className="absolute top-1.5 right-1.5">
-            <button
-                type="button"
-                aria-label={t('automations.message.insertVariable')}
-                title={t('automations.message.insertVariable')}
-                aria-expanded={open}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => setOpen((current) => !current)}
-                className="flex size-6 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            >
-                <Braces className="size-3.5" />
-            </button>
+            <WithTooltip label={t('automations.message.insertVariable')}>
+                <button
+                    type="button"
+                    aria-label={t('automations.message.insertVariable')}
+                    aria-expanded={open}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => setOpen((current) => !current)}
+                    className="flex size-6 items-center justify-center rounded text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                    <Braces className="size-3.5" />
+                </button>
+            </WithTooltip>
             {open && (
                 <ul className="absolute top-full right-0 z-20 mt-1 w-64 rounded-md border bg-popover p-1 shadow-lg animate-in fade-in-0 zoom-in-95">
                     {variables.map((variable) => (

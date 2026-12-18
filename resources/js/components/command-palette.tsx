@@ -18,11 +18,13 @@ import {
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { filterHref } from '@/components/monitor-filters';
+import { ServiceStatusDot } from '@/components/service-status';
 import { StatusDot } from '@/components/status-dot';
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useTheme } from '@/hooks/use-theme';
 import { t } from '@/lib/i18n';
 import type { MonitorKind, MonitorStatus } from '@/types';
+import type { ServiceStatus } from '@/types/services';
 import type { Tag } from '@/types/tags';
 
 interface PaletteMonitor {
@@ -37,6 +39,13 @@ interface PaletteMonitor {
     environment: string | null;
 }
 
+interface PaletteService {
+    id: string;
+    name: string;
+    status: ServiceStatus;
+    group: string | null;
+}
+
 interface PageProps {
     monitor?: { id?: string; name?: string; paused?: boolean };
     paused?: boolean;
@@ -46,6 +55,7 @@ interface PageProps {
 export function CommandPalette() {
     const [open, setOpen] = useState(false);
     const [monitors, setMonitors] = useState<PaletteMonitor[]>([]);
+    const [services, setServices] = useState<PaletteService[]>([]);
     const [shortcut] = useState(() =>
         typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K',
     );
@@ -76,6 +86,10 @@ export function CommandPalette() {
         fetch('/command-palette', { headers: { Accept: 'application/json' }, signal: request.signal })
             .then((response) => (response.ok ? (response.json() as Promise<PaletteMonitor[]>) : []))
             .then(setMonitors)
+            .catch(() => undefined);
+        fetch('/command-palette/services', { headers: { Accept: 'application/json' }, signal: request.signal })
+            .then((response) => (response.ok ? (response.json() as Promise<PaletteService[]>) : []))
+            .then(setServices)
             .catch(() => undefined);
 
         return () => request.abort();
@@ -174,6 +188,30 @@ export function CommandPalette() {
                                     )}
                                     <span className="ml-auto truncate pl-4 font-mono text-xs text-muted-foreground">
                                         {monitor.target ?? t(`monitors.kind.${monitor.kind}`)}
+                                    </span>
+                                </Command.Item>
+                            ))}
+                        </Group>
+                    )}
+
+                    {services.length > 0 && (
+                        <Group heading={t('palette.services')}>
+                            {services.map((service, index) => (
+                                <Command.Item
+                                    key={service.id}
+                                    value={`${service.name} ${service.group ?? ''} service ${index}`}
+                                    onSelect={() => run(() => router.visit(`/services/${service.id}`))}
+                                    className={itemClass}
+                                >
+                                    <ServiceStatusDot status={service.status} className="mx-1" />
+                                    <span className="truncate">{service.name}</span>
+                                    {service.group && (
+                                        <span className="shrink-[99] truncate text-xs text-muted-foreground">
+                                            {service.group}
+                                        </span>
+                                    )}
+                                    <span className="ml-auto truncate pl-4 text-xs text-muted-foreground">
+                                        {t(`services.status.${service.status}`)}
                                     </span>
                                 </Command.Item>
                             ))}

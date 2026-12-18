@@ -242,3 +242,93 @@ async fn a_viewers_key_can_read_windows_but_not_change_them(app: Application) ->
 
     Ok(())
 }
+
+#[laravel::test]
+async fn work_in_progress_is_extended_and_finished_through_the_api(app: Application) -> laravel::Result<()> {
+    app.travel_to(at("2027-01-05T12:00:00Z"));
+    let admin = User::factory().create().await?;
+    let token = token_for(&admin).await?;
+    let viewer_token = token_for(&User::factory().viewer().create().await?).await?;
+    let window = create!(MaintenanceWindow::factory().covering_all() {
+        title: "Database upgrade",
+        starts_at: at("2027-01-05T11:00:00Z"),
+        ends_at: at("2027-01-05T13:00:00Z"),
+    })
+    .await?;
+    let extension = format!("/api/v1/maintenance-windows/{}/extension", window.id);
+    let completion = format!("/api/v1/maintenance-windows/{}/completion", window.id);
+
+    app.post(&completion).token(&viewer_token).await.assert_forbidden();
+    app.post(&extension)
+        .token(&token)
+        .json(json!({ "minutes": 1441 }))
+        .await
+        .assert_invalid(&["minutes"]);
+    app.post(&extension)
+        .token(&token)
+        .json(json!({ "minutes": 30 }))
+        .await
+        .assert_ok()
+        .assert_json_path("ends_at", json!(at("2027-01-05T13:30:00Z")))
+        .assert_json_path("active", true);
+    app.post(&completion)
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("ends_at", json!(at("2027-01-05T12:00:00Z")))
+        .assert_json_path("active", false);
+
+    for event in ["maintenance.extended", "maintenance.finished"] {
+        app.assert_database_has(
+            "log_entries",
+            json!({ "event": event, "subject_name": "Database upgrade" }),
+        )
+        .await;
+    }
+
+    // Over now, so there is nothing left to end or stretch.
+    app.post(&completion).token(&token).await.assert_status(409);
+    app.post(&extension)
+        .token(&token)
+        .json(json!({ "minutes": 30 }))
+        .await
+        .assert_status(409);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_repeating_window_is_finished_until_its_next_occurrence_but_not_extended(
+    app: Application,
+) -> laravel::Result<()> {
+    app.travel_to(at("2027-01-05T02:30:00Z"));
+    let admin = User::factory().create().await?;
+    let token = token_for(&admin).await?;
+    let nightly = Recurrence {
+        frequency: Frequency::Daily,
+        start_time: "02:00".parse().unwrap(),
+        duration_minutes: 60,
+        timezone: "UTC".into(),
+        until: None,
+    };
+    let window = create!(MaintenanceWindow::factory().covering_all().repeating(nightly) {
+        starts_at: at("2027-01-05T02:00:00Z"),
+        ends_at: at("2027-01-05T03:00:00Z"),
+    })
+    .await?;
+    let url = format!("/api/v1/maintenance-windows/{}", window.id);
+
+    app.post(format!("{url}/extension"))
+        .token(&token)
+        .json(json!({ "minutes": 30 }))
+        .await
+        .assert_status(409);
+    app.post(format!("{url}/completion"))
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("active", false)
+        .assert_json_path("next_occurrence.starts_at", json!(at("2027-01-06T02:00:00Z")));
+
+    Ok(())
+}

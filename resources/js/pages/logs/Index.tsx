@@ -1,5 +1,7 @@
+import { Time } from '@/components/time';
+import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { ArrowUp, CalendarRange, ChevronDown, Download, ScrollText, Search, SignalHigh, X } from 'lucide-react';
+import { ArrowUp, CalendarRange, ChevronDown, Download, ScrollText, SignalHigh, X } from 'lucide-react';
 import { useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 
 import { LogDetails, logActor, logDetails, LogSentence } from '@/components/log-entry';
@@ -11,10 +13,10 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
+import { SearchInput } from '@/components/search-input';
 import { useLiveWhile } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
-import { dayKey, formatClock, formatDay } from '@/lib/format';
+import { dayKey, formatDay } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { LogEntry, LogLevel } from '@/types';
@@ -231,15 +233,13 @@ export default function Index({ entries, existing, tab, level, period, search, s
             )}
 
             {held.entries.data.length === 0 ? (
-                <div className="mt-4 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-accent text-muted-foreground">
-                        <ScrollText className="size-5" />
-                    </span>
-                    <h2 className="font-medium">{t('logs.empty.title')}</h2>
-                    <p className="max-w-sm text-sm text-muted-foreground">
-                        {t(isFiltered ? 'logs.empty.filtered' : 'logs.empty.description')}
-                    </p>
-                </div>
+                <EmptyState
+                    className="mt-4"
+                    icon={ScrollText}
+                    tone="muted"
+                    title={t('logs.empty.title')}
+                    description={t(isFiltered ? 'logs.empty.filtered' : 'logs.empty.description')}
+                />
             ) : (
                 <div className="mt-4 rounded-xl border bg-card">
                     <div
@@ -337,9 +337,7 @@ function Entry({ entry, canOpen, isArrival }: { entry: LogEntry; canOpen: boolea
             )}
         >
             <div className={`${columns} gap-y-0.5`}>
-                <time dateTime={entry.created_at} className="font-mono text-xs text-muted-foreground">
-                    {formatClock(entry.created_at)}
-                </time>
+                <Time value={entry.created_at} format="clock" className="font-mono text-xs text-muted-foreground" />
                 <span className="flex items-center gap-2 text-xs text-muted-foreground">
                     <span className={cn('size-1.5 shrink-0 rounded-full', levelDots[entry.level])} />
                     {t(`logs.kinds.${entry.category}`)}
@@ -407,17 +405,8 @@ function SearchField({ value, hrefFor }: { value: string | null; hrefFor: (value
     };
 
     return (
-        <form onSubmit={submit} role="search" className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-subtle" />
-            <Input
-                type="search"
-                value={term}
-                onChange={(event) => setTerm(event.target.value)}
-                placeholder={t('logs.filters.search')}
-                aria-label={t('logs.filters.search')}
-                maxLength={100}
-                className="h-7 w-52 rounded-full pl-8 text-xs"
-            />
+        <form onSubmit={submit} role="search">
+            <SearchInput label={t('logs.filters.search')} value={term} onChange={setTerm} maxLength={100} />
         </form>
     );
 }

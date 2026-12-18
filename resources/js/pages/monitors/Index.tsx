@@ -1,16 +1,31 @@
+import { Time } from '@/components/time';
+import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router } from '@inertiajs/react';
-import { Activity, ArrowUpDown, Check, ChevronRight, Filter, MoreHorizontal, Pause, Play, Plus } from 'lucide-react';
-import type { ReactNode } from 'react';
+import {
+    Activity,
+    ArrowUpDown,
+    Boxes,
+    Check,
+    ChevronRight,
+    Filter,
+    MoreHorizontal,
+    Pause,
+    Play,
+    Plus,
+} from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 
 import { EngineWarning, type Engine } from '@/components/engine-warning';
 import { EnvironmentLabel } from '@/components/environment-label';
 import { MonitorRowActions } from '@/components/monitor-actions';
-import { MonitorFilters, filterHref, inPlace } from '@/components/monitor-filters';
+import { MonitorFilters, filterHref, inPlace, type Filters } from '@/components/monitor-filters';
 import { SelectionBar, useMonitorSelection, type MonitorSelection } from '@/components/monitor-selection';
 import { StatusDot, displayStatus, statusLabel, type DisplayStatus } from '@/components/status-dot';
+import { ServiceTabs } from '@/components/service-tabs';
 import { TagList } from '@/components/tag-chip';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { SearchInput } from '@/components/search-input';
 import { WithTooltip } from '@/components/ui/tooltip';
 import {
     DropdownMenu,
@@ -26,7 +41,7 @@ import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useLive } from '@/hooks/use-live';
 import { monitorSorts, useMonitorSort, type MonitorSort } from '@/hooks/use-monitor-sort';
 import { AppLayout } from '@/layouts/app-layout';
-import { formatDuration, formatRelative, formatUptime } from '@/lib/format';
+import { formatDuration, formatUptime } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { MonitorEnvironment, MonitorGroup, MonitorSummary } from '@/types';
@@ -48,8 +63,15 @@ interface Props {
     group: string | null;
     environments: MonitorEnvironment[];
     environment: string | null;
+    /** The status the list is narrowed to. */
+    status: DisplayStatus | null;
     engine: Engine;
+    /** Whether any service exists; viewers only get the way to them once one does. */
+    hasServices: boolean;
 }
+
+/** Below this many monitors the whole list is in view and a search field is only clutter. */
+const SEARCH_FROM = 5;
 
 // The last column holds each row's menu and lines up with the menu of a group heading. A tablet has no room
 // for every figure next to a readable name, so the time of the last check waits for a wider screen.
@@ -65,13 +87,25 @@ export default function Index({
     group,
     environments,
     environment,
+    status,
     engine,
+    hasServices,
 }: Props) {
     useLive(['monitors', 'sections', 'engine']);
     const isAdmin = useIsAdmin();
     const isGrouped = sections.some((section) => section.group !== null);
     const { sort, choose, sorted } = useMonitorSort();
-    const ordered = sorted(monitors);
+    const [term, setTerm] = useState('');
+    const needle = term.trim().toLowerCase();
+    const active = { group, environment, tag, status };
+    // Status and name narrow the list here, so the counts above keep covering every monitor.
+    const ordered = sorted(monitors).filter(
+        (monitor) =>
+            (!status || displayStatus(monitor) === status) &&
+            (needle === '' ||
+                monitor.name.toLowerCase().includes(needle) ||
+                (monitor.target ?? '').toLowerCase().includes(needle)),
+    );
     const listed = ordered.map((monitor) => monitor.id);
     const picked = useMonitorSelection(listed);
     // Only admins act on monitors, so only they get checkboxes.
@@ -82,25 +116,48 @@ export default function Index({
             <Head title={t('monitors.title')} />
 
             <div className="flex flex-wrap items-center justify-between gap-4">
-                <h1 className="text-2xl font-semibold tracking-tight">{t('monitors.title')}</h1>
+                <div className="flex flex-wrap items-center gap-4">
+                    <h1 className="text-2xl font-semibold tracking-tight">{t('monitors.title')}</h1>
+                    {(hasServices || isAdmin) && <ServiceTabs />}
+                </div>
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-                    {monitors.length > 0 && <StatusCounts monitors={monitors} />}
+                    {monitors.length > 0 && <StatusCounts monitors={monitors} active={active} />}
                     {monitors.length > 1 && <SortMenu sort={sort} onChoose={choose} />}
                     {isAdmin && <NewMonitorButton />}
                 </div>
             </div>
 
-            <MonitorFilters
-                groups={groups.map(({ name }) => name)}
-                environments={environments.map(({ name }) => name)}
-                tags={tags}
-                active={{ group, environment, tag }}
-            />
+            <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+                {monitors.length > SEARCH_FROM && (
+                    <div role="search">
+                        <SearchInput label={t('monitors.search')} value={term} onChange={setTerm} className="w-48" />
+                    </div>
+                )}
+                <MonitorFilters
+                    groups={groups.map(({ name }) => name)}
+                    environments={environments.map(({ name }) => name)}
+                    tags={tags}
+                    active={active}
+                />
+            </div>
 
             {!(engine.scheduler && engine.worker) && <EngineWarning engine={engine} />}
 
             {monitors.length === 0 ? (
-                <EmptyState isAdmin={isAdmin} />
+                <NoMonitors isAdmin={isAdmin} />
+            ) : ordered.length === 0 ? (
+                <p className="mt-6 rounded-xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">
+                    {t('monitors.noMatch')}{' '}
+                    <Link
+                        href={filterHref({ group, environment, tag })}
+                        preserveScroll
+                        preserveState
+                        onClick={() => setTerm('')}
+                        className="font-medium text-brand hover:underline"
+                    >
+                        {t('monitors.showAll')}
+                    </Link>
+                </p>
             ) : (
                 <div className="mt-6 rounded-xl border bg-card">
                     <div
@@ -124,7 +181,7 @@ export default function Index({
                     </div>
                     {/* A new filter swaps the rows in place with a short fade; polling keeps the key and stays still. */}
                     <div
-                        key={filterHref({ group, environment, tag })}
+                        key={filterHref(active)}
                         className="animate-in duration-200 fade-in motion-reduce:animate-none"
                     >
                         {isGrouped ? (
@@ -201,6 +258,11 @@ function Sections({
         <div className="divide-y">
             {arranged.map((section) => {
                 const key = section.group?.id ?? 'ungrouped';
+
+                // A search or status filter can leave a group without a monitor to show.
+                if (!monitors.some((monitor) => section.monitor_ids.includes(monitor.id))) {
+                    return null;
+                }
 
                 return (
                     <GroupSection
@@ -419,6 +481,21 @@ function MonitorRow({
                         <TagList tags={monitor.tags} className="min-w-0 shrink-[999] flex-nowrap overflow-hidden" />
                     </div>
                     <div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
+                        {monitor.service && (
+                            <>
+                                <Link
+                                    href={`/services/${monitor.service.id}`}
+                                    aria-label={t('monitors.service.show', { name: monitor.service.name })}
+                                    className="relative z-10 flex max-w-[45%] min-w-0 shrink-0 items-center gap-1 rounded-sm font-sans outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                >
+                                    <Boxes className="size-3 shrink-0" />
+                                    <span className="truncate">{monitor.service.name}</span>
+                                </Link>
+                                <span aria-hidden className="text-subtle">
+                                    ·
+                                </span>
+                            </>
+                        )}
                         {/* A URL already says it is checked over HTTP; every other kind needs naming. */}
                         {(monitor.kind !== 'http' || !monitor.target) && (
                             <span className="text-subtle">{t(`monitors.kind.${monitor.kind}`)}</span>
@@ -447,7 +524,11 @@ function MonitorRow({
                 key={`checked-${checks}`}
                 className={cn('text-right text-sm text-muted-foreground max-lg:hidden', ticking)}
             >
-                {monitor.last_checked_at ? formatRelative(monitor.last_checked_at) : t('monitors.never')}
+                {monitor.last_checked_at ? (
+                    <Time value={monitor.last_checked_at} format="relative" />
+                ) : (
+                    t('monitors.never')
+                )}
             </span>
 
             <div className="flex justify-end max-md:absolute max-md:top-3 max-md:right-3">
@@ -480,7 +561,8 @@ function SortMenu({ sort, onChoose }: { sort: MonitorSort; onChoose: (sort: Moni
     );
 }
 
-function StatusCounts({ monitors }: { monitors: MonitorSummary[] }) {
+/** How many monitors are in each status; a count narrows the list to that status, and a second click lifts it. */
+function StatusCounts({ monitors, active }: { monitors: MonitorSummary[]; active: Filters }) {
     const order: DisplayStatus[] = ['up', 'degraded', 'down', 'maintenance', 'pending', 'paused'];
 
     return (
@@ -490,10 +572,21 @@ function StatusCounts({ monitors }: { monitors: MonitorSummary[] }) {
 
                 return (
                     count > 0 && (
-                        <li key={status} className="flex items-center gap-2">
-                            <StatusDot status={status} />
-                            <span className="font-mono text-foreground tabular-nums">{count}</span>
-                            {statusLabel(status)}
+                        <li key={status}>
+                            <Link
+                                href={filterHref({ ...active, status: active.status === status ? null : status })}
+                                preserveScroll
+                                preserveState
+                                aria-current={active.status === status ? 'true' : undefined}
+                                className={cn(
+                                    '-mx-2 flex items-center gap-2 rounded-full px-2 py-0.5 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                                    active.status === status && 'bg-brand-soft text-brand hover:bg-brand-soft',
+                                )}
+                            >
+                                <StatusDot status={status} />
+                                <span className="font-mono text-foreground tabular-nums">{count}</span>
+                                {statusLabel(status)}
+                            </Link>
                         </li>
                     )
                 );
@@ -502,16 +595,16 @@ function StatusCounts({ monitors }: { monitors: MonitorSummary[] }) {
     );
 }
 
-function EmptyState({ isAdmin }: { isAdmin: boolean }) {
+function NoMonitors({ isAdmin }: { isAdmin: boolean }) {
     return (
-        <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
-            <span className="flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand">
-                <Activity className="size-5" />
-            </span>
-            <h2 className="font-medium">{t('monitors.empty.title')}</h2>
-            <p className="max-w-sm text-sm text-muted-foreground">{t('monitors.empty.description')}</p>
+        <EmptyState
+            className="mt-6"
+            icon={Activity}
+            title={t('monitors.empty.title')}
+            description={t('monitors.empty.description')}
+        >
             {isAdmin && <NewMonitorButton />}
-        </div>
+        </EmptyState>
     );
 }
 

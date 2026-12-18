@@ -1,6 +1,19 @@
-import { Head, Link } from '@inertiajs/react';
-import { Plus, Wrench } from 'lucide-react';
+import { EmptyState } from '@/components/empty-state';
+import { Head, Link, router } from '@inertiajs/react';
+import { Check, Plus, Wrench } from 'lucide-react';
+import { useState } from 'react';
 import type { ReactNode } from 'react';
+
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
@@ -34,20 +47,21 @@ export default function Index({ windows }: { windows: MaintenanceWindowSummary[]
             </div>
 
             {windows.length === 0 ? (
-                <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-status-maintenance/15 text-status-maintenance">
-                        <Wrench className="size-5" />
-                    </span>
-                    <h2 className="font-medium">{t('maintenance.empty.title')}</h2>
-                    <p className="max-w-sm text-sm text-muted-foreground">{t('maintenance.empty.description')}</p>
+                <EmptyState
+                    className="mt-6"
+                    icon={Wrench}
+                    tone="maintenance"
+                    title={t('maintenance.empty.title')}
+                    description={t('maintenance.empty.description')}
+                >
                     {isAdmin && (
-                        <Button asChild size="sm" variant="outline" className="mt-2">
+                        <Button asChild size="sm" variant="outline">
                             <Link href="/maintenance/create">
                                 <Plus /> {t('maintenance.new')}
                             </Link>
                         </Button>
                     )}
-                </div>
+                </EmptyState>
             ) : (
                 states.map((state) => {
                     const group = windows.filter((window) => window.state === state);
@@ -118,10 +132,74 @@ function WindowRow({ window, isAdmin }: { window: MaintenanceWindowSummary; isAd
                 {window.description && <p className="text-sm text-muted-foreground">{window.description}</p>}
             </div>
             {isAdmin && (
-                <Button variant="outline" size="sm" asChild>
-                    <Link href={`/maintenance/${window.id}/edit`}>{t('maintenance.edit')}</Link>
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    {window.state === 'active' && <FinishButton window={window} />}
+                    {window.state === 'active' && !window.recurrence && (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            aria-label={t('maintenance.extendLabel')}
+                            onClick={() =>
+                                router.post(
+                                    `/maintenance/${window.id}/extension`,
+                                    { minutes: 30 },
+                                    { preserveScroll: true },
+                                )
+                            }
+                        >
+                            {t('maintenance.extend')}
+                        </Button>
+                    )}
+                    {window.state === 'past' && !window.recurrence && (
+                        <Button variant="outline" size="sm" asChild>
+                            <Link href={`/maintenance/create?from=${window.id}`}>{t('maintenance.planAgain')}</Link>
+                        </Button>
+                    )}
+                    <Button variant="outline" size="sm" asChild>
+                        <Link href={`/maintenance/${window.id}/edit`}>{t('maintenance.edit')}</Link>
+                    </Button>
+                </div>
             )}
         </li>
+    );
+}
+
+/** The work is done before the window is over: end it now, so its monitors are watched again. */
+function FinishButton({ window }: { window: MaintenanceWindowSummary }) {
+    const [confirming, setConfirming] = useState(false);
+
+    return (
+        <>
+            <Button size="sm" onClick={() => setConfirming(true)}>
+                <Check /> {t('maintenance.finish')}
+            </Button>
+            <AlertDialog open={confirming} onOpenChange={setConfirming}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>
+                            {t('maintenance.finishConfirm.title', { name: window.title })}
+                        </AlertDialogTitle>
+                        <AlertDialogDescription>
+                            {t(
+                                window.recurrence
+                                    ? 'maintenance.finishConfirm.recurring'
+                                    : 'maintenance.finishConfirm.once',
+                            )}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{t('maintenance.finishConfirm.cancel')}</AlertDialogCancel>
+                        <AlertDialogAction
+                            variant="default"
+                            onClick={() =>
+                                router.post(`/maintenance/${window.id}/completion`, {}, { preserveScroll: true })
+                            }
+                        >
+                            {t('maintenance.finishConfirm.confirm')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+        </>
     );
 }

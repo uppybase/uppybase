@@ -21,6 +21,8 @@ type Source = 'uppybase' | 'uptime_kuma' | 'uptimerobot';
 interface ChosenFile {
     source: Source;
     monitors: unknown[];
+    /** The services of this application's own export; they are made after the monitors they name. */
+    services?: unknown[];
 }
 
 /** What importing one entry of the file would do. */
@@ -261,7 +263,7 @@ function entriesIn(text: string): ChosenFile | string {
         return t('transfer.import.notJson');
     }
 
-    const file = (parsed ?? {}) as { monitors?: unknown; monitorList?: unknown; stat?: unknown };
+    const file = (parsed ?? {}) as { monitors?: unknown; services?: unknown; monitorList?: unknown; stat?: unknown };
     const list = (value: unknown) => (Array.isArray(value) ? (value as unknown[]) : []);
 
     if (Array.isArray(parsed)) {
@@ -278,7 +280,9 @@ function entriesIn(text: string): ChosenFile | string {
     const monitors = list(file.monitors);
     const isUptimeRobot = file.stat !== undefined || monitors.some((monitor) => 'friendly_name' in Object(monitor));
 
-    return { source: isUptimeRobot ? 'uptimerobot' : 'uppybase', monitors };
+    return isUptimeRobot
+        ? { source: 'uptimerobot', monitors }
+        : { source: 'uppybase', monitors, services: list(file.services) };
 }
 
 /** The rows of UptimeRobot's bulk upload sheet, each keyed by its lowercased column headers. */

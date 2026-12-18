@@ -1,7 +1,11 @@
+import { TimeField } from '@/components/time-field';
+import { DateTimeField } from '@/components/date-time-field';
+import { timeOptions } from '@/lib/format';
 import { Link, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 
 import { Field } from '@/components/field';
+import { TimeZoneField } from '@/components/time-zone-field';
 import { MonitorChecklist } from '@/components/monitor-checklist';
 import { Section } from '@/components/section';
 import { Segmented } from '@/components/segmented';
@@ -10,15 +14,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
-import {
-    dayName,
-    daysOfWeek,
-    formatSchedule,
-    fromLocalInput,
-    timeZoneName,
-    timeZones,
-    toLocalInput,
-} from '@/lib/maintenance';
+import { dayName, daysOfWeek, formatSchedule, fromLocalInput, timeZoneName, toLocalInput } from '@/lib/maintenance';
 import { cn } from '@/lib/utils';
 import type { MonitorOption } from '@/types';
 import type {
@@ -128,22 +124,20 @@ export function MaintenanceWindowForm({ window, monitors, submitLabel }: Props) 
 
                 {data.repeat === 'once' ? (
                     <div className="grid gap-4 sm:grid-cols-2">
-                        <Field
-                            type="datetime-local"
+                        <DateTimeField
                             name="starts_at"
                             label={t('maintenance.form.startsAt')}
                             value={data.starts_at}
                             error={errors.starts_at}
-                            onChange={(event) => form.setData('starts_at', event.target.value)}
+                            onChange={(value) => form.setData('starts_at', value)}
                         />
-                        <Field
-                            type="datetime-local"
+                        <DateTimeField
                             name="ends_at"
                             label={t('maintenance.form.endsAt')}
                             value={data.ends_at}
                             min={data.starts_at || undefined}
                             error={errors.ends_at}
-                            onChange={(event) => form.setData('ends_at', event.target.value)}
+                            onChange={(value) => form.setData('ends_at', value)}
                         />
                     </div>
                 ) : (
@@ -191,13 +185,12 @@ export function MaintenanceWindowForm({ window, monitors, submitLabel }: Props) 
                         )}
 
                         <div className="grid gap-4 sm:grid-cols-3">
-                            <Field
-                                type="time"
+                            <TimeField
                                 name="start_time"
                                 label={t('maintenance.form.startTime')}
                                 value={data.start_time}
                                 error={errors['recurrence.start_time']}
-                                onChange={(event) => form.setData('start_time', event.target.value)}
+                                onChange={(time) => form.setData('start_time', time)}
                             />
                             <Field
                                 type="number"
@@ -210,32 +203,25 @@ export function MaintenanceWindowForm({ window, monitors, submitLabel }: Props) 
                                 error={errors['recurrence.duration_minutes']}
                                 onChange={(event) => form.setData('duration_minutes', event.target.value)}
                             />
-                            <Field
+                            <TimeZoneField
                                 name="timezone"
                                 label={t('maintenance.form.timezone')}
-                                list="maintenance-time-zones"
-                                autoComplete="off"
-                                spellCheck={false}
                                 value={data.timezone}
                                 error={errors['recurrence.timezone']}
-                                onChange={(event) => form.setData('timezone', event.target.value)}
+                                onChange={(zone) => form.setData('timezone', zone)}
                             />
-                            <datalist id="maintenance-time-zones">
-                                {timeZones().map((zone) => (
-                                    <option key={zone} value={zone} />
-                                ))}
-                            </datalist>
                         </div>
 
-                        <Field
-                            type="date"
+                        <DateTimeField
+                            dateOnly
+                            optional
                             name="until"
                             label={t('maintenance.form.until')}
                             hint={t('maintenance.form.untilHint')}
-                            className="max-w-48"
+                            className="max-w-64"
                             value={data.until}
                             error={errors['recurrence.until']}
-                            onChange={(event) => form.setData('until', event.target.value)}
+                            onChange={(value) => form.setData('until', value)}
                         />
 
                         {recurrence && (
@@ -297,7 +283,7 @@ function initialData(window: MaintenanceWindowData): MaintenanceWindowFormData {
         day_of_month: recurrence?.frequency === 'monthly' ? String(recurrence.day_of_month) : '1',
         start_time: recurrence?.start_time ?? '02:00',
         duration_minutes: String(recurrence?.duration_minutes ?? 60),
-        timezone: recurrence?.timezone ?? 'UTC',
+        timezone: recurrence?.timezone ?? timeOptions().timeZone ?? 'UTC',
         until: recurrence?.until ?? '',
         all_monitors: window.all_monitors,
         monitor_ids: window.monitor_ids,

@@ -1,7 +1,10 @@
+import { SelectInput } from '@/components/select-input';
+import { TimeField } from '@/components/time-field';
 import { useForm } from '@inertiajs/react';
 import type { FormEvent, ReactNode } from 'react';
 
 import { Field } from '@/components/field';
+import { TimeZoneField } from '@/components/time-zone-field';
 import { Section } from '@/components/section';
 import { Segmented } from '@/components/segmented';
 import { Button } from '@/components/ui/button';
@@ -9,9 +12,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
-import { dayName, daysOfWeek, timeZones } from '@/lib/maintenance';
+import { dayName, daysOfWeek } from '@/lib/maintenance';
 import type { BackupFrequency, BackupSettings } from '@/types/backups';
-import type { DayOfWeek } from '@/types/maintenance';
 
 const frequencies: { value: BackupFrequency; label: string }[] = [
     { value: 'off', label: t('backups.schedule.off') },
@@ -83,34 +85,29 @@ export function BackupSettingsForm({ settings, action, submitLabel, secondary }:
                         {data.frequency === 'weekly' && (
                             <div className="grid content-start gap-2">
                                 <Label htmlFor="weekday">{t('backups.schedule.weekday')}</Label>
-                                <select
+                                <SelectInput
                                     id="weekday"
                                     name="weekday"
                                     value={data.weekday}
-                                    onChange={(event) => form.setData('weekday', event.target.value as DayOfWeek)}
-                                    className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                                >
-                                    {daysOfWeek.map((day) => (
-                                        <option key={day} value={day}>
-                                            {dayName(day)}
-                                        </option>
-                                    ))}
-                                </select>
+                                    onChange={(day) => form.setData('weekday', day)}
+                                    options={daysOfWeek.map((day) => ({ value: day, label: dayName(day) }))}
+                                />
                             </div>
                         )}
-                        <Field {...text('run_at')} type="time" label={t('backups.schedule.time')} />
-                        <Field
-                            {...text('timezone')}
-                            label={t('backups.schedule.timezone')}
-                            list="backup-time-zones"
-                            autoComplete="off"
-                            spellCheck={false}
+                        <TimeField
+                            name="run_at"
+                            label={t('backups.schedule.time')}
+                            value={data.run_at}
+                            error={errors.run_at}
+                            onChange={(time) => form.setData('run_at', time)}
                         />
-                        <datalist id="backup-time-zones">
-                            {timeZones().map((zone) => (
-                                <option key={zone} value={zone} />
-                            ))}
-                        </datalist>
+                        <TimeZoneField
+                            name="timezone"
+                            label={t('backups.schedule.timezone')}
+                            value={data.timezone}
+                            error={errors.timezone}
+                            onChange={(zone) => form.setData('timezone', zone)}
+                        />
                     </div>
                 )}
 

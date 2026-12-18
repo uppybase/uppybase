@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/empty-state';
 import { Link, router, useForm } from '@inertiajs/react';
 import { Pencil, Plus, Tags as TagsIcon, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
@@ -53,20 +54,18 @@ export default function Tags({ tags }: { tags: TagSummary[] }) {
             }
         >
             {tags.length === 0 ? (
-                <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-16 text-center">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand">
-                        <TagsIcon className="size-5" />
-                    </span>
-                    <div className="grid gap-1">
-                        <p className="text-sm font-medium">{t('tags.empty.title')}</p>
-                        <p className="max-w-sm text-sm text-muted-foreground">{t('tags.empty.description')}</p>
-                    </div>
+                <EmptyState
+                    compact
+                    icon={TagsIcon}
+                    title={t('tags.empty.title')}
+                    description={t('tags.empty.description')}
+                >
                     <TagDialog>
                         <Button size="sm" variant="outline">
                             <Plus /> {t('tags.new')}
                         </Button>
                     </TagDialog>
-                </div>
+                </EmptyState>
             ) : (
                 <ul className="divide-y rounded-xl border bg-card">
                     {tags.map((tag) => (

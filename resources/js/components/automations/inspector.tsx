@@ -1,3 +1,5 @@
+import { WithTooltip } from '@/components/ui/tooltip';
+import { SelectInput } from '@/components/select-input';
 import { ChevronDown, Copy, Plus, Trash2, TriangleAlert, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 
@@ -77,18 +79,17 @@ export function Inspector({
                 </span>
                 <div className="min-w-0 flex-1">
                     {category === 'trigger' && !readOnly ? (
-                        <select
+                        <SelectInput
+                            size="bare"
                             value={node.type}
-                            onChange={(event) => onChangeType(event.target.value as NodeType)}
+                            onChange={onChangeType}
                             aria-label={t('automations.inspector.triggerType')}
-                            className="-ml-1 max-w-full rounded-md bg-transparent px-1 text-base font-semibold outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                        >
-                            {triggers.map((definition) => (
-                                <option key={definition.type} value={definition.type}>
-                                    {nodeTitle(definition.type)}
-                                </option>
-                            ))}
-                        </select>
+                            className="-ml-1 max-w-full text-base font-semibold"
+                            options={triggers.map((definition) => ({
+                                value: definition.type,
+                                label: nodeTitle(definition.type),
+                            }))}
+                        />
                     ) : (
                         <h2 className="text-base font-semibold">{nodeTitle(node.type)}</h2>
                     )}
@@ -124,12 +125,9 @@ export function Inspector({
 
             {!readOnly && (
                 <footer className="flex items-center gap-2 border-t px-4 py-3">
-                    <span
-                        className="mr-auto font-mono text-[11px] text-subtle"
-                        title={t('automations.inspector.stepId')}
-                    >
-                        {node.id}
-                    </span>
+                    <WithTooltip label={t('automations.inspector.stepId')}>
+                        <span className="mr-auto font-mono text-[11px] text-subtle">{node.id}</span>
+                    </WithTooltip>
                     {category !== 'trigger' && (
                         <Button variant="outline" size="sm" onClick={onDuplicate}>
                             <Copy /> {t('automations.inspector.duplicate')}
@@ -443,40 +441,31 @@ export function ConditionBuilder({
                                         {t(`automations.condition.joiner.${config.match}`)}
                                     </span>
                                 )}
-                                <select
+                                <SelectInput
+                                    size="sm"
                                     value={rule.field}
-                                    onChange={(event) =>
-                                        update(index, defaultRule(event.target.value as ConditionField))
-                                    }
+                                    onChange={(field) => update(index, defaultRule(field))}
                                     aria-label={t('automations.condition.field')}
-                                    className={cn(selectClass, 'flex-1')}
-                                >
-                                    {fields.map((field) => (
-                                        <option key={field} value={field}>
-                                            {t(`automations.condition.fields.${field}`)}
-                                        </option>
-                                    ))}
-                                </select>
-                                <select
+                                    className="flex-1"
+                                    options={fields.map((field) => ({
+                                        value: field,
+                                        label: t(`automations.condition.fields.${field}`),
+                                    }))}
+                                />
+                                <SelectInput
+                                    size="sm"
                                     value={rule.operator}
-                                    onChange={(event) =>
-                                        update(index, {
-                                            ...rule,
-                                            operator: event.target.value as ConditionRule['operator'],
-                                        })
-                                    }
+                                    onChange={(operator) => update(index, { ...rule, operator })}
                                     aria-label={t('automations.condition.operator')}
-                                    className={cn(selectClass, 'w-28')}
-                                >
-                                    {(rule.field === 'down_for_seconds'
+                                    className="w-28"
+                                    options={(rule.field === 'down_for_seconds'
                                         ? (['gte', 'lte'] as const)
                                         : (['in', 'not_in'] as const)
-                                    ).map((operator) => (
-                                        <option key={operator} value={operator}>
-                                            {t(`automations.condition.operators.${operator}`)}
-                                        </option>
-                                    ))}
-                                </select>
+                                    ).map((operator) => ({
+                                        value: operator,
+                                        label: t(`automations.condition.operators.${operator}`),
+                                    }))}
+                                />
                                 <Button
                                     variant="ghost"
                                     size="icon-xs"

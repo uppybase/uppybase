@@ -472,3 +472,54 @@ async fn a_tag_in_a_color_this_version_lacks_is_still_imported(app: Application)
 
     Ok(())
 }
+
+#[laravel::test]
+async fn services_travel_with_the_monitors_they_name(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let file = json!({
+        "monitors": [
+            { "name": "web-a", "probe": { "type": "http", "url": "https://a.example.com" } },
+            { "name": "web-b", "probe": { "type": "http", "url": "https://b.example.com" } },
+        ],
+        "services": [
+            {
+                "name": "Webshop",
+                "group": "Acme",
+                "roles": [{
+                    "kind": "frontend",
+                    "requirement": "redundant",
+                    "monitors": [{ "name": "web-a", "primary": true }, { "name": "web-b" }],
+                }],
+            },
+            { "name": "Elsewhere", "roles": [{ "kind": "api", "monitors": [{ "name": "not here" }] }] },
+        ],
+    });
+
+    app.post("/settings/import")
+        .acting_as(&admin)
+        .from("/settings/import")
+        .json(&file)
+        .await
+        .assert_redirect();
+
+    app.assert_database_count("services", 1).await;
+    app.assert_database_has("services", json!({ "name": "Webshop" })).await;
+    app.assert_database_count("service_role_members", 2).await;
+
+    let export = app.get("/settings/export").acting_as(&admin).await.json();
+    assert_eq!(export["services"][0]["name"], "Webshop");
+    assert_eq!(export["services"][0]["group"], "Acme");
+    assert_eq!(export["services"][0]["roles"][0]["kind"], "frontend");
+    assert_eq!(export["services"][0]["roles"][0]["monitors"][0]["primary"], true);
+
+    // Importing the export again changes nothing: the service is there, and so are its monitors.
+    app.post("/settings/import")
+        .acting_as(&admin)
+        .from("/settings/import")
+        .json(&export)
+        .await
+        .assert_redirect();
+    app.assert_database_count("services", 1).await;
+
+    Ok(())
+}

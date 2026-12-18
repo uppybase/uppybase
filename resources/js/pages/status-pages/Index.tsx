@@ -1,3 +1,4 @@
+import { EmptyState } from '@/components/empty-state';
 import { Head, Link } from '@inertiajs/react';
 import { ExternalLink, Globe, PanelTop, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -38,13 +39,12 @@ export default function Index({ pages }: { pages: StatusPageSummary[] }) {
             </div>
 
             {pages.length === 0 ? (
-                <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand">
-                        <PanelTop className="size-5" />
-                    </span>
-                    <h2 className="font-medium">{t('statusPages.empty.title')}</h2>
-                    <p className="max-w-sm text-sm text-muted-foreground">{t('statusPages.empty.description')}</p>
-                </div>
+                <EmptyState
+                    className="mt-6"
+                    icon={PanelTop}
+                    title={t('statusPages.empty.title')}
+                    description={t('statusPages.empty.description')}
+                />
             ) : (
                 <ul className="mt-6 divide-y rounded-xl border bg-card">
                     {pages.map((page) => (

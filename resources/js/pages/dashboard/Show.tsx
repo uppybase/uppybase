@@ -1,15 +1,18 @@
+import { Time } from '@/components/time';
+import { EmptyState } from '@/components/empty-state';
 import { Head, Link } from '@inertiajs/react';
 import { ArrowRight, CircleCheck, Plus, Wrench } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { EngineWarning, type Engine } from '@/components/engine-warning';
 import { GettingStarted, type Onboarding } from '@/components/getting-started';
+import { ServiceStatusLabel } from '@/components/service-status';
 import { StatusDot, statusLabel, type DisplayStatus } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
-import { formatDateTime, formatDuration, formatRelative, formatSpan, formatUptime } from '@/lib/format';
+import { formatDateTime, formatDuration, formatSpan, formatUptime } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
@@ -32,6 +35,7 @@ interface Event {
     at: string;
     cause: string | null;
 }
+import type { ServiceStatus } from '@/types/services';
 
 interface MaintenanceAhead {
     id: string;
@@ -54,6 +58,8 @@ interface Props {
     avgResponseMs: number | null;
     events: Event[];
     maintenance: MaintenanceAhead[];
+    /** The services that are not simply up, most alarming first. */
+    services: { id: string; name: string; status: ServiceStatus }[];
 }
 
 const countOrder: DisplayStatus[] = ['up', 'degraded', 'down', 'maintenance', 'pending', 'paused'];
@@ -68,6 +74,7 @@ export default function Show({
     avgResponseMs,
     events,
     maintenance,
+    services,
 }: Props) {
     useLive([
         'engine',
@@ -79,6 +86,7 @@ export default function Show({
         'avgResponseMs',
         'events',
         'maintenance',
+        'services',
     ]);
     const isAdmin = useIsAdmin();
 
@@ -104,28 +112,67 @@ export default function Show({
             {total > 0 && (
                 <>
                     <dl className="mt-6 grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border lg:grid-cols-4">
-                        <Stat label={t('dashboard.stats.monitors')} value={String(total)}>
+                        <Stat label={t('dashboard.stats.monitors')} value={String(total)} href="/monitors">
                             <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                                 {countOrder.map(
                                     (status) =>
                                         (counts[status] ?? 0) > 0 && (
-                                            <li key={status} className="flex items-center gap-1.5">
-                                                <StatusDot status={status} still />
-                                                <span className="font-mono text-foreground tabular-nums">
-                                                    {counts[status]}
-                                                </span>
-                                                {statusLabel(status)}
+                                            <li key={status}>
+                                                <Link
+                                                    href={`/monitors?status=${status}`}
+                                                    className="flex items-center gap-1.5 rounded-sm outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                                >
+                                                    <StatusDot status={status} still />
+                                                    <span className="font-mono text-foreground tabular-nums">
+                                                        {counts[status]}
+                                                    </span>
+                                                    {statusLabel(status)}
+                                                </Link>
                                             </li>
                                         ),
                                 )}
                             </ul>
                         </Stat>
-                        <Stat label={t('dashboard.stats.uptimeDay')} value={formatUptime(uptime.day)} />
-                        <Stat label={t('dashboard.stats.uptimeMonth')} value={formatUptime(uptime.month)} />
+                        <Stat
+                            label={t('dashboard.stats.uptimeDay')}
+                            value={formatUptime(uptime.day)}
+                            href="/incidents?period=7d"
+                        />
+                        <Stat
+                            label={t('dashboard.stats.uptimeMonth')}
+                            value={formatUptime(uptime.month)}
+                            href="/incidents?period=30d"
+                        />
                         <Stat label={t('dashboard.stats.response')} value={formatDuration(avgResponseMs)} />
                     </dl>
 
                     <NeedsAttention attention={attention} />
+
+                    {services.length > 0 && (
+                        <section aria-labelledby="services" className="mt-6 rounded-xl border bg-card">
+                            <div className="flex items-center justify-between gap-4 border-b px-5 py-3">
+                                <h2 id="services" className="text-sm font-semibold">
+                                    {t('dashboard.services.title')}
+                                </h2>
+                                <Link href="/services" className="text-xs font-medium text-brand hover:underline">
+                                    {t('dashboard.services.all')}
+                                </Link>
+                            </div>
+                            <ul className="divide-y">
+                                {services.map((service) => (
+                                    <li key={service.id} className="flex items-center gap-4 px-5 py-3">
+                                        <Link
+                                            href={`/services/${service.id}`}
+                                            className="min-w-0 flex-1 truncate font-medium hover:underline"
+                                        >
+                                            {service.name}
+                                        </Link>
+                                        <ServiceStatusLabel status={service.status} className="text-xs" />
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
+                    )}
 
                     <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                         <RecentEvents events={events} />
@@ -135,10 +182,11 @@ export default function Show({
             )}
 
             {total === 0 && !onboarding && (
-                <div className="mt-6 flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-20 text-center">
-                    <h2 className="font-medium">{t('monitors.empty.title')}</h2>
-                    <p className="max-w-sm text-sm text-muted-foreground">{t('monitors.empty.description')}</p>
-                </div>
+                <EmptyState
+                    className="mt-6"
+                    title={t('monitors.empty.title')}
+                    description={t('monitors.empty.description')}
+                />
             )}
         </>
     );
@@ -146,12 +194,35 @@ export default function Show({
 
 Show.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
 
-function Stat({ label, value, children }: { label: string; value: string; children?: ReactNode }) {
+function Stat({
+    label,
+    value,
+    href,
+    children,
+}: {
+    label: string;
+    value: string;
+    /** Where the figure comes from, for a closer look. */
+    href?: string;
+    children?: ReactNode;
+}) {
+    const figure = <span className="font-mono text-2xl font-semibold tabular-nums">{value}</span>;
+
     return (
         <div className="grid content-start gap-1 bg-card px-5 py-4">
             <dt className="text-xs font-medium tracking-wide text-subtle uppercase">{label}</dt>
             <dd className="grid gap-2">
-                <span className="font-mono text-2xl font-semibold tabular-nums">{value}</span>
+                {href ? (
+                    <Link
+                        href={href}
+                        aria-label={`${label}: ${value}`}
+                        className="justify-self-start rounded-sm outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    >
+                        {figure}
+                    </Link>
+                ) : (
+                    figure
+                )}
                 {children}
             </dd>
         </div>
@@ -267,13 +338,11 @@ function RecentEvents({ events }: { events: Event[] }) {
                                         <span className="truncate text-xs text-muted-foreground">{event.cause}</span>
                                     )}
                                 </span>
-                                <time
-                                    dateTime={event.at}
-                                    title={formatDateTime(event.at)}
+                                <Time
+                                    value={event.at}
+                                    format="relative"
                                     className="shrink-0 font-mono text-xs text-muted-foreground"
-                                >
-                                    {formatRelative(event.at)}
-                                </time>
+                                />
                             </Link>
                         </li>
                     ))}

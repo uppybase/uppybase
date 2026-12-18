@@ -78,6 +78,7 @@ import type {
     NodeType,
     RunTrace,
     TriggerType,
+    Targets,
 } from '@/types/automations';
 
 type AddTarget =
@@ -158,6 +159,9 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
     const variables = variablesFor(graph, catalog);
     const selectedNode =
         selection.nodes.length === 1 ? graph.nodes.find((node) => node.id === selection.nodes[0]) : undefined;
+    const reachesNobody =
+        !options.channels.some((channel) => channel.enabled) &&
+        graph.nodes.some((node) => (node.config as { targets?: Targets }).targets?.kind === 'monitor_channels');
     const playback = useTracePlayback(trace);
     const isTraceView = trace !== null;
     const canEdit = isWide && !isTraceView;
@@ -276,6 +280,17 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
             duration: 350,
         });
     }
+
+    // The side panel takes its width from the canvas, so a step near the right edge would end up beside the view.
+    const isPanelOpen = isWide && (panel === 'test' || Boolean(selectedNode));
+    const revealSelected = useRef<() => void>(() => undefined);
+    revealSelected.current = () => selectedNode && view === 'canvas' && revealNode(selectedNode);
+
+    useEffect(() => {
+        const frame = requestAnimationFrame(() => revealSelected.current());
+
+        return () => cancelAnimationFrame(frame);
+    }, [isPanelOpen, selectedNode?.id]);
 
     /** The graph with a new node of `definition` connected and placed where `target` says. */
     function place(
@@ -771,7 +786,14 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
                 <SaveIndicator state={autosave.state} onRetry={autosave.retry} />
 
                 <div className="ml-auto flex items-center gap-1">
-                    {isWide && <IssuesButton issues={liveIssues} nodes={graph.nodes} onFocus={focusNode} />}
+                    {isWide && (
+                        <IssuesButton
+                            issues={liveIssues}
+                            nodes={graph.nodes}
+                            reachesNobody={reachesNobody}
+                            onFocus={focusNode}
+                        />
+                    )}
                     <EnabledSwitch
                         name={name}
                         enabled={enabled}
@@ -1046,14 +1068,15 @@ function CanvasToolbar({
                 >
                     <Minus />
                 </ToolButton>
-                <button
-                    type="button"
-                    onClick={() => void flow.zoomTo(1, { duration: 200 })}
-                    title={t('automations.canvas.resetZoom')}
-                    className="h-7 w-12 rounded-md font-mono text-[11px] text-muted-foreground tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                >
-                    {Math.round(zoom * 100)}%
-                </button>
+                <WithTooltip label={t('automations.canvas.resetZoom')}>
+                    <button
+                        type="button"
+                        onClick={() => void flow.zoomTo(1, { duration: 200 })}
+                        className="h-7 w-12 rounded-md font-mono text-[11px] text-muted-foreground tabular-nums outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    >
+                        {Math.round(zoom * 100)}%
+                    </button>
+                </WithTooltip>
                 <ToolButton label={t('automations.canvas.zoomIn')} onClick={() => void flow.zoomIn({ duration: 200 })}>
                     <Plus />
                 </ToolButton>

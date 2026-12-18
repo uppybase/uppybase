@@ -9,7 +9,7 @@ import { Section } from '@/components/section';
 import { Button } from '@/components/ui/button';
 import { AppLayout } from '@/layouts/app-layout';
 import { plural } from '@/lib/automations';
-import { formatCount, formatInterval } from '@/lib/format';
+import { formatCount, formatInterval, timeOptions } from '@/lib/format';
 import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -18,7 +18,9 @@ import type { AlertingProps, HoldReason } from '@/types/automations';
 const defaultLimit = 300;
 
 const formatTime = (timestamp: string) =>
-    new Intl.DateTimeFormat(document.documentElement.lang || 'en', { timeStyle: 'short' }).format(new Date(timestamp));
+    new Intl.DateTimeFormat(document.documentElement.lang || 'en', { timeStyle: 'short', ...timeOptions() }).format(
+        new Date(timestamp),
+    );
 const holdReasons: HoldReason[] = ['channel_limit', 'flow_limit', 'global_limit'];
 
 export default function Limits({ settings, usage, channels }: AlertingProps) {

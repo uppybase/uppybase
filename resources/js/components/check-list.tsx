@@ -1,3 +1,4 @@
+import { Time } from '@/components/time';
 import { ChevronRight } from 'lucide-react';
 import { Fragment, useState } from 'react';
 
@@ -173,9 +174,7 @@ export function CheckList({ results, rowClassName, isScrolling = false, collapse
                 className={cn(columns, 'gap-y-1 py-2.5 transition-colors sm:gap-y-2', rowClassName?.(result))}
             >
                 <StatusDot status={result.up ? (result.degraded ? 'degraded' : 'up') : 'down'} still />
-                <time dateTime={result.checked_at} className="font-mono text-muted-foreground">
-                    {formatDateTime(result.checked_at)}
-                </time>
+                <Time value={result.checked_at} className="font-mono text-muted-foreground" />
                 <CheckMessage
                     message={result.message}
                     statusCode={result.status_code}

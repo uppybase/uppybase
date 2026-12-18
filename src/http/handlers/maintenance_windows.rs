@@ -64,19 +64,55 @@ pub async fn index() -> laravel::Result<Page> {
     Ok(inertia::render("maintenance/Index", props! { windows }))
 }
 
-pub async fn create() -> laravel::Result<Page> {
+#[laravel::query]
+pub struct CreateQuery {
+    /// Monitors to cover from the start, as ids separated by commas: a service's, when the window is planned from it.
+    monitors: Option<String>,
+    /// A window to plan again: its title, description and monitors are filled in, its times are not.
+    from: Option<Uuid>,
+}
+
+pub async fn create(Query(query): Query<CreateQuery>) -> laravel::Result<Page> {
+    let monitor_ids: Vec<Uuid> = query
+        .monitors
+        .iter()
+        .flat_map(|ids| ids.split(','))
+        .filter_map(|id| id.trim().parse().ok())
+        .collect();
+    let earlier = match query.from {
+        Some(id) => {
+            MaintenanceWindow::query()
+                .with(MaintenanceWindow::monitors)
+                .find(id)
+                .await?
+        }
+        None => None,
+    };
+    let window = match &earlier {
+        Some(earlier) => json!({
+            "title": earlier.title,
+            "description": earlier.description,
+            "starts_at": null,
+            "ends_at": null,
+            "recurrence": null,
+            "all_monitors": earlier.all_monitors,
+            "monitor_ids": earlier.monitors.iter().map(|monitor| monitor.id).collect::<Vec<_>>(),
+        }),
+        None => json!({
+            "title": "",
+            "description": "",
+            "starts_at": null,
+            "ends_at": null,
+            "recurrence": null,
+            "all_monitors": false,
+            "monitor_ids": monitor_ids,
+        }),
+    };
+
     Ok(inertia::render(
         "maintenance/Create",
         props! {
-            window => json!({
-                "title": "",
-                "description": "",
-                "starts_at": null,
-                "ends_at": null,
-                "recurrence": null,
-                "all_monitors": false,
-                "monitor_ids": [],
-            }),
+            window,
             monitors => monitor_options().await?,
         },
     ))

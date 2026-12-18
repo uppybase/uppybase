@@ -1,3 +1,4 @@
+import { Time } from '@/components/time';
 import { Head, Link, router } from '@inertiajs/react';
 import {
     ArrowRight,
@@ -5,6 +6,7 @@ import {
     CircleCheck,
     Copy,
     ExternalLink,
+    Boxes,
     FolderClosed,
     MoreHorizontal,
     Pause,
@@ -12,6 +14,7 @@ import {
     Play,
     RefreshCw,
     Trash2,
+    TriangleAlert,
     Wrench,
     X,
 } from 'lucide-react';
@@ -25,6 +28,7 @@ import { filterHref } from '@/components/monitor-filters';
 import { ResponseChart } from '@/components/response-chart';
 import { logActor, LogSentence } from '@/components/log-entry';
 import { Segmented } from '@/components/segmented';
+import { Stat } from '@/components/stat';
 import { StatusDot, displayStatus, statusLabel } from '@/components/status-dot';
 import { TagList } from '@/components/tag-chip';
 import { Button } from '@/components/ui/button';
@@ -38,7 +42,6 @@ import {
 import { WithTooltip } from '@/components/ui/tooltip';
 import { UptimeBar } from '@/components/uptime-bar';
 import { useArrivals } from '@/hooks/use-arrivals';
-import { useChangeCount } from '@/hooks/use-change-count';
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
@@ -47,7 +50,6 @@ import {
     formatDateTime,
     formatDuration,
     formatInterval,
-    formatRelative,
     formatSpan,
     formatPeriod,
     formatUptime,
@@ -67,6 +69,8 @@ import type {
     Timings,
 } from '@/types';
 import type { MonitorMaintenance } from '@/types/maintenance';
+import { channelIcons } from '@/components/channel-icon';
+import type { ChannelKind } from '@/types';
 
 interface Props {
     monitor: MonitorSummary;
@@ -80,6 +84,8 @@ interface Props {
     settings: MonitorSettings;
     maintenance: MonitorMaintenance[];
     /** The latest log entries about the monitor; null for viewers, who cannot open the log. */
+    /** Who hears of it when the monitor goes down. */
+    alerting: Alerting;
     activity: LogEntry[] | null;
 }
 
@@ -97,6 +103,7 @@ export default function Show({
     incidents,
     settings,
     maintenance,
+    alerting,
     activity,
 }: Props) {
     useLive(['monitor', 'results', 'selected', 'timings', 'incidents', 'maintenance', 'activity']);
@@ -175,6 +182,21 @@ export default function Show({
                         )}
                     </h1>
                     <p className="mt-1 flex min-w-0 items-center gap-1.5 font-mono text-sm text-muted-foreground">
+                        {monitor.service && (
+                            <>
+                                <Link
+                                    href={`/services/${monitor.service.id}`}
+                                    aria-label={t('monitors.service.show', { name: monitor.service.name })}
+                                    className="flex max-w-[45%] min-w-0 shrink-0 items-center gap-1 rounded-sm font-sans text-foreground outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                >
+                                    <Boxes className="size-3.5 shrink-0 text-muted-foreground" />
+                                    <span className="truncate">{monitor.service.name}</span>
+                                </Link>
+                                <span aria-hidden className="text-subtle">
+                                    ·
+                                </span>
+                            </>
+                        )}
                         {monitor.group && (
                             <>
                                 <Link
@@ -241,9 +263,11 @@ export default function Show({
                     label={t('monitors.show.status')}
                     value={statusLabel(status)}
                     detail={
-                        monitor.status_changed_at
-                            ? t('monitors.show.since', { time: formatRelative(monitor.status_changed_at) })
-                            : undefined
+                        monitor.status_changed_at ? (
+                            <Time value={monitor.status_changed_at} format="relative">
+                                {(time) => t('monitors.show.since', { time })}
+                            </Time>
+                        ) : undefined
                     }
                 />
                 <Stat label={t('monitors.show.uptime')} value={uptime} />
@@ -352,6 +376,7 @@ export default function Show({
                 <aside className={cn('grid items-start gap-3', hasStretch && 'md:grid-cols-2')}>
                     <Timing timings={timings} />
                     <Incidents incidents={incidents} />
+                    <AlertingCard alerting={alerting} isAdmin={isAdmin} />
                     {activity && <Activity monitor={monitor} entries={activity} />}
                     <Details monitor={monitor} settings={settings} />
                 </aside>
@@ -602,7 +627,7 @@ function Incidents({ incidents }: { incidents: Incident[] }) {
                                 )}
                             </div>
                             <p className="pl-5 font-mono text-xs text-muted-foreground">
-                                <time dateTime={incident.started_at}>{formatDateTime(incident.started_at)}</time>
+                                <Time value={incident.started_at} />
                                 {incident.resolved_at && (
                                     <>
                                         {' · '}
@@ -615,6 +640,85 @@ function Incidents({ incidents }: { incidents: Incident[] }) {
                         </li>
                     ))}
                 </ul>
+            )}
+        </section>
+    );
+}
+
+interface Alerting {
+    automations: { id: string; name: string }[];
+    channels: { id: string; name: string; kind: ChannelKind }[];
+    all_channels: boolean;
+}
+
+/** Who hears of it when the monitor goes down: the automations that take it in and the channels they can reach. */
+function AlertingCard({ alerting, isAdmin }: { alerting: Alerting; isAdmin: boolean }) {
+    const isSilent = alerting.automations.length === 0;
+
+    return (
+        <section className="rounded-xl border bg-card">
+            <div className="flex items-baseline justify-between gap-4 border-b px-5 py-3">
+                <h2 className="text-sm font-semibold">{t('monitors.show.alerting.title')}</h2>
+                {isAdmin && (
+                    <Link
+                        href="/automations"
+                        className="rounded-sm text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                    >
+                        {t('monitors.show.alerting.manage')}
+                    </Link>
+                )}
+            </div>
+            {isSilent ? (
+                <p className="flex items-start gap-2 px-5 py-4 text-sm text-status-degraded">
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                    {t('monitors.show.alerting.silent')}
+                </p>
+            ) : (
+                <div className="grid gap-4 px-5 py-4 text-sm">
+                    <div className="grid gap-1.5">
+                        <h3 className="text-xs font-medium tracking-wide text-subtle uppercase">
+                            {t('monitors.show.alerting.automations')}
+                        </h3>
+                        <ul className="grid gap-1">
+                            {alerting.automations.map((automation) => (
+                                <li key={automation.id} className="truncate">
+                                    {isAdmin ? (
+                                        <Link href={`/automations/${automation.id}/edit`} className="hover:underline">
+                                            {automation.name}
+                                        </Link>
+                                    ) : (
+                                        automation.name
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                    <div className="grid gap-1.5">
+                        <h3 className="text-xs font-medium tracking-wide text-subtle uppercase">
+                            {t(
+                                alerting.all_channels
+                                    ? 'monitors.show.alerting.allChannels'
+                                    : 'monitors.show.alerting.ownChannels',
+                            )}
+                        </h3>
+                        {alerting.channels.length === 0 ? (
+                            <p className="text-status-degraded">{t('monitors.show.alerting.noChannels')}</p>
+                        ) : (
+                            <ul className="grid gap-1">
+                                {alerting.channels.map((channel) => {
+                                    const Icon = channelIcons[channel.kind];
+
+                                    return (
+                                        <li key={channel.id} className="flex min-w-0 items-center gap-2">
+                                            <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                                            <span className="truncate">{channel.name}</span>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        )}
+                    </div>
+                </div>
             )}
         </section>
     );
@@ -655,7 +759,7 @@ function Activity({ monitor, entries }: { monitor: MonitorSummary; entries: LogE
                                 </span>
                             </div>
                             <p className="truncate pl-5 font-mono text-xs text-muted-foreground">
-                                <time dateTime={entry.created_at}>{formatDateTime(entry.created_at)}</time>
+                                <Time value={entry.created_at} />
                                 {' · '}
                                 <span className="font-sans">{logActor(entry)}</span>
                             </p>
@@ -701,12 +805,19 @@ function Details({ monitor, settings }: { monitor: MonitorSummary; settings: Mon
                         {t('monitors.show.details.invertedValue')}
                     </Detail>
                 )}
+                {monitor.service && (
+                    <Detail label={t('monitors.show.details.service')}>
+                        <Link href={`/services/${monitor.service.id}`} className="hover:underline">
+                            {monitor.service.name}
+                        </Link>
+                    </Detail>
+                )}
                 {monitor.group && <Detail label={t('monitors.show.details.group')}>{monitor.group.name}</Detail>}
                 {monitor.environment && (
                     <Detail label={t('monitors.show.details.environment')}>{monitor.environment.name}</Detail>
                 )}
                 <Detail label={t('monitors.show.details.created')}>
-                    <time dateTime={settings.created_at}>{formatRelative(settings.created_at)}</time>
+                    <Time value={settings.created_at} format="relative" />
                 </Detail>
             </dl>
         </section>
@@ -720,15 +831,20 @@ function Certificate({ expiresAt, warningDays }: { expiresAt: string; warningDay
     const daysLeft = (new Date(expiresAt).getTime() - Date.now()) / 86_400_000;
 
     return (
-        <time
-            dateTime={expiresAt}
-            title={formatDateTime(expiresAt)}
+        <Time
+            value={expiresAt}
+            format="relative"
             className={cn(daysLeft < 0 ? 'text-status-down' : daysLeft < warningDays && 'text-status-degraded')}
         >
-            {t(daysLeft < 0 ? 'monitors.show.details.certificateExpired' : 'monitors.show.details.certificateValue', {
-                time: formatRelative(expiresAt),
-            })}
-        </time>
+            {(time) =>
+                t(
+                    daysLeft < 0
+                        ? 'monitors.show.details.certificateExpired'
+                        : 'monitors.show.details.certificateValue',
+                    { time },
+                )
+            }
+        </Time>
     );
 }
 
@@ -792,27 +908,5 @@ function PlannedMaintenance({ windows }: { windows: MonitorMaintenance[] }) {
                 </div>
             ))}
         </section>
-    );
-}
-
-function Stat({ label, value, detail }: { label: string; value: string; detail?: string }) {
-    const changes = useChangeCount(value);
-
-    return (
-        <div className="rounded-xl border bg-card px-5 py-4">
-            <dt className="text-xs font-medium tracking-wide text-subtle uppercase">{label}</dt>
-            <dd className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                <span
-                    key={changes}
-                    className={cn(
-                        'font-mono text-xl font-medium whitespace-nowrap tabular-nums',
-                        changes > 0 && 'inline-block motion-safe:animate-tick',
-                    )}
-                >
-                    {value}
-                </span>
-                {detail && <span className="truncate text-xs text-muted-foreground">{detail}</span>}
-            </dd>
-        </div>
     );
 }

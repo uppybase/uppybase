@@ -1,12 +1,20 @@
+import type { Clock } from '@/lib/format';
 import type { PublicMaintenance } from '@/types/maintenance';
 
 export type Role = 'admin' | 'viewer';
+
+export type StartPage = 'dashboard' | 'monitors' | 'services' | 'incidents';
 
 export interface AuthUser {
     id: string;
     name: string;
     email: string;
     role: Role;
+    /** The time zone times are shown in; absent or `null` follows the device. */
+    timezone?: string | null;
+    clock?: Clock;
+    /** Where signing in leads. */
+    start_page?: StartPage;
     /** Only on the Team page; whether two-factor authentication is on. */
     two_factor_confirmed_at?: string | null;
 }
@@ -80,6 +88,8 @@ export interface MonitorSummary {
     tags: import('@/types/tags').Tag[];
     group: MonitorGroup | null;
     environment: MonitorEnvironment | null;
+    /** The service the monitor plays a role in. */
+    service: { id: string; name: string } | null;
 }
 
 export type HttpMethod = 'GET' | 'HEAD' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -190,7 +200,7 @@ export interface Incident {
 
 /** An incident together with the monitor it happened on. */
 export interface IncidentSummary extends Incident {
-    monitor: Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target'>;
+    monitor: Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target' | 'paused'>;
 }
 
 /** One step in the story of an incident, oldest first. */
