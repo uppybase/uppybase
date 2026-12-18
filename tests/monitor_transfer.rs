@@ -492,15 +492,47 @@ async fn services_travel_with_the_monitors_they_name(app: Application) -> larave
                 }],
             },
             { "name": "Elsewhere", "roles": [{ "kind": "api", "monitors": [{ "name": "not here" }] }] },
+            { "name": "Shared", "roles": [{ "kind": "api", "monitors": [{ "name": "web-a" }] }] },
+            { "name": "Hollow", "roles": [{ "kind": "api", "monitors": [] }] },
+            { "name": "webshop", "roles": [{ "kind": "api", "monitors": [{ "name": "web-b" }] }] },
         ],
     });
+
+    app.post("/settings/import/preview")
+        .acting_as(&admin)
+        .from("/settings/import")
+        .json(&file)
+        .follow_redirects()
+        .await
+        .assert_inertia()
+        .flash("importServicesPreview.0.name", "Webshop")
+        .flash("importServicesPreview.0.verdict", "new")
+        .flash("importServicesPreview.1.verdict", "invalid")
+        .flash(
+            "importServicesPreview.1.problem",
+            "There is no monitor named \"not here\".",
+        )
+        .flash(
+            "importServicesPreview.2.problem",
+            "The monitor \"web-a\" is already part of another service.",
+        )
+        .flash(
+            "importServicesPreview.3.problem",
+            "Pick at least one monitor for this role.",
+        )
+        .flash("importServicesPreview.4.verdict", "exists");
+    app.assert_database_count("services", 0).await;
 
     app.post("/settings/import")
         .acting_as(&admin)
         .from("/settings/import")
         .json(&file)
+        .follow_redirects()
         .await
-        .assert_redirect();
+        .assert_inertia()
+        .flash("toast.key", "monitors_and_services_imported")
+        .flash("toast.name", "2")
+        .flash("toast.services", 1);
 
     app.assert_database_count("services", 1).await;
     app.assert_database_has("services", json!({ "name": "Webshop" })).await;

@@ -39,58 +39,77 @@ pub struct MonitorSettings {
 }
 
 impl MonitorSettings {
-    /// What makes these settings unusable, for callers whose input was not validated field by field.
-    pub fn problem(&self) -> Option<&'static str> {
+    /// The field that makes these settings unusable and why, for callers whose input was not validated field by field.
+    pub fn problem(&self) -> Option<(&'static str, &'static str)> {
         if !(20..=86_400).contains(&self.interval_seconds) {
-            return Some("The interval must be between 20 and 86400 seconds.");
+            return Some(("interval_seconds", "The interval must be between 20 and 86400 seconds."));
         }
 
         if !(1..=60).contains(&self.timeout_seconds) || self.timeout_seconds >= self.interval_seconds {
-            return Some("The timeout must be between 1 and 60 seconds and shorter than the interval.");
+            return Some((
+                "timeout_seconds",
+                "The timeout must be between 1 and 60 seconds and shorter than the interval.",
+            ));
         }
 
         if !(0..=10).contains(&self.retries) {
-            return Some("The retries must be between 0 and 10.");
+            return Some(("retries", "The retries must be between 0 and 10."));
         }
 
         if self
             .retry_interval_seconds
             .is_some_and(|seconds| !(10..=3600).contains(&seconds))
         {
-            return Some("The retry interval must be between 10 and 3600 seconds.");
+            return Some((
+                "retry_interval_seconds",
+                "The retry interval must be between 10 and 3600 seconds.",
+            ));
         }
 
         if self
             .degraded_after_ms
             .is_some_and(|milliseconds| !(1..=60_000).contains(&milliseconds))
         {
-            return Some("The slow response threshold must be between 1 and 60000 milliseconds.");
+            return Some((
+                "degraded_after_ms",
+                "The slow response threshold must be between 1 and 60000 milliseconds.",
+            ));
         }
 
         if self
             .certificate_warning_days
             .is_some_and(|days| !(1..=365).contains(&days))
         {
-            return Some("The certificate warning must be between 1 and 365 days.");
+            return Some((
+                "certificate_warning_days",
+                "The certificate warning must be between 1 and 365 days.",
+            ));
         }
 
         if self
             .reminder_minutes
             .is_some_and(|minutes| !(1..=10_080).contains(&minutes))
         {
-            return Some("The reminder must be between 1 and 10080 minutes.");
+            return Some(("reminder_minutes", "The reminder must be between 1 and 10080 minutes."));
         }
 
         if self.inverted && self.probe == Probe::Push {
-            return Some("A push monitor cannot be inverted.");
+            return Some(("inverted", "A push monitor cannot be inverted."));
         }
 
+        self.probe_problem().map(|problem| ("probe", problem))
+    }
+
+    fn probe_problem(&self) -> Option<&'static str> {
         match &self.probe {
             Probe::Http(http) => http_problem(http),
             Probe::Tcp { host, port } | Probe::Certificate { host, port, .. }
                 if host.trim().is_empty() || *port == 0 =>
             {
                 Some("The probe needs a host and a port.")
+            }
+            Probe::Certificate { min_days_remaining, .. } if !(0..=365).contains(min_days_remaining) => {
+                Some("The probe min_days_remaining must be between 0 and 365.")
             }
             Probe::Ping { host } | Probe::Dns { hostname: host, .. } if host.trim().is_empty() => {
                 Some("The probe needs a host.")
@@ -142,7 +161,7 @@ fn http_problem(http: &HttpProbe) -> Option<&'static str> {
         return Some("Every probe header needs a value.");
     }
 
-    if http.body.as_ref().is_some_and(|body| body.len() > 10_000) {
+    if http.body.as_ref().is_some_and(|body| body.chars().count() > 10_000) {
         return Some("The probe body may not be longer than 10000 characters.");
     }
 

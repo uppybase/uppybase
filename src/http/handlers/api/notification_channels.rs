@@ -68,7 +68,10 @@ pub async fn update(
     Valid(form): Valid<ChannelForm>,
 ) -> laravel::Result<Json<ChannelResource>> {
     let mut settings = form.settings();
-    settings.destination = settings.destination.filter(|destination| !destination.is_empty());
+    let kind = settings.kind;
+    settings.destination = settings
+        .destination
+        .filter(|destination| !destination.is_empty_for(kind));
 
     let channel = channel_actions::update(notification_channel, settings).await?;
     logs::record(Event::ChannelUpdated).on(&channel).await?;

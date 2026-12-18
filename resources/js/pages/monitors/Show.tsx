@@ -649,6 +649,8 @@ interface Alerting {
     automations: { id: string; name: string }[];
     channels: { id: string; name: string; kind: ChannelKind }[];
     all_channels: boolean;
+    /** Whether an automation alerts channels chosen in the automation itself. */
+    names_channels: boolean;
 }
 
 /** Who hears of it when the monitor goes down: the automations that take it in and the channels they can reach. */
@@ -702,7 +704,13 @@ function AlertingCard({ alerting, isAdmin }: { alerting: Alerting; isAdmin: bool
                             )}
                         </h3>
                         {alerting.channels.length === 0 ? (
-                            <p className="text-status-degraded">{t('monitors.show.alerting.noChannels')}</p>
+                            <p className={alerting.names_channels ? 'text-muted-foreground' : 'text-status-degraded'}>
+                                {t(
+                                    alerting.names_channels
+                                        ? 'monitors.show.alerting.namedChannels'
+                                        : 'monitors.show.alerting.noChannels',
+                                )}
+                            </p>
                         ) : (
                             <ul className="grid gap-1">
                                 {alerting.channels.map((channel) => {

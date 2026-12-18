@@ -28,6 +28,18 @@ fn alert_the_monitors_channels() -> Graph {
     chain.into_graph()
 }
 
+fn alert_channel(channel: &NotificationChannel) -> Graph {
+    let mut chain = Chain::default();
+    chain.add("trigger", NodeKind::MonitorDown, None);
+    chain.add(
+        "notify",
+        NodeKind::Notify,
+        Some(json!({ "targets": { "kind": "channels", "channel_ids": [channel.id] }, "message": null })),
+    );
+
+    chain.into_graph()
+}
+
 async fn draft_of(name: &str, graph: Graph) -> laravel::Result<Flow> {
     flows::create(NewFlow {
         name: name.into(),
@@ -965,6 +977,14 @@ async fn a_monitor_page_says_who_hears_of_an_outage(app: Application) -> laravel
         after["props"]["alerting"]["channels"],
         json!([{ "id": ops.id, "name": "Ops", "kind": "webhook" }])
     );
+    assert_eq!(after["props"]["alerting"]["names_channels"], json!(false));
+
+    let mut on_call = published("Call someone", alert_channel(&ops)).await?;
+    let named = page(&app, &viewer, &url).await;
+    assert_eq!(named["props"]["alerting"]["names_channels"], json!(true));
+    flows::enable(&mut on_call, false, None).await?;
+    let silenced = page(&app, &viewer, &url).await;
+    assert_eq!(silenced["props"]["alerting"]["names_channels"], json!(false));
 
     Ok(())
 }

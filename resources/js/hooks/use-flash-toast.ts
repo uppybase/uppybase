@@ -14,10 +14,13 @@ export function useFlashToast() {
             return;
         }
 
-        toast[flashed.kind](t(`toasts.${flashed.key}` as MessageKey, { name: flashed.name }), {
-            description: flashed.detail ?? undefined,
-            // Failures carry detail worth reading, so they stay until dismissed.
-            duration: flashed.kind === 'error' ? Infinity : flashed.kind === 'warning' ? 6000 : 4000,
-        });
+        toast[flashed.kind](
+            t(`toasts.${flashed.key}` as MessageKey, { name: flashed.name, services: flashed.services ?? 0 }),
+            {
+                description: flashed.detail ?? undefined,
+                // Failures carry detail worth reading, so they stay until dismissed.
+                duration: flashed.kind === 'error' ? Infinity : flashed.kind === 'warning' ? 6000 : 4000,
+            },
+        );
     }, [flashed]);
 }

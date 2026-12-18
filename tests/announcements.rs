@@ -151,6 +151,7 @@ async fn the_api_manages_announcements(app: Application) -> laravel::Result<()> 
         .assert_json_path("level", "critical")
         .assert_json_path("status_page_id", page.id.to_string())
         .assert_json_path("resolved_at", json!(null));
+    assert!(created.json().get("status_page").is_none());
     let id = created.json()["id"].as_str().unwrap().to_string();
 
     app.get(&url)

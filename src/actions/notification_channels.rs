@@ -123,19 +123,16 @@ async fn ensure_backup_fits(channel_id: Option<Uuid>, backup_id: Option<Uuid>) -
 }
 
 impl Destination {
-    pub fn is_empty(&self) -> bool {
-        [
-            &self.to,
-            &self.webhook_url,
-            &self.url,
-            &self.bot_token,
-            &self.chat_id,
-            &self.topic,
-            &self.access_token,
-            &self.routing_key,
-        ]
-        .iter()
-        .all(|field| field.is_none())
+    /// Whether none of the fields that count for this kind of channel were given.
+    pub fn is_empty_for(&self, kind: ChannelKind) -> bool {
+        match kind {
+            ChannelKind::Email => self.to.is_none(),
+            ChannelKind::Slack | ChannelKind::Discord | ChannelKind::Teams => self.webhook_url.is_none(),
+            ChannelKind::Telegram => self.bot_token.is_none() && self.chat_id.is_none(),
+            ChannelKind::Ntfy => self.url.is_none() && self.topic.is_none() && self.access_token.is_none(),
+            ChannelKind::Pagerduty => self.routing_key.is_none(),
+            ChannelKind::Webhook => self.url.is_none(),
+        }
     }
 
     fn config(self, kind: ChannelKind) -> laravel::Result<ChannelConfig> {
