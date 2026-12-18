@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use crate::actions::alerts::{Alert, Outage};
 use crate::automations::events::EventType;
-use crate::automations::graph::{MessageOverride, Targets};
+use crate::automations::graph::{Config, Graph, MessageOverride, Notify, Remind, Targets};
 use crate::automations::limits::Limits;
 use crate::automations::messages;
 use crate::automations::scope;
@@ -107,6 +107,27 @@ pub async fn channels(targets: &Targets, monitor: &Monitor) -> laravel::Result<V
                 .await
         }
     }
+}
+
+/// Whether a flow with this graph sends to channels chosen in the flow itself, at least one of them enabled.
+pub async fn names_enabled_channels(graph: &Graph) -> laravel::Result<bool> {
+    let mut named = Vec::new();
+
+    for node in &graph.nodes {
+        let targets = match node.kind().and_then(|kind| kind.parse(node).ok()) {
+            Some(Config::Notify(Notify { targets, .. }) | Config::Remind(Remind { targets, .. })) => targets,
+            _ => continue,
+        };
+
+        if let Targets::Channels { channel_ids } = targets {
+            named.extend(channel_ids);
+        }
+    }
+
+    NotificationChannel::query()
+        .filter(NotificationChannel::enabled.eq(true) & NotificationChannel::id.is_in(named))
+        .exists()
+        .await
 }
 
 /// The enabled channels that were sent anything about an incident.

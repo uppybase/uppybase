@@ -172,6 +172,10 @@ impl MonitorInput {
     // Responses leave a probe's secrets out, so a probe sent back without them keeps the stored ones...
     fn settings(self, stored: Option<&Probe>) -> laravel::Result<MonitorSettings> {
         let probe = match stored {
+            // Without this the new login would be stored, and sent, with no password at all...
+            Some(stored) if self.probe.drops_password_of(stored) => {
+                invalid!("probe.auth.password".to_string() => "Send the password again when the username changes.")
+            }
             Some(stored) => self.probe.keeping_secrets_of(stored),
             None => self.probe,
         };
@@ -200,8 +204,8 @@ impl MonitorInput {
             notification_channel_ids: self.notification_channel_ids,
         };
 
-        if let Some(problem) = settings.problem() {
-            invalid!(probe => problem);
+        if let Some((field, problem)) = settings.problem() {
+            invalid!(field.to_string() => problem);
         }
 
         Ok(settings)

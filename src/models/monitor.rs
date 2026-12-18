@@ -215,6 +215,21 @@ impl Probe {
         })
     }
 
+    /// Whether this probe logs in under another username than `stored` without saying the password that goes with it.
+    pub fn drops_password_of(&self, stored: &Probe) -> bool {
+        let (Probe::Http(http), Probe::Http(stored)) = (self, stored) else {
+            return false;
+        };
+
+        matches!(
+            (&http.auth, &stored.auth),
+            (
+                Some(HttpAuth::Basic { username, password: None }),
+                Some(HttpAuth::Basic { username: known, password: Some(_) }),
+            ) if username != known
+        )
+    }
+
     /// Fills the secrets this probe leaves out from `stored`, so a probe read without them can be sent back as it is.
     pub fn keeping_secrets_of(self, stored: &Probe) -> Probe {
         let (Probe::Http(mut http), Probe::Http(stored)) = (self.clone(), stored) else {

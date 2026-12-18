@@ -454,11 +454,101 @@ async fn probe_secrets_are_never_returned_and_survive_an_update_that_omits_them(
             .assert_unprocessable();
     }
 
+    for (field, body) in [
+        ("interval_seconds", json!({ "interval_seconds": 5 })),
+        ("timeout_seconds", json!({ "timeout_seconds": 90 })),
+        ("retries", json!({ "retries": 11 })),
+        ("reminder_minutes", json!({ "reminder_minutes": 0 })),
+        (
+            "probe",
+            json!({ "probe": { "type": "certificate", "host": "example.com", "port": 443, "min_days_remaining": 900 } }),
+        ),
+    ] {
+        let mut input = json!({ "name": "Broken", "probe": { "type": "ping", "host": "example.com" } });
+        input.as_object_mut().unwrap().extend(body.as_object().unwrap().clone());
+
+        app.post("/api/v1/monitors")
+            .token(&token)
+            .json(input)
+            .await
+            .assert_unprocessable()
+            .assert_invalid(&[field]);
+    }
+
+    // The limit on a body counts characters, however many bytes each takes.
+    app.post("/api/v1/monitors")
+        .token(&token)
+        .json(json!({
+            "name": "Accents",
+            "probe": { "type": "http", "url": "https://example.com", "method": "POST", "body": "é".repeat(10_000) },
+        }))
+        .await
+        .assert_created();
+
     app.post("/api/v1/monitors")
         .token(&token)
         .json(json!({ "name": "Heartbeat", "probe": { "type": "push" }, "inverted": true }))
         .await
         .assert_unprocessable();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn another_username_needs_its_password(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let token = token_for(&user).await?;
+    let body = |auth: serde_json::Value| {
+        json!({
+            "name": "Intranet",
+            "probe": { "type": "http", "url": "https://example.com", "auth": auth },
+        })
+    };
+    let created = app
+        .post("/api/v1/monitors")
+        .token(&token)
+        .json(body(
+            json!({ "type": "basic", "username": "ada", "password": "hunter2" }),
+        ))
+        .await;
+    created.assert_created();
+    let url = format!("/api/v1/monitors/{}", created.json()["id"].as_str().unwrap());
+    let stored = async || -> laravel::Result<Option<HttpAuth>> {
+        match &*Monitor::query().first_or_fail().await?.probe {
+            Probe::Http(http) => Ok(http.auth.clone()),
+            _ => panic!("not an http probe"),
+        }
+    };
+    let login = |username: &str, password: &str| {
+        Some(HttpAuth::Basic {
+            username: username.into(),
+            password: Some(password.into()),
+        })
+    };
+
+    app.put(&url)
+        .token(&token)
+        .json(body(json!({ "type": "basic", "username": "grace" })))
+        .await
+        .assert_unprocessable()
+        .assert_invalid(&["probe.auth.password"]);
+    assert_eq!(stored().await?, login("ada", "hunter2"));
+
+    app.put(&url)
+        .token(&token)
+        .json(body(json!({ "type": "basic", "username": "ada" })))
+        .await
+        .assert_ok();
+    assert_eq!(stored().await?, login("ada", "hunter2"));
+
+    app.put(&url)
+        .token(&token)
+        .json(body(
+            json!({ "type": "basic", "username": "grace", "password": "cobol" }),
+        ))
+        .await
+        .assert_ok();
+    assert_eq!(stored().await?, login("grace", "cobol"));
 
     Ok(())
 }
