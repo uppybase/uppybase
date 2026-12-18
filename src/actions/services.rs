@@ -9,7 +9,8 @@ use serde::Serialize;
 use crate::actions::groups;
 use crate::actions::maintenance::Maintenance;
 use crate::models::{
-    DisplayStatus, Impact, Monitor, Requirement, RoleKind, Service, ServiceRole, ServiceRoleMember, ServiceStatus,
+    DisplayStatus, Impact, Monitor, Requirement, RoleKind, Service, ServiceDependency, ServiceRole, ServiceRoleMember,
+    ServiceStatus,
 };
 
 /// Everything a person or API client chooses about a service.
@@ -18,6 +19,14 @@ pub struct ServiceSettings {
     /// A blank name means no group.
     pub group: Option<String>,
     pub roles: Vec<RoleSettings>,
+    pub dependencies: Vec<DependencySettings>,
+}
+
+/// Another service this one needs.
+pub struct DependencySettings {
+    pub service_id: Uuid,
+    /// Left out, the service cannot do without the other.
+    pub impact: Option<Impact>,
 }
 
 pub struct RoleSettings {
@@ -51,6 +60,8 @@ pub async fn create(settings: ServiceSettings) -> laravel::Result<Service> {
         role.save(&service, None, position).await?;
     }
 
+    depend(&service, settings.dependencies).await?;
+
     Ok(service)
 }
 
@@ -78,6 +89,8 @@ pub async fn update(mut service: Service, settings: ServiceSettings) -> laravel:
     for removed in existing {
         removed.delete().await?;
     }
+
+    depend(&service, settings.dependencies).await?;
 
     Ok(service)
 }
@@ -199,7 +212,7 @@ impl ServiceSettings {
             role.check(index, &taken).await?;
         }
 
-        Ok(())
+        check_dependencies(service_id, &self.dependencies).await
     }
 }
 
@@ -300,6 +313,78 @@ impl RoleSettings {
 
         Ok(())
     }
+}
+
+/// Makes the service depend on exactly these services, when they can be depended on.
+pub async fn set_dependencies(service: &Service, dependencies: Vec<DependencySettings>) -> laravel::Result<()> {
+    check_dependencies(Some(service.id), &dependencies).await?;
+
+    depend(service, dependencies).await
+}
+
+async fn check_dependencies(service_id: Option<Uuid>, dependencies: &[DependencySettings]) -> laravel::Result<()> {
+    if dependencies.is_empty() {
+        return Ok(());
+    }
+
+    let services = Service::all().await?;
+    let links = links().await?;
+
+    for (index, dependency) in dependencies.iter().enumerate() {
+        if Some(dependency.service_id) == service_id {
+            invalid!(format!("depends_on.{index}") => "A service cannot depend on itself.");
+        }
+
+        if dependencies[..index]
+            .iter()
+            .any(|earlier| earlier.service_id == dependency.service_id)
+        {
+            invalid!(format!("depends_on.{index}") => "This service is listed twice.");
+        }
+
+        let Some(other) = services.iter().find(|service| service.id == dependency.service_id) else {
+            invalid!(format!("depends_on.{index}") => "This service no longer exists.");
+        };
+
+        if service_id.is_some_and(|id| needs(&links, other.id, id)) {
+            invalid!(
+                format!("depends_on.{index}") => format!("{} already depends on this service, so this would make a circle.", other.name)
+            );
+        }
+    }
+
+    Ok(())
+}
+
+async fn depend(service: &Service, dependencies: Vec<DependencySettings>) -> laravel::Result<()> {
+    ServiceDependency::query()
+        .filter(ServiceDependency::service_id.eq(service.id))
+        .delete()
+        .await?;
+
+    for dependency in dependencies {
+        create!(ServiceDependency {
+            service_id: service.id,
+            depends_on_service_id: dependency.service_id,
+            impact: dependency.impact.unwrap_or(Impact::Critical),
+        })
+        .await?;
+    }
+
+    Ok(())
+}
+
+async fn links() -> laravel::Result<Vec<Link>> {
+    let dependencies = ServiceDependency::all().await?;
+
+    Ok(dependencies
+        .iter()
+        .map(|dependency| Link {
+            service: dependency.service_id,
+            depends_on: dependency.depends_on_service_id,
+            impact: dependency.impact,
+        })
+        .collect())
 }
 
 async fn monitors_in_other_services(service_id: Option<Uuid>) -> laravel::Result<HashSet<Uuid>> {
@@ -409,4 +494,211 @@ pub fn states<'a>(
     let status = status(states.iter().map(|(role, state)| (role.impact, state.status)));
 
     (states, status)
+}
+
+/// One service needing another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Link {
+    pub service: Uuid,
+    pub depends_on: Uuid,
+    pub impact: Impact,
+}
+
+/// How a service reads once the services it depends on are counted in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reading {
+    /// What its own roles say.
+    pub own: ServiceStatus,
+    pub status: ServiceStatus,
+    /// The service at the start of the chain that makes this one read worse than its own roles do.
+    pub cause: Option<Uuid>,
+}
+
+/// Whether `from` needs `to`, directly or through other services.
+pub fn needs(links: &[Link], from: Uuid, to: Uuid) -> bool {
+    let mut seen = HashSet::new();
+    let mut open = vec![from];
+
+    while let Some(service) = open.pop() {
+        if service == to {
+            return true;
+        }
+
+        if seen.insert(service) {
+            open.extend(
+                links
+                    .iter()
+                    .filter(|link| link.service == service)
+                    .map(|link| link.depends_on),
+            );
+        }
+    }
+
+    false
+}
+
+/// What a service passes on to one that depends on it. Only trouble visitors notice travels: a service that is at
+/// risk, paused or under maintenance leaves the others alone. A degraded one degrades at most, so along a chain the
+/// lightest link decides.
+fn passed_on(status: ServiceStatus, impact: Impact) -> Option<ServiceStatus> {
+    match (status, impact) {
+        (ServiceStatus::Down, Impact::Critical) => Some(ServiceStatus::Down),
+        (ServiceStatus::Down, Impact::Supporting) | (ServiceStatus::Degraded, _) => Some(ServiceStatus::Degraded),
+        _ => None,
+    }
+}
+
+/// Every service's reading, from what their own roles say and who depends on whom. Of several services that hurt
+/// one equally, the first link names the cause.
+pub fn readings(own: &HashMap<Uuid, ServiceStatus>, links: &[Link]) -> HashMap<Uuid, Reading> {
+    let mut readings = HashMap::new();
+
+    for service in own.keys() {
+        read(*service, own, links, &mut readings, &mut Vec::new());
+    }
+
+    readings
+}
+
+/// A circle cannot be saved. Should one exist anyway, the link that closes it is left out, so nobody is silenced by
+/// a service that in turn waits for them.
+fn read(
+    service: Uuid,
+    own: &HashMap<Uuid, ServiceStatus>,
+    links: &[Link],
+    readings: &mut HashMap<Uuid, Reading>,
+    path: &mut Vec<Uuid>,
+) -> Reading {
+    if let Some(reading) = readings.get(&service) {
+        return *reading;
+    }
+
+    let status = own.get(&service).copied().unwrap_or(ServiceStatus::Pending);
+    let mut reading = Reading {
+        own: status,
+        status,
+        cause: None,
+    };
+
+    path.push(service);
+
+    for link in links.iter().filter(|link| link.service == service) {
+        if path.contains(&link.depends_on) {
+            continue;
+        }
+
+        let other = read(link.depends_on, own, links, readings, path);
+
+        if let Some(passed) = passed_on(other.status, link.impact).filter(|passed| *passed > reading.status) {
+            reading.status = passed;
+            reading.cause = Some(other.cause.unwrap_or(link.depends_on));
+        }
+    }
+
+    path.pop();
+    readings.insert(service, reading);
+
+    reading
+}
+
+/// Another service as one end of a dependency sees it.
+#[derive(Clone, Serialize)]
+pub struct Neighbour {
+    pub id: Uuid,
+    pub name: String,
+    pub impact: Impact,
+    pub status: ServiceStatus,
+}
+
+/// Every service with how it reads, and who depends on whom.
+pub struct Overview {
+    pub services: Vec<Service>,
+    links: Vec<Link>,
+    readings: HashMap<Uuid, Reading>,
+}
+
+pub async fn overview(maintenance: &Maintenance) -> laravel::Result<Overview> {
+    let services = all().await?;
+    let own = services
+        .iter()
+        .map(|service| (service.id, states(service, maintenance).1))
+        .collect();
+    let name_of = |id: Uuid| {
+        services
+            .iter()
+            .find(|service| service.id == id)
+            .map(|service| service.name.to_lowercase())
+    };
+    let mut links = links().await?;
+    // By name, so the same service is named as the cause on every read.
+    links.sort_by_cached_key(|link| name_of(link.depends_on));
+    let readings = readings(&own, &links);
+
+    Ok(Overview {
+        services,
+        links,
+        readings,
+    })
+}
+
+impl Overview {
+    pub fn service(&self, id: Uuid) -> Option<&Service> {
+        self.services.iter().find(|service| service.id == id)
+    }
+
+    pub fn reading(&self, id: Uuid) -> Reading {
+        self.readings.get(&id).copied().unwrap_or(Reading {
+            own: ServiceStatus::Pending,
+            status: ServiceStatus::Pending,
+            cause: None,
+        })
+    }
+
+    pub fn cause(&self, id: Uuid) -> Option<ServiceRef> {
+        let cause = self.reading(id).cause?;
+
+        Some(ServiceRef {
+            id: cause,
+            name: self.name(cause).to_owned(),
+        })
+    }
+
+    /// The services this one needs, by name.
+    pub fn depends_on(&self, id: Uuid) -> Vec<Neighbour> {
+        self.neighbours(|link| (link.service == id).then_some(link.depends_on))
+    }
+
+    /// The services that need this one, by name.
+    pub fn used_by(&self, id: Uuid) -> Vec<Neighbour> {
+        self.neighbours(|link| (link.depends_on == id).then_some(link.service))
+    }
+
+    /// Whether `from` needs `to`, directly or through other services.
+    pub fn needs(&self, from: Uuid, to: Uuid) -> bool {
+        needs(&self.links, from, to)
+    }
+
+    fn neighbours(&self, other: impl Fn(&Link) -> Option<Uuid>) -> Vec<Neighbour> {
+        let mut neighbours: Vec<Neighbour> = self
+            .links
+            .iter()
+            .filter_map(|link| {
+                let id = other(link)?;
+
+                Some(Neighbour {
+                    id,
+                    name: self.name(id).to_owned(),
+                    impact: link.impact,
+                    status: self.reading(id).status,
+                })
+            })
+            .collect();
+        neighbours.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
+
+        neighbours
+    }
+
+    fn name(&self, id: Uuid) -> &str {
+        self.service(id).map_or("", |service| service.name.as_str())
+    }
 }

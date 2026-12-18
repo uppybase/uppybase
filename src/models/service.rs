@@ -60,6 +60,16 @@ pub struct ServiceRoleMember {
     pub monitor: BelongsTo<Monitor>,
 }
 
+/// One service needing another, such as a webshop its database. It is kept with the service that depends.
+#[model]
+pub struct ServiceDependency {
+    pub id: Uuid,
+    pub service_id: Uuid,
+    pub depends_on_service_id: Uuid,
+    /// What the other service being down means for this one.
+    pub impact: Impact,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum RoleKind {
@@ -126,7 +136,7 @@ impl RoleKind {
     }
 }
 
-/// What a role being down means for its service.
+/// What a role, or a service this one depends on, being down means for the service.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum Impact {

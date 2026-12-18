@@ -45,8 +45,8 @@ pub use notification_channel::{
 };
 pub use recorded_event::RecordedEvent;
 pub use service::{
-    Impact, Requirement, RoleKind, Service, ServiceFactory, ServiceRole, ServiceRoleFactory, ServiceRoleMember,
-    ServiceStatus,
+    Impact, Requirement, RoleKind, Service, ServiceDependency, ServiceFactory, ServiceRole, ServiceRoleFactory,
+    ServiceRoleMember, ServiceStatus,
 };
 pub use status_page::{PagePlacement, PageTheme, StatusPage, StatusPageFactory};
 pub use tag::{Tag, TagColor, TagFactory};

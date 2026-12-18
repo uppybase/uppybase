@@ -18,16 +18,17 @@ import { AppLayout } from '@/layouts/app-layout';
 import { FormPage } from '@/layouts/form-page';
 import { t } from '@/lib/i18n';
 import type { MonitorGroup } from '@/types';
-import type { KindOption, ServiceData, ServiceMonitorOption } from '@/types/services';
+import type { KindOption, ServiceData, ServiceMonitorOption, ServiceOption } from '@/types/services';
 
 interface Props {
     service: ServiceData & { id: string };
     monitors: ServiceMonitorOption[];
+    services: ServiceOption[];
     groupOptions: MonitorGroup[];
     kinds: KindOption[];
 }
 
-export default function Edit({ service, monitors, groupOptions, kinds }: Props) {
+export default function Edit({ service, monitors, services, groupOptions, kinds }: Props) {
     return (
         <FormPage title={t('services.edit_.title')} back={{ href: `/services/${service.id}`, label: service.name }}>
             <div className="grid gap-6">
@@ -35,6 +36,7 @@ export default function Edit({ service, monitors, groupOptions, kinds }: Props) 
                     key={service.id}
                     service={service}
                     monitors={monitors}
+                    services={services}
                     groupOptions={groupOptions}
                     kinds={kinds}
                     submitLabel={t('services.edit_.submit')}

@@ -59,7 +59,7 @@ interface Props {
     events: Event[];
     maintenance: MaintenanceAhead[];
     /** The services that are not simply up, most alarming first. */
-    services: { id: string; name: string; status: ServiceStatus }[];
+    services: { id: string; name: string; status: ServiceStatus; cause: { id: string; name: string } | null }[];
 }
 
 const countOrder: DisplayStatus[] = ['up', 'degraded', 'down', 'maintenance', 'pending', 'paused'];
@@ -167,6 +167,11 @@ export default function Show({
                                         >
                                             {service.name}
                                         </Link>
+                                        {service.cause && (
+                                            <span className="text-xs text-muted-foreground">
+                                                {t('services.dependencies.because')} {service.cause.name}
+                                            </span>
+                                        )}
                                         <ServiceStatusLabel status={service.status} className="text-xs" />
                                     </li>
                                 ))}

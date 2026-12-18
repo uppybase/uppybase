@@ -25,6 +25,7 @@ import type {
     RoleKind,
     ServiceData,
     ServiceMonitorOption,
+    ServiceOption,
 } from '@/types/services';
 
 /** Matches the longest name the server accepts for a service, a role or a group. */
@@ -35,13 +36,19 @@ const FILTER_FROM = 8;
 interface Props {
     service: ServiceData;
     monitors: ServiceMonitorOption[];
+    services: ServiceOption[];
     groupOptions: MonitorGroup[];
     kinds: KindOption[];
     submitLabel: string;
 }
 
-export function ServiceForm({ service, monitors, groupOptions, kinds, submitLabel }: Props) {
-    const form = useForm<ServiceData>({ name: service.name, group: service.group, roles: service.roles });
+export function ServiceForm({ service, monitors, services, groupOptions, kinds, submitLabel }: Props) {
+    const form = useForm<ServiceData>({
+        name: service.name,
+        group: service.group,
+        roles: service.roles,
+        depends_on: service.depends_on,
+    });
     const { data } = form;
     const errors = form.errors as Record<string, string | undefined>;
     const cancelHref = service.id ? `/services/${service.id}` : '/services';
@@ -139,6 +146,74 @@ export function ServiceForm({ service, monitors, groupOptions, kinds, submitLabe
                     </Button>
                 </div>
             </Section>
+
+            {services.length > 0 && (
+                <Section title={t('services.form.dependsOn')} description={t('services.form.dependsOnHint')}>
+                    <ul className="grid gap-1 rounded-md border p-1">
+                        {services.map((other) => {
+                            const index = data.depends_on.findIndex((chosen) => chosen.id === other.id);
+                            const chosen = data.depends_on[index];
+                            const error = errors[`depends_on.${index}`];
+
+                            return (
+                                <li key={other.id} className="rounded-md px-2 hover:bg-accent">
+                                    <div className="flex flex-wrap items-center gap-x-3">
+                                        <label
+                                            className={cn(
+                                                'flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2',
+                                                other.needs_this && 'cursor-not-allowed opacity-60',
+                                            )}
+                                        >
+                                            <Checkbox
+                                                checked={Boolean(chosen)}
+                                                disabled={other.needs_this && !chosen}
+                                                onCheckedChange={(checked) =>
+                                                    form.setData(
+                                                        'depends_on',
+                                                        checked === true
+                                                            ? [...data.depends_on, { id: other.id, impact: 'critical' }]
+                                                            : data.depends_on.filter((item) => item.id !== other.id),
+                                                    )
+                                                }
+                                            />
+                                            <span className="truncate text-sm font-medium">{other.name}</span>
+                                            {other.needs_this && (
+                                                <span className="shrink-0 text-xs text-subtle">
+                                                    {t('services.form.needsThis')}
+                                                </span>
+                                            )}
+                                        </label>
+                                        {chosen && (
+                                            <div className="flex flex-wrap items-center gap-2 pb-2 sm:pb-0">
+                                                <span className="text-xs text-muted-foreground">
+                                                    {t('services.form.dependencyImpact')}
+                                                </span>
+                                                <Segmented<Impact>
+                                                    label={t('services.form.dependencyImpactFor', { name: other.name })}
+                                                    value={chosen.impact}
+                                                    options={[
+                                                        { value: 'critical', label: t('services.status.down') },
+                                                        { value: 'supporting', label: t('services.status.degraded') },
+                                                    ]}
+                                                    onChange={(impact) =>
+                                                        form.setData(
+                                                            'depends_on',
+                                                            data.depends_on.map((item) =>
+                                                                item.id === other.id ? { ...item, impact } : item,
+                                                            ),
+                                                        )
+                                                    }
+                                                />
+                                            </div>
+                                        )}
+                                    </div>
+                                    {error && <p className="pb-2 text-sm text-destructive">{error}</p>}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </Section>
+            )}
 
             {environments.length > 1 && (
                 <p

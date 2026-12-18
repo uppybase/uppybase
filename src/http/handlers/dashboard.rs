@@ -224,15 +224,21 @@ async fn maintenance_ahead() -> laravel::Result<Vec<Value>> {
 
 /// The services that are not simply up, most alarming first. A paused or unchecked service asks for nothing.
 async fn services_needing_attention(maintenance: &Maintenance) -> laravel::Result<Vec<Value>> {
-    let mut services: Vec<(ServiceStatus, Value)> = services::all()
-        .await?
+    let overview = services::overview(maintenance).await?;
+    let mut services: Vec<(ServiceStatus, Value)> = overview
+        .services
         .iter()
-        .map(|service| (service, services::states(service, maintenance).1))
+        .map(|service| (service, overview.reading(service.id).status))
         .filter(|(_, status)| *status > ServiceStatus::Paused)
         .map(|(service, status)| {
             (
                 status,
-                json!({ "id": service.id, "name": service.name, "status": status }),
+                json!({
+                    "id": service.id,
+                    "name": service.name,
+                    "status": status,
+                    "cause": overview.cause(service.id),
+                }),
             )
         })
         .collect();

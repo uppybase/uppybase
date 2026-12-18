@@ -3,8 +3,9 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::actions::maintenance;
 use crate::actions::monitors::{self, MonitorSettings};
-use crate::actions::services::{self, MemberSettings, RoleSettings, ServiceSettings};
+use crate::actions::services::{self, DependencySettings, MemberSettings, RoleSettings, ServiceSettings};
 use crate::actions::tags::TagChoice;
 use crate::models::{
     HttpAuth, Impact, Monitor, NotificationChannel, Probe, ProbeKind, Requirement, RoleKind, ServiceRoleMember, Tag,
@@ -31,6 +32,15 @@ struct ExportedService {
     #[serde(default)]
     group: Option<String>,
     roles: Vec<ExportedRole>,
+    #[serde(default)]
+    depends_on: Vec<ExportedDependency>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExportedDependency {
+    name: String,
+    #[serde(default)]
+    impact: Option<Impact>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -201,9 +211,10 @@ pub async fn export() -> laravel::Result<Export> {
 }
 
 async fn exported_services() -> laravel::Result<Vec<ExportedService>> {
-    let services = services::all().await?;
+    let overview = services::overview(&maintenance::current().await?).await?;
 
-    Ok(services
+    Ok(overview
+        .services
         .iter()
         .map(|service| {
             let mut roles: Vec<_> = service.roles.iter().collect();
@@ -231,6 +242,14 @@ async fn exported_services() -> laravel::Result<Vec<ExportedService>> {
                             .collect(),
                     })
                     .collect(),
+                depends_on: overview
+                    .depends_on(service.id)
+                    .into_iter()
+                    .map(|other| ExportedDependency {
+                        name: other.name,
+                        impact: Some(other.impact),
+                    })
+                    .collect(),
             }
         })
         .collect())
@@ -239,9 +258,10 @@ async fn exported_services() -> laravel::Result<Vec<ExportedService>> {
 /// Creates the services of a file whose monitors are all here, and says how many that were.
 ///
 /// A service is skipped when its name is taken, or when one of its monitors is missing, shares its name with another
-/// monitor, or already sits in a service: a half-built service would report a wrong status.
+/// monitor, or already sits in a service: a half-built service would report a wrong status. What a service depends
+/// on is tied up once all of them exist, leaving out any service that is not here.
 pub async fn import_services(entries: Vec<Value>) -> laravel::Result<usize> {
-    let mut imported = 0;
+    let mut imported = Vec::new();
 
     for entry in entries {
         let Ok(service) = serde_json::from_value::<ExportedService>(entry) else {
@@ -259,15 +279,32 @@ pub async fn import_services(entries: Vec<Value>) -> laravel::Result<usize> {
             name: service.name,
             group: service.group,
             roles,
+            dependencies: Vec::new(),
         };
 
         // Whatever else the form would refuse is skipped the same way.
-        if services::create(settings).await.is_ok() {
-            imported += 1;
+        if let Ok(created) = services::create(settings).await {
+            imported.push((created, service.depends_on));
         }
     }
 
-    Ok(imported)
+    for (service, depends_on) in &imported {
+        let mut dependencies = Vec::new();
+
+        for other in depends_on {
+            if let Some(found) = services::named(&other.name).await? {
+                dependencies.push(DependencySettings {
+                    service_id: found.id,
+                    impact: other.impact,
+                });
+            }
+        }
+
+        // A file that asks for a circle or names a service twice keeps the service and loses these links.
+        let _ = services::set_dependencies(service, dependencies).await;
+    }
+
+    Ok(imported.len())
 }
 
 async fn role_settings(roles: Vec<ExportedRole>) -> laravel::Result<Option<Vec<RoleSettings>>> {

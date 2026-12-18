@@ -44,6 +44,7 @@ A service bundles the monitors that keep one thing running, so you see whether t
 - **Roles**, such as front door, load balancer, app server, database, queue or workers, each played by one or more monitors.
 - **Redundancy per role**: one monitor is enough, more than half, a number you choose, or all of them. One of two web servers going down leaves the service up, but **at risk**.
 - **Critical or supporting**: a critical role that is down takes the service down, a supporting one only makes it **degraded**.
+- **Dependencies between services**: say that the webshop needs the database. When the database goes down, the webshop reads as down *because of* the database, also through several steps, so you see where to look.
 - **One place to act**: see which role is in trouble, check every monitor again, pause the service or plan maintenance for it.
 
 A service shows a status. Incidents, uptime and alerts are still per monitor.

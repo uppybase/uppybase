@@ -9,7 +9,9 @@ use serde_json::{Value, json};
 
 use crate::actions::logs::{self, Event, Subject};
 use crate::actions::maintenance::{self, Maintenance};
-use crate::actions::services::{self, MemberSettings, RoleSettings, RoleState, ServiceSettings};
+use crate::actions::services::{
+    self, DependencySettings, MemberSettings, Neighbour, Overview, RoleSettings, RoleState, ServiceRef, ServiceSettings,
+};
 use crate::http::toast;
 use crate::models::{
     DisplayStatus, Impact, Incident, LogEntry, Monitor, MonitorGroup, ProbeKind, Requirement, RoleKind, Service,
@@ -29,6 +31,16 @@ pub struct ServiceForm {
     #[serde(default)]
     #[validate(max_items(50))]
     roles: Vec<RoleForm>,
+    /// The other services this one needs.
+    #[serde(default)]
+    #[validate(max_items(50))]
+    depends_on: Vec<DependencyForm>,
+}
+
+#[laravel::input]
+pub struct DependencyForm {
+    id: Uuid,
+    impact: Option<Impact>,
 }
 
 #[laravel::input]
@@ -67,6 +79,12 @@ pub struct ServiceSummary {
     pub name: String,
     pub group: Option<String>,
     pub status: ServiceStatus,
+    /// What its own roles say, before the services it depends on are counted in.
+    pub own_status: ServiceStatus,
+    /// The service at the start of the chain that makes this one read worse than its own roles do.
+    pub cause: Option<ServiceRef>,
+    pub depends_on: Vec<Neighbour>,
+    pub used_by: Vec<Neighbour>,
     /// Whether every monitor in the service is paused.
     pub paused: bool,
     /// The environments its monitors run in; more than one usually means a monitor ended up in the wrong service.
@@ -102,8 +120,9 @@ pub struct MemberSummary {
 
 impl ServiceSummary {
     /// Expects the service's group, roles and their monitors to be loaded.
-    pub fn new(service: &Service, maintenance: &Maintenance) -> Self {
-        let (states, status) = services::states(service, maintenance);
+    pub fn new(service: &Service, maintenance: &Maintenance, overview: &Overview) -> Self {
+        let (states, _) = services::states(service, maintenance);
+        let reading = overview.reading(service.id);
         let monitors = || {
             service
                 .roles
@@ -118,7 +137,11 @@ impl ServiceSummary {
             id: service.id,
             name: service.name.clone(),
             group: service.group.as_ref().map(|group| group.name.clone()),
-            status,
+            status: reading.status,
+            own_status: reading.own,
+            cause: overview.cause(service.id),
+            depends_on: overview.depends_on(service.id),
+            used_by: overview.used_by(service.id),
             paused: monitors().next().is_some() && monitors().all(|monitor| monitor.paused),
             environments: environments.into_iter().collect(),
             roles: states
@@ -126,6 +149,16 @@ impl ServiceSummary {
                 .map(|(role, state)| RoleSummary::new(role, state, maintenance))
                 .collect(),
         }
+    }
+}
+
+impl ServiceSummary {
+    /// One service, read next to every other so its dependencies count.
+    pub async fn load(service: &Service, maintenance: &Maintenance) -> laravel::Result<Self> {
+        let overview = services::overview(maintenance).await?;
+        let service = overview.service(service.id).ok_or_else(|| laravel::abort(404))?;
+
+        Ok(Self::new(service, maintenance, &overview))
     }
 }
 
@@ -160,27 +193,28 @@ impl RoleSummary {
     }
 }
 
-/// Services with a problem come first, so nobody scrolls past healthy ones to find the outage.
+/// Services with a problem come first, so nobody scrolls past healthy ones to find the outage. Among equals the
+/// one that is the cause comes before the ones it drags along.
 pub async fn index() -> laravel::Result<Page> {
     let maintenance = maintenance::current().await?;
-    let mut services: Vec<ServiceSummary> = services::all()
-        .await?
+    let overview = services::overview(&maintenance).await?;
+    let mut services: Vec<ServiceSummary> = overview
+        .services
         .iter()
-        .map(|service| ServiceSummary::new(service, &maintenance))
+        .map(|service| ServiceSummary::new(service, &maintenance, &overview))
         .collect();
-    services.sort_by_key(|service| std::cmp::Reverse(service.status));
+    services.sort_by_key(|service| (std::cmp::Reverse(service.status), service.cause.is_some()));
 
     Ok(inertia::render("services/Index", props! { services }))
 }
 
-pub async fn show(Authenticated(user): Authenticated<User>, mut service: Service) -> laravel::Result<Page> {
-    services::load(&mut service).await?;
+pub async fn show(Authenticated(user): Authenticated<User>, service: Service) -> laravel::Result<Page> {
     let maintenance = maintenance::current().await?;
 
     Ok(inertia::render(
         "services/Show",
         props! {
-            service => ServiceSummary::new(&service, &maintenance),
+            service => ServiceSummary::load(&service, &maintenance).await?,
             incidents => open_incidents(&service).await?,
             activity => activity(&user, &service).await?,
         },
@@ -215,8 +249,14 @@ pub async fn create(Query(query): Query<CreateQuery>) -> laravel::Result<Page> {
     Ok(inertia::render(
         "services/Create",
         props! {
-            service => json!({ "name": "", "group": null, "roles": suggested_roles(&picked, &options) }),
+            service => json!({
+                "name": "",
+                "group": null,
+                "roles": suggested_roles(&picked, &options),
+                "depends_on": [],
+            }),
             monitors => options,
+            services => service_options(None).await?,
             groupOptions => group_options().await?,
             kinds => kinds(),
         },
@@ -232,10 +272,14 @@ pub async fn store(Valid(form): Valid<ServiceForm>) -> laravel::Result<Redirect>
     Ok(redirect!(show, &service))
 }
 
-pub async fn edit(mut service: Service) -> laravel::Result<Page> {
-    services::load(&mut service).await?;
+pub async fn edit(service: Service) -> laravel::Result<Page> {
     let maintenance = maintenance::current().await?;
-    let summary = ServiceSummary::new(&service, &maintenance);
+    let summary = ServiceSummary::load(&service, &maintenance).await?;
+    let depends_on: Vec<Value> = summary
+        .depends_on
+        .iter()
+        .map(|other| json!({ "id": other.id, "impact": other.impact }))
+        .collect();
     let roles: Vec<Value> = summary
         .roles
         .iter()
@@ -260,8 +304,15 @@ pub async fn edit(mut service: Service) -> laravel::Result<Page> {
     Ok(inertia::render(
         "services/Edit",
         props! {
-            service => json!({ "id": service.id, "name": service.name, "group": summary.group, "roles": roles }),
+            service => json!({
+                "id": service.id,
+                "name": service.name,
+                "group": summary.group,
+                "roles": roles,
+                "depends_on": depends_on,
+            }),
             monitors => monitor_options(Some(service.id)).await?,
+            services => service_options(Some(service.id)).await?,
             groupOptions => group_options().await?,
             kinds => kinds(),
         },
@@ -311,6 +362,14 @@ impl ServiceForm {
                             is_primary: monitor.primary,
                         })
                         .collect(),
+                })
+                .collect(),
+            dependencies: self
+                .depends_on
+                .into_iter()
+                .map(|other| DependencySettings {
+                    service_id: other.id,
+                    impact: other.impact,
                 })
                 .collect(),
         }
@@ -365,6 +424,25 @@ async fn monitor_options(service_id: Option<Uuid>) -> laravel::Result<Vec<Value>
                 "group": monitor.group.as_ref().map(|group| &group.name),
                 "environment": monitor.environment.as_ref().map(|environment| &environment.name),
                 "service": service_of(monitor.id).map(|service| &service.name),
+            })
+        })
+        .collect())
+}
+
+/// The other services this one could depend on. One that already needs this service says so, since depending on
+/// it would make a circle.
+async fn service_options(service_id: Option<Uuid>) -> laravel::Result<Vec<Value>> {
+    let overview = services::overview(&maintenance::current().await?).await?;
+
+    Ok(overview
+        .services
+        .iter()
+        .filter(|other| Some(other.id) != service_id)
+        .map(|other| {
+            json!({
+                "id": other.id,
+                "name": other.name,
+                "needs_this": service_id.is_some_and(|id| overview.needs(other.id, id)),
             })
         })
         .collect())

@@ -7,7 +7,7 @@ import { LogSentence } from '@/components/log-entry';
 import { RowActions } from '@/components/row-actions';
 import { DeleteServiceDialog, ServiceMenuItems, checkNow } from '@/components/service-actions';
 import { RoleChain, RoleDetail, causeText, hasNoMargin } from '@/components/service-roles';
-import { ServiceStatusLabel } from '@/components/service-status';
+import { ServiceStatusDot, ServiceStatusLabel } from '@/components/service-status';
 import { Stat } from '@/components/stat';
 import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
@@ -15,7 +15,7 @@ import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
 import { t } from '@/lib/i18n';
 import type { LogEntry } from '@/types';
-import type { ServiceSummary } from '@/types/services';
+import type { ServiceNeighbour, ServiceSummary } from '@/types/services';
 
 interface OpenIncident {
     id: string;
@@ -80,8 +80,24 @@ export default function Show({ service, incidents, activity }: Props) {
             </div>
 
             <p className="mt-3 max-w-2xl text-sm text-muted-foreground">
-                {cause && <span className="font-medium text-foreground">{cause} </span>}
-                {t(`services.explain.${service.status}`)}
+                {service.cause ? (
+                    <>
+                        <span className="font-medium text-foreground">
+                            {t(`services.because.${service.status === 'down' ? 'down' : 'degraded'}`)}{' '}
+                            <Link href={`/services/${service.cause.id}`} className="underline underline-offset-4">
+                                {service.cause.name}
+                            </Link>
+                            .{' '}
+                        </span>
+                        {t(`services.becauseExplain.${service.status === 'down' ? 'down' : 'degraded'}`)}
+                        {cause && ` ${cause}`}
+                    </>
+                ) : (
+                    <>
+                        {cause && <span className="font-medium text-foreground">{cause} </span>}
+                        {t(`services.explain.${service.status}`)}
+                    </>
+                )}
             </p>
 
             <dl className="mt-6 grid gap-3 sm:grid-cols-3">
@@ -148,6 +164,21 @@ export default function Show({ service, incidents, activity }: Props) {
                 </ul>
             </section>
 
+            {(service.depends_on.length > 0 || service.used_by.length > 0) && (
+                <div className="mt-6 grid gap-6 sm:grid-cols-2">
+                    <Neighbours
+                        title={t('services.dependencies.dependsOn')}
+                        empty={t('services.dependencies.dependsOnNone')}
+                        services={service.depends_on}
+                    />
+                    <Neighbours
+                        title={t('services.dependencies.usedBy')}
+                        empty={t('services.dependencies.usedByNone')}
+                        services={service.used_by}
+                    />
+                </div>
+            )}
+
             {activity && activity.length > 0 && (
                 <section className="mt-6">
                     <h2 className="mb-2 text-xs font-medium tracking-wide text-subtle uppercase">
@@ -177,3 +208,31 @@ export default function Show({ service, incidents, activity }: Props) {
 }
 
 Show.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
+
+function Neighbours({ title, empty, services }: { title: string; empty: string; services: ServiceNeighbour[] }) {
+    return (
+        <section>
+            <h2 className="mb-2 text-xs font-medium tracking-wide text-subtle uppercase">{title}</h2>
+            {services.length === 0 ? (
+                <p className="rounded-xl border border-dashed px-5 py-3 text-sm text-muted-foreground">{empty}</p>
+            ) : (
+                <ul className="divide-y rounded-xl border bg-card">
+                    {services.map((other) => (
+                        <li key={other.id} className="flex items-center gap-3 px-5 py-3 text-sm">
+                            <ServiceStatusDot status={other.status} />
+                            <Link
+                                href={`/services/${other.id}`}
+                                className="min-w-0 truncate font-medium hover:underline"
+                            >
+                                {other.name}
+                            </Link>
+                            <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
+                                {t(`services.dependencies.${other.impact}`)}
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </section>
+    );
+}

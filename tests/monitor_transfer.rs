@@ -523,3 +523,49 @@ async fn services_travel_with_the_monitors_they_name(app: Application) -> larave
 
     Ok(())
 }
+
+#[laravel::test]
+async fn what_a_service_depends_on_travels_when_that_service_is_there_too(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let service = |name: &str, monitor: &str, depends_on: serde_json::Value| {
+        json!({
+            "name": name,
+            "roles": [{ "kind": "other", "monitors": [{ "name": monitor }] }],
+            "depends_on": depends_on,
+        })
+    };
+
+    app.post("/settings/import")
+        .acting_as(&admin)
+        .from("/settings/import")
+        .json(json!({
+            "monitors": [
+                { "name": "web", "probe": { "type": "http", "url": "https://shop.example.com" } },
+                { "name": "db", "probe": { "type": "tcp", "host": "db.example.com", "port": 5432 } },
+            ],
+            "services": [
+                service("Webshop", "web", json!([
+                    { "name": "Database", "impact": "supporting" },
+                    { "name": "Not here" },
+                ])),
+                service("Database", "db", json!([])),
+            ],
+        }))
+        .await
+        .assert_redirect();
+
+    app.assert_database_count("services", 2).await;
+    app.assert_database_count("service_dependencies", 1).await;
+    app.assert_database_has("service_dependencies", json!({ "impact": "supporting" }))
+        .await;
+
+    let export = app.get("/settings/export").acting_as(&admin).await.json();
+    assert_eq!(export["services"][0]["name"], "Database");
+    assert_eq!(export["services"][0]["depends_on"], json!([]));
+    assert_eq!(
+        export["services"][1]["depends_on"],
+        json!([{ "name": "Database", "impact": "supporting" }])
+    );
+
+    Ok(())
+}
