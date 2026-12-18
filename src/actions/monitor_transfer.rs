@@ -1,4 +1,7 @@
+use std::collections::HashSet;
+
 use laravel::model::update;
+use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -8,8 +11,8 @@ use crate::actions::monitors::{self, MonitorSettings};
 use crate::actions::services::{self, DependencySettings, MemberSettings, RoleSettings, ServiceSettings};
 use crate::actions::tags::TagChoice;
 use crate::models::{
-    HttpAuth, Impact, Monitor, NotificationChannel, Probe, ProbeKind, Requirement, RoleKind, ServiceRoleMember, Tag,
-    TagColor,
+    HttpAuth, Impact, Monitor, NotificationChannel, Probe, ProbeKind, Requirement, RoleKind, Service,
+    ServiceRoleMember, Tag, TagColor,
 };
 
 pub const FORMAT: &str = "uppybase.monitors";
@@ -255,36 +258,136 @@ async fn exported_services() -> laravel::Result<Vec<ExportedService>> {
         .collect())
 }
 
-/// Creates the services of a file whose monitors are all here, and says how many that were.
+/// One service of an import file, looked at but not yet imported.
+#[derive(Serialize)]
+pub struct ServiceReview {
+    pub name: Option<String>,
+    pub verdict: Verdict,
+    /// Why an invalid service cannot be imported.
+    pub problem: Option<String>,
+    #[serde(skip)]
+    settings: Option<ServiceSettings>,
+    /// The services it needs, by name, tied up once every service of the file exists.
+    #[serde(skip)]
+    depends_on: Vec<ExportedDependency>,
+}
+
+impl ServiceReview {
+    fn invalid(name: Option<String>, problem: String) -> Self {
+        Self {
+            name,
+            verdict: Verdict::Invalid,
+            problem: Some(problem),
+            settings: None,
+            depends_on: Vec::new(),
+        }
+    }
+}
+
+/// A monitor a service may name: one that is here, or one the same file is about to bring.
+struct Candidate {
+    id: Uuid,
+    name: String,
+    /// Whether it already sits in a service.
+    is_taken: bool,
+}
+
+/// Says for every service whether it would be created, without creating any. `monitors` is the review of the
+/// monitors in the same file, whose new ones will be there by the time the services are made.
 ///
-/// A service is skipped when its name is taken, or when one of its monitors is missing, shares its name with another
-/// monitor, or already sits in a service: a half-built service would report a wrong status. What a service depends
-/// on is tied up once all of them exist, leaving out any service that is not here.
-pub async fn import_services(entries: Vec<Value>) -> laravel::Result<usize> {
-    let mut imported = Vec::new();
+/// A service cannot come in when one of its monitors is missing, shares its name with another monitor, or already
+/// sits in a service: a half-built service would report a wrong status.
+pub async fn review_services(entries: Vec<Value>, monitors: &[Review]) -> laravel::Result<Vec<ServiceReview>> {
+    let members: HashSet<Uuid> = ServiceRoleMember::all()
+        .await?
+        .into_iter()
+        .map(|member| member.monitor_id)
+        .collect();
+    let coming = monitors
+        .iter()
+        .filter(|review| review.verdict == Verdict::New)
+        .filter_map(|review| review.name.clone())
+        .map(|name| Candidate {
+            id: Uuid::new_v4(),
+            name,
+            is_taken: false,
+        });
+    let mut candidates: Vec<Candidate> = Monitor::all()
+        .await?
+        .into_iter()
+        .map(|monitor| Candidate {
+            is_taken: members.contains(&monitor.id),
+            id: monitor.id,
+            name: monitor.name,
+        })
+        .chain(coming)
+        .collect();
+    let mut names: HashSet<String> = Service::all()
+        .await?
+        .iter()
+        .map(|service| service.name.trim().to_lowercase())
+        .collect();
+    let mut reviews = Vec::with_capacity(entries.len());
 
     for entry in entries {
-        let Ok(service) = serde_json::from_value::<ExportedService>(entry) else {
-            continue;
+        let named = entry.get("name").and_then(Value::as_str).map(str::to_string);
+        let mut service: ExportedService = match serde_json::from_value(entry) {
+            Ok(service) => service,
+            Err(error) => {
+                reviews.push(ServiceReview::invalid(named, error.to_string()));
+                continue;
+            }
         };
+        let identity = service.name.trim().to_lowercase();
 
-        if services::named(&service.name).await?.is_some() {
+        if names.contains(&identity) {
+            reviews.push(ServiceReview {
+                name: named,
+                verdict: Verdict::Exists,
+                problem: None,
+                settings: None,
+                depends_on: Vec::new(),
+            });
             continue;
         }
 
-        let Some(roles) = role_settings(service.roles).await? else {
-            continue;
-        };
-        let settings = ServiceSettings {
-            name: service.name,
-            group: service.group,
-            roles,
-            dependencies: Vec::new(),
-        };
+        let depends_on = std::mem::take(&mut service.depends_on);
 
-        // Whatever else the form would refuse is skipped the same way.
-        if let Ok(created) = services::create(settings).await {
-            imported.push((created, service.depends_on));
+        match service_settings(service, &candidates) {
+            Ok(settings) => {
+                let used: HashSet<Uuid> = settings
+                    .roles
+                    .iter()
+                    .flat_map(|role| role.members.iter().map(|member| member.monitor_id))
+                    .collect();
+                for candidate in candidates.iter_mut().filter(|candidate| used.contains(&candidate.id)) {
+                    candidate.is_taken = true;
+                }
+                names.insert(identity);
+
+                reviews.push(ServiceReview {
+                    name: named,
+                    verdict: Verdict::New,
+                    problem: None,
+                    settings: Some(settings),
+                    depends_on,
+                });
+            }
+            Err(problem) => reviews.push(ServiceReview::invalid(named, problem)),
+        }
+    }
+
+    Ok(reviews)
+}
+
+/// Creates the services of a file that can be made from the monitors that are here, and says how many that were.
+/// What a service depends on is tied up once all of them exist, leaving out any service that is not here.
+pub async fn import_services(entries: Vec<Value>) -> laravel::Result<usize> {
+    let mut imported = Vec::new();
+
+    for review in review_services(entries, &[]).await? {
+        if let Some(settings) = review.settings {
+            imported.push((services::create(settings).await?, review.depends_on));
         }
     }
 
@@ -307,35 +410,35 @@ pub async fn import_services(entries: Vec<Value>) -> laravel::Result<usize> {
     Ok(imported.len())
 }
 
-async fn role_settings(roles: Vec<ExportedRole>) -> laravel::Result<Option<Vec<RoleSettings>>> {
-    let monitors = Monitor::all().await?;
-    let taken: Vec<_> = ServiceRoleMember::all()
-        .await?
-        .into_iter()
-        .map(|member| member.monitor_id)
-        .collect();
-    let mut settings = Vec::with_capacity(roles.len());
+/// The service with its monitors looked up by name, or why it cannot be made.
+fn service_settings(service: ExportedService, candidates: &[Candidate]) -> Result<ServiceSettings, String> {
+    let is_too_long = |name: &Option<String>| name.as_ref().is_some_and(|name| name.chars().count() > 64);
 
-    for role in roles {
+    if service.name.trim().is_empty() || service.name.chars().count() > 64 {
+        return Err("The name must be between 1 and 64 characters.".into());
+    }
+
+    if is_too_long(&service.group) || service.roles.iter().any(|role| is_too_long(&role.name)) {
+        return Err("The group and the roles may not have a name longer than 64 characters.".into());
+    }
+
+    if !(1..=50).contains(&service.roles.len()) || service.roles.iter().any(|role| role.monitors.len() > 200) {
+        return Err("A service takes 1 to 50 roles of at most 200 monitors each.".into());
+    }
+
+    let mut roles = Vec::with_capacity(service.roles.len());
+
+    for role in service.roles {
         let mut members = Vec::with_capacity(role.monitors.len());
 
         for member in role.monitors {
-            let mut named = monitors.iter().filter(|monitor| monitor.name == member.name);
-            let (Some(monitor), None) = (named.next(), named.next()) else {
-                return Ok(None);
-            };
-
-            if taken.contains(&monitor.id) {
-                return Ok(None);
-            }
-
             members.push(MemberSettings {
-                monitor_id: monitor.id,
+                monitor_id: monitor_named(&member.name, candidates)?,
                 is_primary: member.primary,
             });
         }
 
-        settings.push(RoleSettings {
+        let role = RoleSettings {
             id: None,
             kind: role.kind,
             name: role.name,
@@ -344,10 +447,34 @@ async fn role_settings(roles: Vec<ExportedRole>) -> laravel::Result<Option<Vec<R
             min_up: role.min_up,
             external: role.external,
             members,
-        });
+        };
+
+        if let Some((_, problem)) = role.problem() {
+            return Err(problem.into());
+        }
+
+        roles.push(role);
     }
 
-    Ok(Some(settings))
+    Ok(ServiceSettings {
+        name: service.name,
+        group: service.group,
+        roles,
+        dependencies: Vec::new(),
+    })
+}
+
+fn monitor_named(name: &str, candidates: &[Candidate]) -> Result<Uuid, String> {
+    let mut named = candidates.iter().filter(|candidate| candidate.name == name);
+
+    match (named.next(), named.next()) {
+        (None, _) => Err(format!("There is no monitor named \"{name}\".")),
+        (Some(_), Some(_)) => Err(format!("More than one monitor is named \"{name}\".")),
+        (Some(candidate), None) if candidate.is_taken => {
+            Err(format!("The monitor \"{name}\" is already part of another service."))
+        }
+        (Some(candidate), None) => Ok(candidate.id),
+    }
 }
 
 /// One entry of an import file, in this application's own format or beyond what it can take over.
@@ -522,7 +649,7 @@ fn problem(settings: &MonitorSettings) -> Option<&'static str> {
         return Some("The environment may not be longer than 32 characters.");
     }
 
-    settings.problem()
+    settings.problem().map(|(_, problem)| problem)
 }
 
 // An export names a header or a way to log in without its secret; such a half is dropped, as nothing can be sent for it.

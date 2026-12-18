@@ -185,6 +185,19 @@ async fn a_channel_can_be_renamed_and_disabled_without_resending_its_secret(app:
         }
     );
 
+    // A field of another kind says nothing about where this channel sends.
+    app.put(&url)
+        .token(&token)
+        .json(json!({ "name": "Renamed", "kind": "slack", "to": "ops@example.com" }))
+        .await
+        .assert_ok();
+    assert_eq!(
+        *NotificationChannel::find_or_fail(channel.id).await?.config,
+        ChannelConfig::Slack {
+            webhook_url: "https://hooks.slack.com/services/T2/B2/new".into()
+        }
+    );
+
     app.put(&url)
         .token(&token)
         .json(json!({ "name": "Renamed", "kind": "email" }))

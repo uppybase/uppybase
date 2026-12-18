@@ -272,6 +272,8 @@ fn request(probe: &HttpProbe) -> PendingRequest {
             let transport = transport.danger_accept_invalid_certs(ignore_tls_errors);
 
             match max_redirects {
+                // A limit of zero fails on the first redirect, where the monitor wants to see the redirect itself...
+                Some(0) => transport.redirect(Policy::none()),
                 Some(limit) => transport.redirect(Policy::limited(limit.into())),
                 None => transport,
             }

@@ -36,6 +36,9 @@ interface Review {
     unknown_channels: string[];
 }
 
+/** What importing one service of the file would do. */
+type ServiceReview = Pick<Review, 'name' | 'verdict' | 'problem'>;
+
 export default function Import({ monitorCount }: { monitorCount: number }) {
     return (
         <SettingsLayout title={t('transfer.title')} description={t('transfer.description')}>
@@ -71,10 +74,13 @@ export default function Import({ monitorCount }: { monitorCount: number }) {
 Import.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
 
 function ImportFlow() {
-    const flashed = (usePage().flash as { importPreview?: Review[] } | undefined)?.importPreview;
+    const flash = usePage().flash as { importPreview?: Review[]; importServicesPreview?: ServiceReview[] } | undefined;
+    const flashed = flash?.importPreview;
+    const flashedServices = flash?.importServicesPreview;
     const input = useRef<HTMLInputElement>(null);
     const [chosen, setChosen] = useState<ChosenFile | null>(null);
     const [reviews, setReviews] = useState<Review[] | null>(null);
+    const [services, setServices] = useState<ServiceReview[]>([]);
     const [problem, setProblem] = useState<string | null>(null);
     const [isBusy, setBusy] = useState(false);
 
@@ -82,12 +88,14 @@ function ImportFlow() {
     useEffect(() => {
         if (flashed) {
             setReviews(flashed);
+            setServices(flashedServices ?? []);
         }
-    }, [flashed]);
+    }, [flashed, flashedServices]);
 
     function reset() {
         setChosen(null);
         setReviews(null);
+        setServices([]);
 
         if (input.current) {
             input.current.value = '';
@@ -129,6 +137,8 @@ function ImportFlow() {
 
     const count = (verdict: Verdict) => reviews?.filter((review) => review.verdict === verdict).length ?? 0;
     const fresh = count('new');
+    const countServices = (verdict: Verdict) => services.filter((service) => service.verdict === verdict).length;
+    const freshServices = countServices('new');
 
     return (
         <div className="grid gap-4">
@@ -172,20 +182,42 @@ function ImportFlow() {
                         ))}
                     </ul>
 
+                    {services.length > 0 && (
+                        <>
+                            <h3 className="text-sm font-medium">
+                                {t('transfer.import.services', {
+                                    new: freshServices,
+                                    exists: countServices('exists'),
+                                    invalid: countServices('invalid'),
+                                })}
+                            </h3>
+                            <ul className="divide-y rounded-lg border">
+                                {services.map((service, index) => (
+                                    <ServiceReviewRow key={index} review={service} />
+                                ))}
+                            </ul>
+                        </>
+                    )}
+
                     <div className="flex flex-wrap justify-end gap-2">
                         <Button variant="ghost" size="sm" disabled={isBusy} onClick={reset}>
                             {t('transfer.import.cancel')}
                         </Button>
                         <Button
                             size="sm"
-                            disabled={isBusy || fresh === 0}
+                            disabled={isBusy || fresh + freshServices === 0}
                             onClick={() => send('/settings/import', chosen, reset)}
                         >
-                            {fresh === 0
+                            {fresh + freshServices === 0
                                 ? t('transfer.import.nothing')
-                                : fresh === 1
-                                  ? t('transfer.import.submit.one')
-                                  : t('transfer.import.submit.other', { count: fresh })}
+                                : freshServices > 0
+                                  ? t('transfer.import.submit.withServices', {
+                                        monitors: fresh,
+                                        services: freshServices,
+                                    })
+                                  : fresh === 1
+                                    ? t('transfer.import.submit.one')
+                                    : t('transfer.import.submit.other', { count: fresh })}
                         </Button>
                     </div>
                 </>
@@ -229,6 +261,25 @@ function ReviewRow({ review }: { review: Review }) {
                         {t('transfer.import.unknownChannels', { channels: review.unknown_channels.join(', ') })}
                     </p>
                 )}
+            </div>
+        </li>
+    );
+}
+
+function ServiceReviewRow({ review }: { review: ServiceReview }) {
+    const { icon: Icon, className } = verdictIcons[review.verdict];
+
+    return (
+        <li className="flex items-start gap-3 px-4 py-3 text-sm">
+            <Icon className={cn('mt-0.5 size-4 shrink-0', className)} aria-hidden="true" />
+            <div className="grid min-w-0 flex-1 gap-0.5">
+                <p className={cn('truncate font-medium', review.verdict !== 'new' && 'text-muted-foreground')}>
+                    {review.name ?? t('transfer.import.unnamed')}
+                </p>
+                <p className={cn('text-muted-foreground', review.verdict === 'invalid' && 'text-status-down')}>
+                    {t(`transfer.import.verdict.${review.verdict}`)}
+                    {review.problem && `: ${review.problem}`}
+                </p>
             </div>
         </li>
     );

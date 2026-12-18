@@ -217,16 +217,43 @@ impl ServiceSettings {
 }
 
 impl RoleSettings {
-    async fn check(&self, index: usize, taken: &HashSet<Uuid>) -> laravel::Result<()> {
-        let ids: Vec<Uuid> = self.members.iter().map(|member| member.monitor_id).collect();
+    /// The field that makes this role unusable and why, as far as the role alone can tell.
+    pub fn problem(&self) -> Option<(&'static str, &'static str)> {
+        let ids: HashSet<Uuid> = self.members.iter().map(|member| member.monitor_id).collect();
 
         if ids.is_empty() {
-            invalid!(format!("roles.{index}.monitors") => "Pick at least one monitor for this role.");
+            return Some(("monitors", "Pick at least one monitor for this role."));
         }
 
-        if ids.iter().collect::<HashSet<_>>().len() != ids.len() {
-            invalid!(format!("roles.{index}.monitors") => "A monitor can play this role only once.");
+        if ids.len() != self.members.len() {
+            return Some(("monitors", "A monitor can play this role only once."));
         }
+
+        if self.members.iter().filter(|member| member.is_primary).count() > 1 {
+            return Some(("monitors", "A role has at most one primary monitor."));
+        }
+
+        let fits = self
+            .min_up
+            .and_then(|min_up| usize::try_from(min_up).ok())
+            .is_some_and(|min_up| (1..=ids.len()).contains(&min_up));
+
+        if self.requirement == Some(Requirement::Custom) && !fits {
+            return Some((
+                "min_up",
+                "Choose a number between 1 and the number of monitors in this role.",
+            ));
+        }
+
+        None
+    }
+
+    async fn check(&self, index: usize, taken: &HashSet<Uuid>) -> laravel::Result<()> {
+        if let Some((field, problem)) = self.problem() {
+            invalid!(format!("roles.{index}.{field}") => problem);
+        }
+
+        let ids: Vec<Uuid> = self.members.iter().map(|member| member.monitor_id).collect();
 
         if Monitor::find_many(ids.clone()).await?.len() != ids.len() {
             invalid!(format!("roles.{index}.monitors") => "One of these monitors no longer exists.");
@@ -234,23 +261,6 @@ impl RoleSettings {
 
         if ids.iter().any(|id| taken.contains(id)) {
             invalid!(format!("roles.{index}.monitors") => "One of these monitors is already part of another service.");
-        }
-
-        if self.members.iter().filter(|member| member.is_primary).count() > 1 {
-            invalid!(format!("roles.{index}.monitors") => "A role has at most one primary monitor.");
-        }
-
-        if self.requirement == Some(Requirement::Custom) {
-            let fits = self
-                .min_up
-                .and_then(|min_up| usize::try_from(min_up).ok())
-                .is_some_and(|min_up| (1..=ids.len()).contains(&min_up));
-
-            if !fits {
-                invalid!(
-                    format!("roles.{index}.min_up") => "Choose a number between 1 and the number of monitors in this role."
-                );
-            }
         }
 
         Ok(())

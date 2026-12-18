@@ -15,7 +15,7 @@ pub async fn create(page: &StatusPage, settings: AnnouncementSettings) -> larave
     let resolved_at = settings.resolved.unwrap_or(false).then(laravel::now);
 
     let announcement = create!(Announcement {
-        status_page: page,
+        status_page_id: page.id,
         title: settings.title,
         body: settings.body,
         level: settings.level.unwrap_or(AnnouncementLevel::Info),

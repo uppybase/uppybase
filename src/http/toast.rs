@@ -20,6 +20,20 @@ pub fn error(key: &str, name: &str, detail: impl ToString) -> laravel::Result<()
     flash("error", key, name, Some(detail.to_string()))
 }
 
+/// What an import file brought in, when it held services next to its monitors.
+pub fn imported(monitors: usize, services: usize) -> laravel::Result<()> {
+    inertia::flash(
+        "toast",
+        json!({
+            "kind": "success",
+            "key": "monitors_and_services_imported",
+            "name": monitors.to_string(),
+            "services": services,
+            "detail": null,
+        }),
+    )
+}
+
 fn flash(kind: &str, key: &str, name: &str, detail: Option<String>) -> laravel::Result<()> {
     inertia::flash(
         "toast",

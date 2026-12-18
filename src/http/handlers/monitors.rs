@@ -16,14 +16,15 @@ use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
 use crate::actions::services::{self, ServiceRef};
 use crate::actions::tags::TagChoice;
 use crate::actions::uptime::{self, Bucket};
+use crate::automations::effects;
 use crate::automations::events::EventType;
 use crate::automations::matching;
 use crate::http::handlers::heartbeats;
 use crate::http::toast;
 use crate::models::{
-    CheckResult, DisplayStatus, DnsRecordType, Flow, HttpAuth, HttpHeader, HttpMethod, HttpProbe, Incident,
-    JsonAssertion, JsonOperator, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus,
-    NotificationChannel, Occurrence, Probe, ProbeKind, Service, StatusRange, Tag, User,
+    CheckResult, DisplayStatus, DnsRecordType, Flow, FlowVersion, HttpAuth, HttpHeader, HttpMethod, HttpProbe,
+    Incident, JsonAssertion, JsonOperator, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup,
+    MonitorStatus, NotificationChannel, Occurrence, Probe, ProbeKind, Service, StatusRange, Tag, User,
 };
 
 const BUCKET_SECONDS: i64 = 30 * 60;
@@ -310,7 +311,8 @@ pub async fn show(
 }
 
 /// Who hears of it when the monitor goes down: the automations that take it in, and the channels that count as
-/// the monitor's own, which those automations may alert.
+/// the monitor's own, which those automations may alert. `names_channels` tells whether one of them alerts
+/// channels of its own choice, so an outage is heard of even when the monitor has none.
 async fn alerting(monitor: &Monitor) -> laravel::Result<Value> {
     let flow_ids: Vec<Uuid> = matching::triggers_for(EventType::MonitorDown, monitor)
         .await?
@@ -332,6 +334,12 @@ async fn alerting(monitor: &Monitor) -> laravel::Result<Value> {
     .get()
     .await?;
 
+    let version_ids: Vec<Uuid> = flows.iter().filter_map(|flow| flow.published_version_id).collect();
+    let mut names_channels = false;
+    for version in FlowVersion::find_many(version_ids).await? {
+        names_channels = names_channels || effects::names_enabled_channels(&version.graph).await?;
+    }
+
     Ok(json!({
         "automations": flows.iter().map(|flow| json!({ "id": flow.id, "name": flow.name })).collect::<Vec<_>>(),
         "channels": channels
@@ -339,6 +347,7 @@ async fn alerting(monitor: &Monitor) -> laravel::Result<Value> {
             .map(|channel| json!({ "id": channel.id, "name": channel.name, "kind": channel.kind }))
             .collect::<Vec<_>>(),
         "all_channels": monitor.alert_all_channels,
+        "names_channels": names_channels,
     }))
 }
 

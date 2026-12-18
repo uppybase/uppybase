@@ -1,11 +1,12 @@
 use app::jobs::CheckMonitor;
 use app::models::{
     CheckResult, HttpAuth, HttpHeader, HttpMethod, HttpProbe, JsonAssertion, JsonOperator, Monitor, MonitorStatus,
-    Probe,
+    Probe, StatusRange,
 };
 use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::prelude::*;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 fn http(probe: HttpProbe) -> Probe {
@@ -221,6 +222,38 @@ async fn an_open_port_marks_a_tcp_monitor_up(app: Application) -> laravel::Resul
 
     drop(listener);
     assert_eq!(check(&app, &monitor).await?.status, MonitorStatus::Down);
+
+    Ok(())
+}
+
+/// A fake never redirects, so this one asks a real server.
+#[laravel::test]
+async fn a_monitor_that_follows_no_redirects_sees_the_redirect_itself(app: Application) -> laravel::Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    let server = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let _ = stream.read(&mut [0; 1024]).await;
+            let _ = stream
+                .write_all(b"HTTP/1.1 301 Moved Permanently\r\nLocation: /elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await;
+        }
+    });
+    let monitor = Monitor::factory()
+        .probing(Probe::Http(HttpProbe {
+            url,
+            max_redirects: Some(0),
+            accepted_statuses: vec![StatusRange { from: 301, to: 301 }],
+            ..HttpProbe::default()
+        }))
+        .create()
+        .await?;
+
+    let monitor = check(&app, &monitor).await?;
+    server.abort();
+
+    let result = latest_result(&monitor).await?;
+    assert_eq!(monitor.status, MonitorStatus::Up, "{:?}", result.message);
 
     Ok(())
 }

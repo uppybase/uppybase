@@ -4,7 +4,7 @@
         "title": "uppybase API",
         "version": "1",
         "summary": "Script everything an admin can set up in uppybase: monitors, status pages, notification channels, maintenance windows, and read back results, incidents and uptime.",
-        "description": "## Authentication\n\nCreate a key under **Settings → API keys** and send it as a bearer token: `Authorization: Bearer uppy_…`.\n\nA **team key** belongs to the team rather than to a person, so automations keep working when the person who made it leaves. Only admins create and revoke team keys. A **personal key** belongs to the person who made it, is deleted with their account, and never does more than their role allows: once its owner becomes a viewer it may only read.\n\nEvery key has an access level. A **read** key reads everything and gets `403` on every write. A **read & write** key may also change everything an admin can, and is the only kind that may list and make backups. A key may expire after 30 days, 90 days or a year; an expired key gets `401`.\n\n## Requests and responses\n\nSend and receive JSON. Ids are UUIDs (version 7) and times are RFC 3339 timestamps in UTC. `PUT` replaces the fields a resource's form has: a required field must be sent again, and an optional field you leave out is cleared unless its description says it is kept.\n\n## Errors\n\nEvery error is JSON with a `message`: `400` for a body that is not JSON, `401` for a missing, unknown or expired key, `403` when a read key tries to change something, `404` for an unknown id or path, `405` for a method a path does not support, `422` with an `errors` object holding each invalid field's messages, and `429` when the rate limit is exhausted.\n\n## Rate limit\n\nEach key may make 120 requests per minute. Every response carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`; a `429` also carries `Retry-After` in seconds. The limit refills steadily rather than all at once.\n\n## Pagination\n\nLists that grow without bound (check results and incidents) are paginated with opaque cursors, newest first. A page holds `data` and the links to its neighbours: follow `next_page_url` until it is `null`. `per_page` sets the page size (1–200, 50 by default). New rows arriving while you page never shift or repeat rows. Lists that stay small (monitors, status pages, notification channels, maintenance windows) are plain arrays.\n\n## Query parameters\n\nAn invalid `per_page`, `open` or `range` falls back to its default instead of failing the request, so check the page's `per_page` if it matters. `since` is the exception: it is rejected with `422`, because silently ignoring it would return far more than asked for.",
+        "description": "## Authentication\n\nCreate a key under **Settings → API keys** and send it as a bearer token: `Authorization: Bearer uppy_…`.\n\nA **team key** belongs to the team rather than to a person, so automations keep working when the person who made it leaves. Only admins create and revoke team keys. A **personal key** belongs to the person who made it, is deleted with their account, and never does more than their role allows: once its owner becomes a viewer it may only read.\n\nEvery key has an access level. A **read** key reads everything and gets `403` on every write. A **read & write** key may also change everything an admin can, and is the only kind that may list and make backups. A key may expire after 30 days, 90 days or a year; an expired key gets `401`.\n\n## Requests and responses\n\nSend and receive JSON. Ids are UUIDs (version 7) and times are RFC 3339 timestamps in UTC. `PUT` replaces the fields a resource's form has: a required field must be sent again, and an optional field you leave out is cleared unless its description says it is kept.\n\n## Errors\n\nEvery error is JSON with a `message`: `400` for a body that is not JSON, `401` for a missing, unknown or expired key, `403` when a read key tries to change something, `404` for an unknown id or path, `405` for a method a path does not support, `409` when the request does not fit the state things are in, `422` with an `errors` object holding each invalid field's messages, `429` when the rate limit is exhausted, and `502` when a test message could not be delivered.\n\n## Rate limit\n\nEach key may make 120 requests per minute. Every response to a valid key carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`; a `429` also carries `Retry-After` in seconds. The limit refills steadily rather than all at once.\n\n## Pagination\n\nLists that grow without bound (check results and incidents) are paginated with opaque cursors, newest first. A page holds `data` and the links to its neighbours: follow `next_page_url` until it is `null`. `per_page` sets the page size (1–200, 50 by default). New rows arriving while you page never shift or repeat rows. Lists that stay small (monitors, services, status pages, announcements, notification channels, maintenance windows and backups) are plain arrays.\n\n## Query parameters\n\nAn invalid `per_page`, `open` or `range` falls back to its default instead of failing the request, so check the page's `per_page` if it matters. `since` is the exception: it is rejected with `422`, because silently ignoring it would return far more than asked for.",
         "license": {
             "name": "MIT",
             "identifier": "MIT"
@@ -305,7 +305,7 @@
                 "tags": ["Check results"],
                 "operationId": "listCheckResults",
                 "summary": "List a monitor's check results",
-                "description": "Newest first, one page at a time. Results older than the retention period are pruned; the uptime endpoint still covers them through daily rollups.",
+                "description": "Newest first, one page at a time. Results older than the retention period are pruned, and the uptime endpoint no longer counts them either.",
                 "parameters": [
                     {
                         "$ref": "#/components/parameters/PerPage"
@@ -1686,7 +1686,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "The heartbeat was recorded.",
+                        "description": "The heartbeat was received.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1713,7 +1713,7 @@
                 "tags": ["Push"],
                 "operationId": "pushHeartbeat",
                 "summary": "Send a heartbeat",
-                "description": "Needs no key: the token in the URL identifies the push monitor, so treat the URL as a secret. Each heartbeat records a successful check and moves the deadline to one interval plus the timeout from now; silence past the deadline marks the monitor down. Copy the URL from the monitor's `push_url`. Not rate limited.",
+                "description": "Needs no key: the token in the URL identifies the push monitor, so treat the URL as a secret. Each heartbeat records a successful check and moves the deadline to one interval plus the timeout from now; silence past the deadline marks the monitor down. While a maintenance window covers the monitor, a heartbeat gets the same answer but is not recorded. Copy the URL from the monitor's `push_url`. Not rate limited.",
                 "security": [],
                 "parameters": [
                     {
@@ -1728,7 +1728,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "The heartbeat was recorded.",
+                        "description": "The heartbeat was received.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1857,7 +1857,7 @@
         },
         "headers": {
             "X-RateLimit-Limit": {
-                "description": "How many requests a minute this person may make.",
+                "description": "How many requests a minute this key may make.",
                 "schema": {
                     "type": "integer"
                 }
@@ -2342,7 +2342,7 @@
             "MonitorStatus": {
                 "type": "string",
                 "enum": ["pending", "up", "down"],
-                "description": "`pending` until the first check finishes."
+                "description": "`pending` until a check passes, or until the retries are used up after failing ones."
             },
             "Monitor": {
                 "type": "object",
@@ -2758,7 +2758,7 @@
             },
             "HttpProbe": {
                 "type": "object",
-                "description": "Up when a request to `url` answers as expected. Header values, passwords and tokens are secrets: they are stored encrypted, accepted on write and never returned. On update, a header sent without `value`, or an `auth` sent without its password or token, keeps the stored secret.",
+                "description": "Up when a request to `url` answers as expected. Header values, passwords and tokens are secrets: they are stored encrypted, accepted on write and never returned. On update, a header sent without `value`, or an `auth` sent without its password or token, keeps the stored secret. A new `username` needs its password sent along.",
                 "required": ["type", "url"],
                 "properties": {
                     "type": {
@@ -2998,7 +2998,9 @@
                         "maximum": 65535
                     },
                     "min_days_remaining": {
-                        "type": "integer"
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 365
                     }
                 }
             },
@@ -3589,7 +3591,7 @@
                     },
                     "destination": {
                         "type": "string",
-                        "description": "A hint of where alerts go that reveals no secret: the address for `email`, the chat id for `telegram`, only the host of the URL for `slack`, `discord`, `teams`, `ntfy` and `webhook`, and `events.pagerduty.com` for `pagerduty`."
+                        "description": "A hint of where alerts go that reveals no secret: the address for `email`, the chat id for `telegram`, only the host of the URL, with its port if it names one, for `slack`, `discord`, `teams`, `ntfy` and `webhook`, and `events.pagerduty.com` for `pagerduty`."
                     },
                     "rate_limit": {
                         "type": ["object", "null"],
@@ -3644,7 +3646,7 @@
             },
             "NotificationChannelInput": {
                 "type": "object",
-                "description": "The destination fields that count depend on `kind`: `to` for `email`; `webhook_url` for `slack`, `discord` and `teams`; `bot_token` and `chat_id` for `telegram`; `topic`, and optionally `url` (the server, `https://ntfy.sh` when left out) and `access_token`, for `ntfy`; `routing_key` for `pagerduty`; `url` for `webhook`. Fields of other kinds are ignored.",
+                "description": "The destination fields that count depend on `kind`: `to` for `email`; `webhook_url` for `slack`, `discord` and `teams`; `bot_token` and `chat_id` for `telegram`; `topic`, and optionally `url` (the server, `https://ntfy.sh` when left out) and `access_token`, for `ntfy`; `routing_key` for `pagerduty`; `url` for `webhook`. Fields of other kinds must be valid when sent, and are ignored otherwise.",
                 "required": ["name", "kind"],
                 "properties": {
                     "name": {
@@ -4387,7 +4389,7 @@
                     "group": {
                         "type": ["string", "null"],
                         "maxLength": 64,
-                        "description": "A group by name. A name nobody used before creates the group."
+                        "description": "A group by name. A name nobody used before creates the group. Left out or `null`, the service is in no group."
                     },
                     "roles": {
                         "type": "array",

@@ -403,6 +403,7 @@
                 "allChannels": "Channels they can alert: all",
                 "ownChannels": "Channels they can alert",
                 "noChannels": "No channel is switched on, so nobody is alerted.",
+                "namedChannels": "None of the monitor's own channels is switched on. The automations alert channels chosen in the automation itself.",
                 "silent": "No automation takes this monitor in, so nobody hears when it goes down."
             }
         },
@@ -668,6 +669,7 @@
         "rule_updated": "{name} saved",
         "alerting_settings_saved": "Alerting settings saved",
         "monitors_imported": "Monitors imported: {name}",
+        "monitors_and_services_imported": "Monitors imported: {name}, services imported: {services}",
         "service_check_started": "Checking the monitors in {name}",
         "display_preferences_updated": "Preferences saved",
         "maintenance_finished": "{name} finished; its monitors are checked again",
@@ -1755,6 +1757,7 @@
             "noMonitors": "This file holds no monitors.",
             "tooMany": "A file may hold at most {max} monitors.",
             "summary": "{new} to import · {exists} already there · {invalid} invalid",
+            "services": "Services: {new} to import · {exists} already there · {invalid} invalid",
             "columns": {
                 "monitor": "Monitor",
                 "result": "What happens"
@@ -1769,7 +1772,8 @@
             "unknownChannels": "These alert channels do not exist here and are left out: {channels}",
             "submit": {
                 "one": "Import 1 monitor",
-                "other": "Import {count} monitors"
+                "other": "Import {count} monitors",
+                "withServices": "Import monitors: {monitors}, services: {services}"
             },
             "nothing": "Nothing to import",
             "cancel": "Cancel",

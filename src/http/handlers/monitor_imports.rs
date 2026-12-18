@@ -19,7 +19,7 @@ pub struct ImportFile {
     monitors: Vec<Value>,
     /// The services of this application's own export, made after the monitors they name.
     #[validate(max_items(200))]
-    services: Option<Vec<Value>>,
+    pub services: Option<Vec<Value>>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, Enum)]
@@ -51,6 +51,7 @@ pub async fn create() -> laravel::Result<Page> {
 
 pub async fn store(Valid(mut file): Valid<ImportFile>) -> laravel::Result<Redirect> {
     let services = file.services.take().unwrap_or_default();
+    let has_services = !services.is_empty();
     let imported = monitor_transfer::import(file.entries()).await?;
     let services = monitor_transfer::import_services(services).await?;
 
@@ -58,7 +59,10 @@ pub async fn store(Valid(mut file): Valid<ImportFile>) -> laravel::Result<Redire
         .with("count", imported)
         .with("services", services)
         .await?;
-    toast::success("monitors_imported", &imported.to_string())?;
+    match has_services {
+        true => toast::imported(imported, services)?,
+        false => toast::success("monitors_imported", &imported.to_string())?,
+    }
 
     Ok(Redirect::back())
 }

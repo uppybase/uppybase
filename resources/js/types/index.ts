@@ -278,6 +278,8 @@ export interface Toast {
     kind: 'success' | 'info' | 'warning' | 'error';
     key: string;
     name: string;
+    /** How many services an import brought in. */
+    services?: number;
     detail?: string | null;
 }
 
