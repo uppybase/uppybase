@@ -1063,7 +1063,12 @@
             "mixedEnvironments": "This service has monitors from several environments: {names}. That is usually a mistake, since a failure in one would count against the other.",
             "chosen": "{count} chosen",
             "filter": "Filter monitors",
-            "noMatch": "No monitor by that name."
+            "noMatch": "No monitor by that name.",
+            "dependsOn": "Depends on",
+            "dependsOnHint": "Other services this one needs, such as a database several services share. When one of them is down, this service reads as down or degraded because of it.",
+            "needsThis": "already depends on this service",
+            "dependencyImpact": "Without it this service is",
+            "dependencyImpactFor": "What {name} being down means"
         },
         "create": {
             "title": "New service",
@@ -1103,7 +1108,25 @@
             "incidents": "Open incidents",
             "roles": "Roles in order"
         },
-        "chain": "How it fits together"
+        "chain": "How it fits together",
+        "because": {
+            "down": "Down because of",
+            "degraded": "Degraded because of"
+        },
+        "becauseExplain": {
+            "down": "A service this one cannot do without is down.",
+            "degraded": "A service this one depends on is in trouble, so it works less well."
+        },
+        "dependencies": {
+            "dependsOn": "Depends on",
+            "dependsOnNone": "This service depends on no other service.",
+            "usedBy": "Used by",
+            "usedByNone": "No other service depends on this one.",
+            "critical": "down without it",
+            "supporting": "degraded without it",
+            "because": "because of",
+            "needs": "needs {names}"
+        }
     },
     "status": {
         "overall": {

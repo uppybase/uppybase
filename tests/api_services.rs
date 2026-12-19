@@ -109,3 +109,54 @@ async fn a_read_only_key_can_list_services_but_not_change_them(app: Application)
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_service_says_over_the_api_what_it_depends_on_and_why_it_is_down(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let token = token_for(&admin).await?;
+    let db = create!(Monitor::factory() { name: "db", status: MonitorStatus::Down }).await?;
+    let web = create!(Monitor::factory() { name: "web", status: MonitorStatus::Up }).await?;
+
+    let database = app
+        .post("/api/v1/services")
+        .token(&token)
+        .json(json!({ "name": "Database", "roles": [{ "kind": "database", "monitors": [{ "id": db.id }] }] }))
+        .await
+        .assert_created()
+        .json();
+    let webshop = app
+        .post("/api/v1/services")
+        .token(&token)
+        .json(json!({
+            "name": "Webshop",
+            "roles": [{ "kind": "frontend", "monitors": [{ "id": web.id }] }],
+            "depends_on": [{ "id": database["id"] }],
+        }))
+        .await
+        .assert_created()
+        .assert_json_path("status", "down")
+        .assert_json_path("own_status", "up")
+        .assert_json_path("cause.name", "Database")
+        .assert_json_path("depends_on.0.name", "Database")
+        .assert_json_path("depends_on.0.impact", "critical")
+        .json();
+
+    app.get(format!("/api/v1/services/{}", database["id"].as_str().unwrap()))
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("cause", json!(null))
+        .assert_json_path("used_by.0.name", "Webshop");
+
+    app.put(format!("/api/v1/services/{}", database["id"].as_str().unwrap()))
+        .token(&token)
+        .json(json!({
+            "name": "Database",
+            "roles": [{ "kind": "database", "monitors": [{ "id": db.id }] }],
+            "depends_on": [{ "id": webshop["id"] }],
+        }))
+        .await
+        .assert_unprocessable();
+
+    Ok(())
+}

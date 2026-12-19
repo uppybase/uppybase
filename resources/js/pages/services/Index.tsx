@@ -130,7 +130,25 @@ function ServiceRow({ service, isAdmin }: { service: ServiceSummary; isAdmin: bo
                         <RoleChip key={role.id} role={role} />
                     ))}
                 </div>
-                <ServiceStatusLabel status={service.status} className="ml-auto text-xs" />
+                <span className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                    {service.cause ? (
+                        <span className="text-xs text-muted-foreground">
+                            {t('services.dependencies.because')}{' '}
+                            <Link href={`/services/${service.cause.id}`} className="font-medium hover:underline">
+                                {service.cause.name}
+                            </Link>
+                        </span>
+                    ) : (
+                        service.depends_on.length > 0 && (
+                            <span className="text-xs text-muted-foreground max-md:hidden">
+                                {t('services.dependencies.needs', {
+                                    names: service.depends_on.map((other) => other.name).join(', '),
+                                })}
+                            </span>
+                        )
+                    )}
+                    <ServiceStatusLabel status={service.status} className="text-xs" />
+                </span>
                 {isAdmin && (
                     <RowActions label={t('services.actions', { name: service.name })}>
                         <ServiceMenuItems service={service} onDelete={() => setIsDeleting(true)} />

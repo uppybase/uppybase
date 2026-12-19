@@ -17,13 +17,14 @@ pub struct PaletteService {
 /// The services the command palette can jump to, fetched when it opens.
 pub async fn show() -> laravel::Result<Json<Vec<PaletteService>>> {
     let maintenance = maintenance::current().await?;
-    let services = services::all()
-        .await?
+    let overview = services::overview(&maintenance).await?;
+    let services = overview
+        .services
         .iter()
         .map(|service| PaletteService {
             id: service.id,
             name: service.name.clone(),
-            status: services::states(service, &maintenance).1,
+            status: overview.reading(service.id).status,
             group: service.group.as_ref().map(|group| group.name.clone()),
         })
         .collect();

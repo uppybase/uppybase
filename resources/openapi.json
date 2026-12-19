@@ -4189,6 +4189,10 @@
                     "name",
                     "group",
                     "status",
+                    "own_status",
+                    "cause",
+                    "depends_on",
+                    "used_by",
                     "paused",
                     "environments",
                     "roles",
@@ -4208,6 +4212,29 @@
                     },
                     "status": {
                         "$ref": "#/components/schemas/ServiceStatus"
+                    },
+                    "own_status": {
+                        "$ref": "#/components/schemas/ServiceStatus",
+                        "description": "What its own roles say. `status` also counts the services it depends on."
+                    },
+                    "cause": {
+                        "type": ["object", "null"],
+                        "description": "The service at the start of the chain that makes this one read worse than its own roles do.",
+                        "required": ["id", "name"],
+                        "properties": {
+                            "id": { "$ref": "#/components/schemas/Id" },
+                            "name": { "type": "string" }
+                        }
+                    },
+                    "depends_on": {
+                        "type": "array",
+                        "description": "The services this one needs.",
+                        "items": { "$ref": "#/components/schemas/ServiceNeighbour" }
+                    },
+                    "used_by": {
+                        "type": "array",
+                        "description": "The services that need this one.",
+                        "items": { "$ref": "#/components/schemas/ServiceNeighbour" }
                     },
                     "paused": {
                         "type": "boolean",
@@ -4232,6 +4259,20 @@
                     "updated_at": {
                         "$ref": "#/components/schemas/Timestamp"
                     }
+                }
+            },
+            "ServiceNeighbour": {
+                "type": "object",
+                "description": "Another service at one end of a dependency.",
+                "required": ["id", "name", "impact", "status"],
+                "properties": {
+                    "id": { "$ref": "#/components/schemas/Id" },
+                    "name": { "type": "string" },
+                    "impact": {
+                        "$ref": "#/components/schemas/RoleImpact",
+                        "description": "What the needed service being down means for the one that depends: `critical` takes it down, `supporting` degrades it."
+                    },
+                    "status": { "$ref": "#/components/schemas/ServiceStatus" }
                 }
             },
             "ServiceRole": {
@@ -4356,6 +4397,23 @@
                         "maxItems": 50,
                         "items": {
                             "$ref": "#/components/schemas/ServiceRoleInput"
+                        }
+                    },
+                    "depends_on": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "default": [],
+                        "description": "The other services this one needs. The list replaces the one that was there. A service cannot depend on itself or on a service that already needs it, directly or through others.",
+                        "items": {
+                            "type": "object",
+                            "required": ["id"],
+                            "properties": {
+                                "id": { "$ref": "#/components/schemas/Id" },
+                                "impact": {
+                                    "oneOf": [{ "$ref": "#/components/schemas/RoleImpact" }, { "type": "null" }],
+                                    "description": "Left out, `critical`: this service is down when the other is."
+                                }
+                            }
                         }
                     }
                 }

@@ -51,9 +51,31 @@ export interface ServiceSummary {
     name: string;
     group: string | null;
     status: ServiceStatus;
+    /** What its own roles say, before the services it depends on are counted in. */
+    own_status: ServiceStatus;
+    /** The service at the start of the chain that makes this one read worse than its own roles do. */
+    cause: { id: string; name: string } | null;
+    depends_on: ServiceNeighbour[];
+    used_by: ServiceNeighbour[];
     paused: boolean;
     environments: string[];
     roles: ServiceRole[];
+}
+
+/** Another service at one end of a dependency, with what its outage means for the service that depends. */
+export interface ServiceNeighbour {
+    id: string;
+    name: string;
+    impact: Impact;
+    status: ServiceStatus;
+}
+
+/** Another service this one could depend on. */
+export interface ServiceOption {
+    id: string;
+    name: string;
+    /** It already needs this service, so depending on it would make a circle. */
+    needs_this: boolean;
 }
 
 /** What the form fills in when a role's kind is picked. */
@@ -92,4 +114,5 @@ export interface ServiceData {
     name: string;
     group: string | null;
     roles: RoleData[];
+    depends_on: { id: string; impact: Impact }[];
 }

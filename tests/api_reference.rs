@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use app::actions::services;
 use app::models::{
     Announcement, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, MaintenanceWindow, Monitor,
     MonitorEnvironment, MonitorGroup, NotificationChannel, Recurrence, Service, ServiceRole, ServiceRoleMember,
@@ -605,12 +606,22 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
     assert_matches(&document, "Occurrence", &shown["next_occurrence"]);
 
     let service = service_with(&monitor).await?;
+    let needed = Service::factory().create().await?;
+    services::set_dependencies(
+        &service,
+        vec![services::DependencySettings {
+            service_id: needed.id,
+            impact: None,
+        }],
+    )
+    .await?;
     let shown = app
         .get(format!("/api/v1/services/{}", service.id))
         .token(&token)
         .await
         .json();
     assert_matches(&document, "Service", &shown);
+    assert_matches(&document, "ServiceNeighbour", &shown["depends_on"][0]);
     assert_matches(&document, "ServiceRole", &shown["roles"][0]);
     assert_matches(&document, "ServiceRoleMonitor", &shown["roles"][0]["monitors"][0]);
 

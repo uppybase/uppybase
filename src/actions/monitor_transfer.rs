@@ -6,8 +6,9 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::actions::maintenance;
 use crate::actions::monitors::{self, MonitorSettings};
-use crate::actions::services::{self, MemberSettings, RoleSettings, ServiceSettings};
+use crate::actions::services::{self, DependencySettings, MemberSettings, RoleSettings, ServiceSettings};
 use crate::actions::tags::TagChoice;
 use crate::models::{
     HttpAuth, Impact, Monitor, NotificationChannel, Probe, ProbeKind, Requirement, RoleKind, Service,
@@ -34,6 +35,15 @@ struct ExportedService {
     #[serde(default)]
     group: Option<String>,
     roles: Vec<ExportedRole>,
+    #[serde(default)]
+    depends_on: Vec<ExportedDependency>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExportedDependency {
+    name: String,
+    #[serde(default)]
+    impact: Option<Impact>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -204,9 +214,10 @@ pub async fn export() -> laravel::Result<Export> {
 }
 
 async fn exported_services() -> laravel::Result<Vec<ExportedService>> {
-    let services = services::all().await?;
+    let overview = services::overview(&maintenance::current().await?).await?;
 
-    Ok(services
+    Ok(overview
+        .services
         .iter()
         .map(|service| {
             let mut roles: Vec<_> = service.roles.iter().collect();
@@ -234,6 +245,14 @@ async fn exported_services() -> laravel::Result<Vec<ExportedService>> {
                             .collect(),
                     })
                     .collect(),
+                depends_on: overview
+                    .depends_on(service.id)
+                    .into_iter()
+                    .map(|other| ExportedDependency {
+                        name: other.name,
+                        impact: Some(other.impact),
+                    })
+                    .collect(),
             }
         })
         .collect())
@@ -248,6 +267,9 @@ pub struct ServiceReview {
     pub problem: Option<String>,
     #[serde(skip)]
     settings: Option<ServiceSettings>,
+    /// The services it needs, by name, tied up once every service of the file exists.
+    #[serde(skip)]
+    depends_on: Vec<ExportedDependency>,
 }
 
 impl ServiceReview {
@@ -257,6 +279,7 @@ impl ServiceReview {
             verdict: Verdict::Invalid,
             problem: Some(problem),
             settings: None,
+            depends_on: Vec::new(),
         }
     }
 }
@@ -308,7 +331,7 @@ pub async fn review_services(entries: Vec<Value>, monitors: &[Review]) -> larave
 
     for entry in entries {
         let named = entry.get("name").and_then(Value::as_str).map(str::to_string);
-        let service: ExportedService = match serde_json::from_value(entry) {
+        let mut service: ExportedService = match serde_json::from_value(entry) {
             Ok(service) => service,
             Err(error) => {
                 reviews.push(ServiceReview::invalid(named, error.to_string()));
@@ -323,9 +346,12 @@ pub async fn review_services(entries: Vec<Value>, monitors: &[Review]) -> larave
                 verdict: Verdict::Exists,
                 problem: None,
                 settings: None,
+                depends_on: Vec::new(),
             });
             continue;
         }
+
+        let depends_on = std::mem::take(&mut service.depends_on);
 
         match service_settings(service, &candidates) {
             Ok(settings) => {
@@ -344,6 +370,7 @@ pub async fn review_services(entries: Vec<Value>, monitors: &[Review]) -> larave
                     verdict: Verdict::New,
                     problem: None,
                     settings: Some(settings),
+                    depends_on,
                 });
             }
             Err(problem) => reviews.push(ServiceReview::invalid(named, problem)),
@@ -354,17 +381,33 @@ pub async fn review_services(entries: Vec<Value>, monitors: &[Review]) -> larave
 }
 
 /// Creates the services of a file that can be made from the monitors that are here, and says how many that were.
+/// What a service depends on is tied up once all of them exist, leaving out any service that is not here.
 pub async fn import_services(entries: Vec<Value>) -> laravel::Result<usize> {
-    let mut imported = 0;
+    let mut imported = Vec::new();
 
     for review in review_services(entries, &[]).await? {
         if let Some(settings) = review.settings {
-            services::create(settings).await?;
-            imported += 1;
+            imported.push((services::create(settings).await?, review.depends_on));
         }
     }
 
-    Ok(imported)
+    for (service, depends_on) in &imported {
+        let mut dependencies = Vec::new();
+
+        for other in depends_on {
+            if let Some(found) = services::named(&other.name).await? {
+                dependencies.push(DependencySettings {
+                    service_id: found.id,
+                    impact: other.impact,
+                });
+            }
+        }
+
+        // A file that asks for a circle or names a service twice keeps the service and loses these links.
+        let _ = services::set_dependencies(service, dependencies).await;
+    }
+
+    Ok(imported.len())
 }
 
 /// The service with its monitors looked up by name, or why it cannot be made.
@@ -417,6 +460,7 @@ fn service_settings(service: ExportedService, candidates: &[Candidate]) -> Resul
         name: service.name,
         group: service.group,
         roles,
+        dependencies: Vec::new(),
     })
 }
 

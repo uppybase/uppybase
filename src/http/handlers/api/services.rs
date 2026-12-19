@@ -17,12 +17,11 @@ pub struct ServiceResource {
 }
 
 impl ServiceResource {
-    pub async fn load(mut service: Service) -> laravel::Result<Self> {
-        services::load(&mut service).await?;
+    pub async fn load(service: Service) -> laravel::Result<Self> {
         let maintenance = maintenance::current().await?;
 
         Ok(Self {
-            summary: ServiceSummary::new(&service, &maintenance),
+            summary: ServiceSummary::load(&service, &maintenance).await?,
             created_at: service.created_at,
             updated_at: service.updated_at,
         })
@@ -32,11 +31,12 @@ impl ServiceResource {
 /// Every service, by name.
 pub async fn index() -> laravel::Result<Json<Vec<ServiceResource>>> {
     let maintenance = maintenance::current().await?;
-    let services = services::all()
-        .await?
+    let overview = services::overview(&maintenance).await?;
+    let services = overview
+        .services
         .iter()
         .map(|service| ServiceResource {
-            summary: ServiceSummary::new(service, &maintenance),
+            summary: ServiceSummary::new(service, &maintenance, &overview),
             created_at: service.created_at,
             updated_at: service.updated_at,
         })
