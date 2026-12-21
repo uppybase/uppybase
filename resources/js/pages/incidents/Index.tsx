@@ -159,7 +159,7 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                                         href={`/incidents/${incident.id}`}
                                         className="truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline"
                                     >
-                                        {incident.monitor.name}
+                                        {incident.monitor?.name ?? incident.cause ?? t('incidents.unknown')}
                                     </Link>
                                 </div>
                                 <span className="truncate text-muted-foreground">

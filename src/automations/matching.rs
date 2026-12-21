@@ -6,13 +6,12 @@ use crate::automations::catalog::NodeKind;
 use crate::automations::events::EventType;
 use crate::automations::graph::Graph;
 use crate::automations::runtime::{self, Signal};
+use crate::automations::subject::Subject;
 use crate::automations::{limits, notices, scope};
-use crate::models::{
-    Flow, FlowRun, FlowTrigger, FlowVersion, Monitor, MonitorStatus, RecordedEvent, RunMode, RunStatus, Tag,
-};
+use crate::models::{Flow, FlowRun, FlowTrigger, FlowVersion, Monitor, RecordedEvent, RunMode, RunStatus, Tag};
 use crate::workflows::RunFlow;
 
-/// Starts a run of every enabled flow whose trigger listens for the event on its monitor. A flow runs
+/// Starts a run of every enabled flow whose trigger listens for the event on its subject. A flow runs
 /// once per incident, or once per event when there is no incident, however often this is called.
 pub async fn match_flows(event: &RecordedEvent) -> laravel::Result<()> {
     let Some(event_type) = EventType::named(&event.kind) else {
@@ -23,18 +22,16 @@ pub async fn match_flows(event: &RecordedEvent) -> laravel::Result<()> {
         settle(incident_id).await?;
     }
 
-    let monitor = match event.monitor_id {
-        Some(id) => Monitor::find(id).await?,
-        None => None,
-    };
-    let Some(monitor) = monitor else {
+    let Some(subject) = Subject::of(event).await? else {
         return Ok(());
     };
 
-    let triggers = triggers_for(event_type, &monitor).await?;
+    let triggers = match &subject {
+        Subject::Monitor(monitor) => triggers_for(event_type, monitor).await?,
+    };
 
     // A monitor that recovered before this ran needs no warning that nobody heard of the outage...
-    if triggers.is_empty() && event_type == EventType::MonitorDown && monitor.status == MonitorStatus::Down {
+    if triggers.is_empty() && event_type == EventType::MonitorDown && subject.is_down() {
         notices::nobody_alerted(event, "no enabled automation covers this monitor.").await;
     }
 
@@ -56,7 +53,7 @@ pub async fn match_flows(event: &RecordedEvent) -> laravel::Result<()> {
 
     // Flows that were all at their limit alert nobody either. They stay at it for a while, so only
     // the first run each turns away in an hour is worth a warning...
-    if started == 0 && event_type == EventType::MonitorDown && monitor.status == MonitorStatus::Down {
+    if started == 0 && event_type == EventType::MonitorDown && subject.is_down() {
         for run in &turned_away {
             if limits::is_first_turned_away(run).await? {
                 notices::nobody_alerted(

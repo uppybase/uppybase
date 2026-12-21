@@ -5,6 +5,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::automations::scope;
+use crate::automations::subject::Subject;
 use crate::jobs::MatchFlows;
 use crate::models::{Incident, Monitor, ProbeKind, RecordedEvent};
 
@@ -115,7 +116,7 @@ pub async fn store(event: EventType, monitor: &Monitor, incident: Option<&Incide
     create!(RecordedEvent {
         team_id: scope::team_id(),
         kind: event.name(),
-        subject_type: "monitor",
+        subject_type: Subject::MONITOR,
         subject_id: Some(monitor.id),
         monitor_id: Some(monitor.id),
         incident_id: incident.map(|incident| incident.id),
@@ -164,7 +165,7 @@ pub async fn sample(event: EventType, monitor: &Monitor) -> laravel::Result<Reco
     .await
 }
 
-const SAMPLE: &str = "sample";
+pub const SAMPLE: &str = "sample";
 
 /// The latest real events of these types, for the samples the editor offers.
 pub async fn recent(types: &[EventType], limit: u64) -> laravel::Result<Vec<RecordedEvent>> {

@@ -192,7 +192,9 @@ async fn recent_incidents(monitors: &[Monitor], ids: &[Uuid]) -> laravel::Result
     Ok(incidents
         .into_iter()
         .filter_map(|incident| {
-            let monitor = monitors.iter().find(|monitor| monitor.id == incident.monitor_id)?;
+            let monitor = monitors
+                .iter()
+                .find(|monitor| Some(monitor.id) == incident.monitor_id)?;
 
             Some(PublicIncident {
                 monitor: monitor.name.clone(),

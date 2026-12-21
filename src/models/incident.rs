@@ -8,7 +8,8 @@ use crate::models::{AlertDelivery, Monitor};
 #[model]
 pub struct Incident {
     pub id: Uuid,
-    pub monitor_id: Uuid,
+    /// `None` for downtime of something that is not one monitor.
+    pub monitor_id: Option<Uuid>,
     pub cause: Option<String>,
     pub started_at: Timestamp,
     pub resolved_at: Option<Timestamp>,
@@ -17,7 +18,7 @@ pub struct Incident {
     pub reminded_at: Option<Timestamp>,
 
     #[belongs_to]
-    pub monitor: BelongsTo<Monitor>,
+    pub monitor: BelongsTo<Option<Monitor>>,
     #[has_many]
     pub alert_deliveries: HasMany<AlertDelivery>,
 }

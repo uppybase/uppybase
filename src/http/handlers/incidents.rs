@@ -150,24 +150,32 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut incident: Incide
 
     let margin = MARGIN_MINUTES.minutes();
     let until = incident.resolved_at.unwrap_or_else(|| laravel::now().timestamp());
-    let results = incident
-        .monitor
-        .check_results()
-        .filter(
-            CheckResult::checked_at.ge(incident.started_at.checked_sub(margin)?)
-                & CheckResult::checked_at.le(until.checked_add(margin)?),
-        )
-        .order_by(CheckResult::checked_at.desc())
-        .order_by(CheckResult::id.desc())
-        .limit(TIMELINE_RESULTS)
-        .get()
-        .await?;
+    let results = match incident.monitor.as_ref() {
+        Some(monitor) => {
+            monitor
+                .check_results()
+                .filter(
+                    CheckResult::checked_at.ge(incident.started_at.checked_sub(margin)?)
+                        & CheckResult::checked_at.le(until.checked_add(margin)?),
+                )
+                .order_by(CheckResult::checked_at.desc())
+                .order_by(CheckResult::id.desc())
+                .limit(TIMELINE_RESULTS)
+                .get()
+                .await?
+        }
+        None => Vec::new(),
+    };
+    let service = match incident.monitor_id {
+        Some(id) => services::by_monitor().await?.remove(&id),
+        None => None,
+    };
 
     Ok(inertia::render(
         "incidents/Show",
         props! {
             incident => summary(&incident),
-            service => services::by_monitor().await?.remove(&incident.monitor_id),
+            service,
             timeline => timeline(&incident, user.is_admin()).await?,
             results,
         },
@@ -219,8 +227,10 @@ async fn timeline(incident: &Incident, with_errors: bool) -> laravel::Result<Vec
 
 /// The failed checks that used up the retries, oldest first, without the last one: that check is the incident opening.
 async fn leading_failures(incident: &Incident) -> laravel::Result<Vec<CheckResult>> {
-    let before = incident
-        .monitor
+    let Some(monitor) = incident.monitor.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let before = monitor
         .check_results()
         .filter(CheckResult::checked_at.le(incident.started_at));
     let last_passed_at = before
@@ -249,19 +259,17 @@ async fn leading_failures(incident: &Incident) -> laravel::Result<Vec<CheckResul
 }
 
 fn summary(incident: &Incident) -> Value {
-    let monitor: &Monitor = &incident.monitor;
-
     json!({
         "id": incident.id,
         "cause": incident.cause,
         "started_at": incident.started_at,
         "resolved_at": incident.resolved_at,
-        "monitor": {
+        "monitor": incident.monitor.as_ref().map(|monitor| json!({
             "id": monitor.id,
             "name": monitor.name,
             "kind": monitor.probe.kind(),
             "target": monitor.probe.target(),
             "paused": monitor.paused,
-        },
+        })),
     })
 }

@@ -378,3 +378,25 @@ async fn only_monitors_on_the_page_have_a_badge(app: Application) -> laravel::Re
 
     Ok(())
 }
+
+#[laravel::test]
+async fn an_incident_that_is_not_about_one_monitor_stays_off_the_page_and_out_of_its_uptime(
+    app: Application,
+) -> laravel::Result<()> {
+    let page = create!(StatusPage::factory() { slug: "acme" }).await?;
+    let api = create!(Monitor::factory() { name: "API", status: MonitorStatus::Up }).await?;
+    page.monitors().attach(&api).await?;
+    create!(CheckResult::factory() { monitor: &api }).await?;
+    create!(Incident {
+        started_at: laravel::now().minus(1.hour())
+    })
+    .await?;
+
+    app.get("/status/acme")
+        .await
+        .assert_inertia()
+        .has_count("status.incidents", 0)
+        .equals("status.monitors.0.uptime", 1.0);
+
+    Ok(())
+}
