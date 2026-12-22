@@ -3,6 +3,7 @@ mod handle_inertia_requests;
 
 use laravel::auth::Auth;
 use laravel::http::{Method, Next, StatusCode, middleware};
+use laravel::inertia::Inertia;
 use laravel::prelude::*;
 
 pub use custom_domains::{host_of, serve_custom_domains};
@@ -12,6 +13,19 @@ use crate::actions::installation;
 use crate::actions::logs::Actor;
 use crate::actions::relay::{self, Passed};
 use crate::models::{ApiKey, User};
+
+/// Encrypts the pages kept in the browser history, so they cannot be read back after signing out.
+///
+/// Browsers only offer encryption on HTTPS and localhost. Asked to encrypt anywhere else, Inertia
+/// never finishes the page and stops showing new data. Browsers send `Sec-Fetch-Site` in those same
+/// places only, also when a proxy that is not trusted hides that the visit used HTTPS.
+#[middleware]
+pub async fn encrypt_history(inertia: Inertia, request: Request, next: Next) -> laravel::Result<Response> {
+    let is_offered = request.header("sec-fetch-site").is_some_and(|site| !site.is_empty());
+    inertia.encrypt_history(is_offered || request.is_secure());
+
+    Ok(next.run(request).await)
+}
 
 /// Lets only admins through. It runs after authentication, so a missing user is already handled.
 #[middleware]

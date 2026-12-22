@@ -7,7 +7,7 @@ use serde_json::json;
 use crate::actions::engine;
 use crate::config::proxies::Proxies;
 use crate::http::middleware::{
-    HandleInertiaRequests, host_of, pass_on_after_a_move, serve_custom_domains, wait_out_a_copy,
+    HandleInertiaRequests, encrypt_history, host_of, pass_on_after_a_move, serve_custom_domains, wait_out_a_copy,
 };
 use crate::models::User;
 use crate::routes;
@@ -48,6 +48,7 @@ pub fn configure() -> ApplicationBuilder {
 
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests));
+                web.append(encrypt_history);
             });
         })
         .with_errors(|errors, _| {
