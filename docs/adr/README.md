@@ -40,3 +40,5 @@ A line marked **To confirm** holds a reason that was reconstructed from the code
 | [0018](0018-muting-a-service-silences-only-the-service.md) | Muting a service silences only what is said about the service itself | Accepted |
 | [0019](0019-people-report-incidents-through-the-status-of-a-service.md) | People report incidents through the status of a service | Accepted |
 | [0020](0020-an-installation-is-active-on-standby-or-retired.md) | An installation is active, on standby or retired | Accepted |
+| [0021](0021-a-move-pairs-two-servers-with-a-one-time-code.md) | A move pairs two servers with a one-time code | Accepted |
+| [0022](0022-a-server-that-copies-keeps-the-move-in-files.md) | A server that copies another keeps the state of the move in files | Accepted |

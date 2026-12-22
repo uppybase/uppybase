@@ -31,6 +31,8 @@ export interface Installation {
     role: 'active' | 'standby' | 'retired';
     /** Where the installation went, on a retired server. */
     moved_to: string | null;
+    /** Where a server that stands by got its copy, when a move brought it. */
+    copies_from: string | null;
 }
 
 export interface SharedProps {

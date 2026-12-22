@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::actions::engine;
 use crate::config::proxies::Proxies;
-use crate::http::middleware::{HandleInertiaRequests, host_of, serve_custom_domains};
+use crate::http::middleware::{HandleInertiaRequests, host_of, serve_custom_domains, wait_out_a_copy};
 use crate::models::User;
 use crate::routes;
 use crate::support::mailer::ConfigurableTransport;
@@ -39,6 +39,8 @@ pub fn configure() -> ApplicationBuilder {
                 .remove::<TrustHosts>()
                 .remove::<SecurityHeaders>()
                 .prepend(serve_custom_domains)
+                // Before anything that reads a table, the list of custom domains included.
+                .prepend(wait_out_a_copy)
                 .prepend(SecurityHeaders);
 
             middleware.web(|web| {

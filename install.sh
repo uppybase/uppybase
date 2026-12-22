@@ -10,6 +10,13 @@
 #   UPPYBASE_IMAGE   Docker image to run              (default: ghcr.io/uppybase/uppybase:latest)
 #   UPPYBASE_SOURCE  path to a uppybase checkout: build the image from it instead of pulling
 #
+# Moving an existing installation to this server:
+#
+#   curl -fsSL https://raw.githubusercontent.com/uppybase/uppybase/main/install.sh | sh -s -- --move-from https://old.example.com
+#
+# Prepare the move on the old server first (Settings, Move server); this asks for its pairing code.
+# The new server copies everything and stands by until you let it take over.
+#
 # Safe to re-run: an existing .env is never overwritten, so re-running upgrades the stack.
 
 set -eu
@@ -17,6 +24,7 @@ set -eu
 REPOSITORY_RAW_URL="${UPPYBASE_REPOSITORY_RAW_URL:-https://raw.githubusercontent.com/uppybase/uppybase/main}"
 INSTALL_DIR="${UPPYBASE_DIR:-$HOME/uppybase}"
 SOURCE="${UPPYBASE_SOURCE:-}"
+MOVE_FROM="${UPPYBASE_MOVE_FROM:-}"
 
 say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 fail() { printf '\033[31mError:\033[0m %s\n' "$*" >&2; exit 1; }
@@ -32,6 +40,17 @@ ask() {
     fi
 }
 
+# The same, without showing what is typed.
+ask_secret() {
+    [ -r /dev/tty ] && [ -w /dev/tty ] || return 0
+    printf '%s: ' "$1" >/dev/tty
+    stty -echo </dev/tty 2>/dev/null || true
+    read -r answer </dev/tty || answer=""
+    stty echo </dev/tty 2>/dev/null || true
+    printf '\n' >/dev/tty
+    printf '%s\n' "$answer"
+}
+
 random_hex() {
     od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'
 }
@@ -39,6 +58,23 @@ random_hex() {
 env_value() {
     sed -n "s/^$1=//p" "$INSTALL_DIR/.env" | tail -n 1 | sed 's/^"\(.*\)"$/\1/'
 }
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --move-from)
+            [ $# -ge 2 ] || fail "--move-from needs the address of the old server."
+            MOVE_FROM="$2"
+            shift 2
+            ;;
+        --move-from=*)
+            MOVE_FROM="${1#--move-from=}"
+            shift
+            ;;
+        *) fail "Unknown option: $1" ;;
+    esac
+done
+MOVE_FROM="${MOVE_FROM%/}"
+case "$MOVE_FROM" in '' | http://?* | https://?*) ;; *) fail "The address of the old server must start with http:// or https://." ;; esac
 
 command -v docker >/dev/null 2>&1 || fail "Docker is not installed. See https://docs.docker.com/engine/install/"
 docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 is not available (the 'docker compose' command). See https://docs.docker.com/compose/install/"
@@ -60,6 +96,11 @@ if [ -f compose.yaml ] && ! cmp -s compose.yaml compose.yaml.new; then
     say "Updated compose.yaml (previous version saved as compose.yaml.bak)"
 fi
 mv compose.yaml.new compose.yaml
+
+# A move replaces everything on this server, so it only goes to one that holds nothing yet.
+if [ -n "$MOVE_FROM" ] && [ -f .env ]; then
+    fail "$INSTALL_DIR already holds an installation. Move to an empty directory (set UPPYBASE_DIR), or remove this installation first."
+fi
 
 if [ -f .env ]; then
     say "Keeping the existing .env"
@@ -85,11 +126,32 @@ if [ ! -f .env ]; then
     URL="${UPPYBASE_URL:-$(ask 'Public URL' "http://localhost:$PORT")}"
     URL="${URL%/}"
 
-    APP_KEY="$(docker run --rm --entrypoint uppybase "$IMAGE" key:generate --show | tail -n 1 | tr -d '\r')"
-    case "$APP_KEY" in base64:?*) ;; *) fail "Could not generate an application key." ;; esac
-
     umask 077
-    cat >.env <<EOF
+    if [ -n "$MOVE_FROM" ]; then
+        UPPYBASE_MOVE_CODE="${UPPYBASE_MOVE_CODE:-$(ask_secret 'Pairing code from the old server')}"
+        [ -n "$UPPYBASE_MOVE_CODE" ] || fail "A move needs the pairing code. Prepare the move on the old server (Settings, Move server) and run this again."
+        export UPPYBASE_MOVE_CODE
+
+        say "Asking $MOVE_FROM for its settings"
+        # The old server answers with its encryption key and the settings that move along, as lines for .env.
+        MOVED="$(docker run --rm -e UPPYBASE_MOVE_CODE --entrypoint uppybase "$IMAGE" move:start --from "$MOVE_FROM")" \
+            || fail "The old server did not hand over its settings. The message above says why."
+        case "$MOVED" in APP_KEY=*) ;; *) fail "The old server answered with something unexpected." ;; esac
+
+        cat >.env <<EOF
+# uppybase settings. Apply changes with: docker compose up -d
+APP_URL=$URL
+APP_PORT=$PORT
+POSTGRES_PASSWORD=$(random_hex 24)
+UPPYBASE_IMAGE=$IMAGE
+# Moved from $MOVE_FROM:
+$MOVED
+EOF
+    else
+        APP_KEY="$(docker run --rm --entrypoint uppybase "$IMAGE" key:generate --show | tail -n 1 | tr -d '\r')"
+        case "$APP_KEY" in base64:?*) ;; *) fail "Could not generate an application key." ;; esac
+
+        cat >.env <<EOF
 # uppybase settings. Apply changes with: docker compose up -d
 APP_URL=$URL
 APP_PORT=$PORT
@@ -97,7 +159,15 @@ APP_KEY=$APP_KEY
 POSTGRES_PASSWORD=$(random_hex 24)
 UPPYBASE_IMAGE=$IMAGE
 EOF
+    fi
     say "Wrote .env (keep it safe: it holds your encryption key and database password)"
+
+    if [ -n "$MOVE_FROM" ]; then
+        say "Copying the installation from $MOVE_FROM (this can take a while)"
+        # Starts the database and runs the migrations first, then puts the copy in place of what they made.
+        docker compose run --rm -e UPPYBASE_MOVE_CODE app move:pull --from "$MOVE_FROM" \
+            || fail "The copy failed. Nothing changed on the old server. Fix what the message above names, then run 'docker compose down -v' and remove $INSTALL_DIR/.env before you try again."
+    fi
 fi
 
 PORT="$(env_value APP_PORT)"
@@ -117,6 +187,24 @@ until curl -fsS -o /dev/null "http://127.0.0.1:${PORT:-8000}/up" 2>/dev/null; do
     fi
     sleep 2
 done
+
+if [ -n "$MOVE_FROM" ]; then
+    cat <<EOF
+
+uppybase is running at $URL, on standby: it holds a copy of $MOVE_FROM
+and checks nothing until you let it take over.
+
+  1. Open $URL and sign in with your account from the old server.
+  2. Take over there, or run this in $INSTALL_DIR:
+       docker compose exec app uppybase move:finish
+  3. Point your DNS at this server. Then set APP_URL in $INSTALL_DIR/.env to
+     $MOVE_FROM and run: docker compose up -d
+
+  Changed your mind? docker compose exec app uppybase move:cancel
+
+EOF
+    exit 0
+fi
 
 cat <<EOF
 

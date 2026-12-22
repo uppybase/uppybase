@@ -176,6 +176,17 @@ events! {
     InstallationActivated => "installation.activated", System, Warning;
     InstallationStoodBy => "installation.stood_by", System, Warning;
     InstallationRetired => "installation.retired", System, Warning;
+    MovePrepared => "move.prepared", System, Warning;
+    MoveConnected => "move.connected", System, Warning;
+    MoveKeySent => "move.key_sent", System, Warning;
+    MoveSecretsSent => "move.secrets_sent", System, Warning;
+    MoveHandedOver => "move.handed_over", System, Warning;
+    MoveCompleted => "move.completed", System, Warning;
+    MoveCancelled => "move.cancelled", System, Warning;
+    MoveExpired => "move.expired", System, Info;
+    MoveCodeRevoked => "move.code_revoked", System, Error;
+    MoveCopied => "move.copied", System, Warning;
+    MoveTakenOver => "move.taken_over", System, Warning;
     MailSettingsUpdated => "mail.settings_updated", System, Info;
     MailSettingsRemoved => "mail.settings_removed", System, Warning;
     MailTested => "mail.tested", System, Info;

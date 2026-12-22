@@ -105,7 +105,7 @@ pub fn without_password(url: &str) -> (String, Option<String>) {
     )
 }
 
-async fn server_major() -> laravel::Result<i32> {
+pub async fn server_major() -> laravel::Result<i32> {
     let rows = db::query!("SELECT current_setting('server_version_num')::int AS version")
         .select()
         .await?;

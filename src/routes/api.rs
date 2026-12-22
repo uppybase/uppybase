@@ -11,6 +11,7 @@ use crate::http::handlers::api::{
     services, status_pages,
 };
 use crate::http::handlers::heartbeats;
+use crate::http::handlers::{move_link, takeover_progress};
 use crate::http::middleware::{identify_api_key, require_write_access};
 
 pub fn routes(route: &mut Router) {
@@ -22,6 +23,22 @@ pub fn routes(route: &mut Router) {
     route.get("/push/{token}", heartbeats::store);
     route.post("/push/{token}", heartbeats::store);
     route.get("/v1/openapi.json", openapi::show);
+
+    route.get("/move/progress", takeover_progress::show);
+
+    // Signed with the pairing code of a move, which is all the proof these ask for.
+    route
+        .prefix("/move")
+        .middleware(Throttle::per_minute(30).bucket("move"))
+        .group(|route| {
+            route.post("/manifest", move_link::manifest::store);
+            route.post("/key", move_link::key::store);
+            route.post("/secrets", move_link::secrets::store);
+            route.post("/dump", move_link::dump::store);
+            route.post("/handover", move_link::handover::store);
+            route.post("/completion", move_link::completion::store);
+            route.post("/cancellation", move_link::cancellation::store);
+        });
     route.fallback(async || laravel::abort(404));
 
     route

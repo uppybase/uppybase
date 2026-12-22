@@ -16,6 +16,7 @@ mod monitor_environment;
 mod monitor_group;
 mod notification_channel;
 mod recorded_event;
+mod server_move;
 mod service;
 mod status_page;
 mod tag;
@@ -46,6 +47,7 @@ pub use notification_channel::{
     ChannelConfig, ChannelKind, NotificationChannel, NotificationChannelFactory, RateLimit,
 };
 pub use recorded_event::RecordedEvent;
+pub use server_move::{MoveStatus, ServerMove};
 pub use service::{
     Impact, Requirement, RoleKind, Service, ServiceDependency, ServiceFactory, ServiceRole, ServiceRoleFactory,
     ServiceRoleMember, ServiceStatus,

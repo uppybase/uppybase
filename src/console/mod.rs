@@ -1,5 +1,6 @@
 mod backups;
 mod installation;
+mod moves;
 mod rebuild_rollups;
 
 use laravel::prelude::*;

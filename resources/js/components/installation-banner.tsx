@@ -1,5 +1,6 @@
-import { usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { ServerOff } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 import { t } from '@/lib/i18n';
 import type { SharedProps } from '@/types';
@@ -7,10 +8,13 @@ import type { SharedProps } from '@/types';
 /** Says on every page that this server checks nothing, so nobody takes its quiet for good news. */
 export function InstallationBanner() {
     const { installation } = usePage<SharedProps>().props;
+    const tookOver = useTookOver();
 
-    if (!installation || installation.role === 'active') {
+    if (!installation || installation.role === 'active' || tookOver) {
         return null;
     }
+
+    const copiesFrom = installation.role === 'standby' ? webAddress(installation.copies_from) : null;
 
     const destination = installation.role === 'retired' ? webAddress(installation.moved_to) : null;
 
@@ -30,13 +34,45 @@ export function InstallationBanner() {
                             </>
                         )}
                     </p>
-                    <p className="text-muted-foreground">
-                        {t(`installation.${installation.role}.body`, { command: 'installation:activate' })}
-                    </p>
+                    {copiesFrom ? (
+                        <p className="text-muted-foreground">
+                            {t('installation.standby.copy', { from: new URL(copiesFrom).host })}{' '}
+                            <Link
+                                href="/settings/move"
+                                className="font-medium text-foreground underline underline-offset-2"
+                            >
+                                {t('installation.standby.takeOver')}
+                            </Link>
+                        </p>
+                    ) : (
+                        <p className="text-muted-foreground">
+                            {t(`installation.${installation.role}.body`, { command: 'installation:activate' })}
+                        </p>
+                    )}
                 </div>
             </div>
         </div>
     );
+}
+
+const TOOK_OVER = 'uppybase:took-over';
+
+/** Tells the banner the server took over, on the page that watched it happen and holds props from before. */
+export function announceTakeover() {
+    window.dispatchEvent(new Event(TOOK_OVER));
+}
+
+function useTookOver() {
+    const [tookOver, setTookOver] = useState(false);
+
+    useEffect(() => {
+        const listen = () => setTookOver(true);
+        window.addEventListener(TOOK_OVER, listen);
+
+        return () => window.removeEventListener(TOOK_OVER, listen);
+    }, []);
+
+    return tookOver;
 }
 
 // The address is typed on a command line, so only something a browser opens as a web page becomes a link.

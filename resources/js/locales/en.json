@@ -44,7 +44,26 @@
             "password": "Password",
             "passwordHint": "At least 8 characters.",
             "passwordConfirmation": "Confirm password",
-            "submit": "Create account"
+            "submit": "Create account",
+            "move": {
+                "choose": "I'm moving an existing installation",
+                "title": "Move an installation here",
+                "description": "This server copies everything from your old server and stands by until you let it take over.",
+                "address": "Address of the old server",
+                "addressHint": "Where you open uppybase today.",
+                "code": "Pairing code",
+                "codeHint": "On the old server: Settings, Move server, Prepare a move.",
+                "submit": "Copy the installation",
+                "back": "Set up a new installation instead",
+                "failed": "The copy could not be started. Try again.",
+                "tooMany": "Too many attempts. Wait a minute and try again.",
+                "runningTitle": "Copying your installation",
+                "runningDescription": "Keep this page open. The old server keeps working meanwhile.",
+                "doneTitle": "The copy is here",
+                "doneDescription": "This server stands by: it checks nothing and sends no alerts until you let it take over.",
+                "signIn": "Sign in with your account from the old server",
+                "retry": "Try again"
+            }
         },
         "invitation": {
             "title": "Join uppybase",
@@ -624,6 +643,8 @@
         "api_key_deleted": "{name} deleted",
         "backup_started": "Backup started",
         "backup_refused": "The backup was not started",
+        "move_cancelled": "The move is cancelled",
+        "move_cancelled_here": "The move is cancelled here, but the other server could not be told",
         "backup_settings_updated": "Backup settings saved",
         "user_updated": "{name} updated",
         "user_deleted": "{name} removed",
@@ -1359,10 +1380,154 @@
             "run": "Test connection"
         }
     },
+    "move": {
+        "title": "Move server",
+        "description": "Move this installation to another server, with everything it holds, without sending an alert twice.",
+        "start": {
+            "title": "Move to a new server",
+            "description": "The new server copies everything from this one and waits. This one keeps working until you let the new one take over.",
+            "one": "Prepare the move here. You get a pairing code.",
+            "two": "Install uppybase on the new server and give it the code. It makes a copy and stands by.",
+            "three": "Take over from the new server when you are ready, then point your DNS at it."
+        },
+        "notActive": {
+            "active": "This server does the work.",
+            "standby": "This server is on standby: it is the copy in a move, or was restored as one. A move starts from the server that does the work.",
+            "retired": "This server is retired: it handed its work to another server. A move starts from the server that does the work."
+        },
+        "prepare": {
+            "button": "Prepare a move",
+            "title": "Prepare a move",
+            "confirm": "The pairing code lets another server copy everything this one holds, secrets included. Confirm that it is you.",
+            "password": "Your password",
+            "code": "Authentication code",
+            "codeHint": "From your authenticator app, or a recovery code.",
+            "cancel": "Cancel",
+            "submit": "Make the code",
+            "failed": "The move could not be prepared. Try again.",
+            "tooMany": "Too many attempts. Wait a minute and try again."
+        },
+        "pair": {
+            "title": "Pair the new server",
+            "description": "Give the new server this code. Nothing changes here until it takes over.",
+            "once": "The code is shown this once. Whoever holds it can copy this whole installation, so paste it only into the new server.",
+            "code": "Pairing code",
+            "copyCode": "Copy the pairing code",
+            "address": "Address of this server",
+            "copyAddress": "Copy the address of this server",
+            "way": "How to start on the new server",
+            "browser": "In the browser",
+            "terminal": "In the terminal",
+            "browserOne": "Install uppybase on the new server as usual.",
+            "browserTwo": "Open its setup page and choose \"I'm moving an existing installation\".",
+            "browserThree": "Enter the address of this server and the pairing code.",
+            "terminalIntro": "Run this on the new server. It asks for the pairing code.",
+            "copyCommand": "Copy the command",
+            "gone": "A pairing code was made, and it was shown only once. If you no longer have it, cancel this move and prepare a new one.",
+            "expires": "The code works until {time}, unless a server uses it before then."
+        },
+        "status": {
+            "connected": {
+                "title": "A new server stands by",
+                "description": "It holds a copy and checks nothing. This server still does all the work."
+            },
+            "handed_over": {
+                "title": "Handing over",
+                "description": "This server stopped and gave its last data to the new one. It waits for the new server to say it works."
+            },
+            "completed": {
+                "title": "The move is done",
+                "description": "The new server does the work. This one keeps its data to look at, and can be switched off once your DNS points to the new server."
+            },
+            "cancelled": {
+                "title": "The last move was cancelled",
+                "description": "Nothing changed here. You can prepare a new move."
+            },
+            "expired": {
+                "title": "The last move ran out of time",
+                "description": "Nobody finished it, so it was called off. You can prepare a new move."
+            }
+        },
+        "steps": {
+            "connected": "The new server connected",
+            "connectedAt": "From {address}, {time}",
+            "standby": "The new server holds a copy and stands by",
+            "standbyDetail": "Take over from the new server when you are ready.",
+            "handedOver": "This server handed its work over",
+            "handedOverAt": "Stopped checking at {time}",
+            "completed": "The new server took over",
+            "completedAt": "The installation now lives at {address}",
+            "completedNowhere": "The new server confirmed it works."
+        },
+        "progress": {
+            "received": "{size} received",
+            "copy": {
+                "connecting": "Connect to {from}",
+                "copying": "Copy its data",
+                "restoring": "Put the copy in place",
+                "done": "Stand by",
+                "failed": "The copy stopped. Nothing changed on the other server."
+            },
+            "takeover": {
+                "connecting": "Connect to {from}",
+                "stopping": "{from} stops checking",
+                "copying": "Copy its last data",
+                "restoring": "Put the data in place",
+                "activating": "Start checking here",
+                "done": "This server does the work",
+                "failed": "The takeover stopped. The other server was told to start working again."
+            }
+        },
+        "destination": {
+            "title": "This server holds a copy of {from}",
+            "description": "It stands by: it checks nothing and sends no alerts. The other server keeps working until you take over.",
+            "takeOver": "Take over",
+            "takeOverTitle": "Take over from {from}?",
+            "takeOverDescription": "{from} stops checking, its last data is copied here, and this server starts checking and alerting. This takes a moment, and you sign in again afterwards.",
+            "takeOverSubmit": "Take over now",
+            "keep": "Not yet",
+            "copyAgain": "Copy again",
+            "copyAgainHint": "The copy is from {time}. Taking over always copies once more, so you only need this to look at newer data first.",
+            "runningTitle": "Working on it",
+            "runningDescription": "Keep this page open.",
+            "doneTitle": "This server took over",
+            "doneDescription": "It checks and alerts from now on, and {from} stopped.",
+            "next": "Point your DNS at this server. Then set APP_URL to {from} in this server's .env and restart it, so it answers on that address.",
+            "signIn": "Sign in again",
+            "copiedTitle": "The copy is fresh",
+            "copiedDescription": "This server still stands by.",
+            "reload": "Continue",
+            "failed": "That could not be started. Try again.",
+            "rehearse": {
+                "title": "Rehearse",
+                "description": "Check every monitor once from this server. Nothing is recorded and no alert is sent.",
+                "button": "Check from this server",
+                "running": "Checking",
+                "again": "Check again",
+                "allWork": "All {count} monitors work from this server.",
+                "some": "{failing} of {count} monitors fail from this server.",
+                "hint": "A monitor that is up on the other server and fails here often means its target lets only that server's address in. Allow this server's address there before you take over.",
+                "upThere": "Up on the other server",
+                "downThere": "Not up on the other server either",
+                "none": "There are no monitors to check from here.",
+                "failed": "The rehearsal could not run. Try again."
+            }
+        },
+        "cancel": {
+            "button": "Cancel the move",
+            "title": "Cancel this move?",
+            "description": "The pairing code stops working and the new server can no longer copy from this one. This server keeps working as before.",
+            "handedOver": "This server starts checking and alerting again. Make sure the new server does not take over after this, or both will send alerts.",
+            "keep": "Keep the move",
+            "submit": "Cancel the move"
+        }
+    },
     "installation": {
         "standby": {
             "title": "This server is on standby.",
-            "body": "It checks nothing and sends no alerts. Run {command} once the server it copies has stopped."
+            "body": "It checks nothing and sends no alerts. Run {command} once the server it copies has stopped.",
+            "copy": "It holds a copy of {from} and checks nothing until you let it take over.",
+            "takeOver": "Open Move server"
         },
         "retired": {
             "title": "This server is retired.",
@@ -1625,7 +1790,8 @@
         "apiKeys": "API keys",
         "security": "Security",
         "done": "Done",
-        "import": "Import & export"
+        "import": "Import & export",
+        "move": "Move server"
     },
     "onboarding": {
         "title": "Getting started",
@@ -2117,6 +2283,19 @@
                 "activated": "This server took over: it checks and alerts again",
                 "stood_by": "This server was put on standby: it checks nothing and sends no alerts",
                 "retired": "This server was retired: it checks nothing and sends no alerts"
+            },
+            "move": {
+                "prepared": "Prepared a move to another server",
+                "connected": "Another server connected for the move",
+                "key_sent": "Sent the application key to the new server",
+                "secrets_sent": "Sent the stored secrets to the new server",
+                "handed_over": "Handed the work over to the new server",
+                "completed": "The move is complete: the new server took over",
+                "cancelled": "Cancelled the move to another server",
+                "expired": "The move ran out of time and was called off",
+                "code_revoked": "Withdrew the pairing code after wrong attempts",
+                "copied": "Copied the installation from another server; this one stands by",
+                "taken_over": "Took the work over from the server the installation moved from"
             },
             "mail": {
                 "settings_updated": "Changed the mail settings",
