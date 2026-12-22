@@ -14,9 +14,10 @@ use crate::http::handlers::{
     monitor_imports, monitor_pauses, monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags,
     monitor_selections, monitors, notification_channel_tests, notification_channels, onboarding_dismissals,
     password_reset_links, password_resets, passwords, profile, public_status_pages, recovery_codes, security,
-    service_checks, service_incidents, service_mutes, service_pauses, services, sessions, settings, setup,
-    setup_backups, setup_mail, status_page_badges, status_page_monitor_badges, status_pages, tags, two_factor,
-    two_factor_challenges, two_factor_confirmations, user_two_factor, users,
+    server_move_arrivals, server_move_closures, server_move_copies, server_move_rehearsals, server_move_takeovers,
+    server_moves, service_checks, service_incidents, service_mutes, service_pauses, services, sessions, settings,
+    setup, setup_backups, setup_mail, setup_moves, status_page_badges, status_page_monitor_badges, status_pages, tags,
+    two_factor, two_factor_challenges, two_factor_confirmations, user_two_factor, users,
 };
 use crate::http::middleware::{identify_user, require_admin};
 
@@ -34,6 +35,10 @@ pub fn routes(route: &mut Router) {
         route.post("/reset-password", password_resets::store);
         route.get("/setup", setup::create);
         route.post("/setup", setup::store);
+        // A pairing code is 256 random bits; this only keeps a stranger from making the server call around.
+        route
+            .post("/setup/move", setup_moves::store)
+            .middleware(Throttle::per_minute(10).bucket("setup-move"));
         route.get("/join/{token}", accepted_invitations::create);
         route.post("/join/{token}", accepted_invitations::store);
     });
@@ -246,4 +251,20 @@ fn admin_routes(route: &mut Router) {
         .post("/settings/backups/recovery-key", backup_recovery_keys::store)
         .middleware(Throttle::per_minute(5).bucket("recovery-key"));
     route.get("/settings/backups/{backup}/download", backup_downloads::show);
+
+    route.get("/settings/move", server_moves::show);
+    // The code opens the whole database to whoever holds it, so it is slowed down like the recovery key.
+    route
+        .post("/settings/move", server_moves::store)
+        .middleware(Throttle::per_minute(5).bucket("move-code"));
+    route.delete("/settings/move", server_moves::destroy);
+    route.post("/settings/move/copy", server_move_copies::store);
+    route.post("/settings/move/takeover", server_move_takeovers::store);
+    route
+        .post("/settings/move/arrivals", server_move_arrivals::store)
+        .middleware(Throttle::per_minute(12).bucket("move-arrivals"));
+    route.post("/settings/move/closure", server_move_closures::store);
+    route
+        .post("/settings/move/rehearsal", server_move_rehearsals::store)
+        .middleware(Throttle::per_minute(6).bucket("move-rehearsal"));
 }

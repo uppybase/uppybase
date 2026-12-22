@@ -11,6 +11,7 @@ use laravel::str::Uuid;
 use laravel::stream::StreamExt;
 use laravel::validation::invalid;
 
+use crate::actions::installation;
 use crate::actions::logs::{self, Event};
 use crate::jobs::RunBackup;
 use crate::mail::{self, BackupFailed};
@@ -21,7 +22,7 @@ use crate::support::backup_bucket::BackupBucket;
 use crate::support::postgres::{self, Postgres};
 
 const DIRECTORY: &str = "backups";
-const DUMP_OPTIONS: [&str; 3] = ["--format=custom", "--no-owner", "--no-privileges"];
+pub(crate) const DUMP_OPTIONS: [&str; 3] = ["--format=custom", "--no-owner", "--no-privileges"];
 const RESTORE_OPTIONS: [&str; 4] = ["--clean", "--if-exists", "--no-owner", "--no-privileges"];
 
 /// Why a backup was not started.
@@ -276,6 +277,10 @@ pub async fn test_bucket() -> laravel::Result<()> {
 pub async fn dispatch_due() -> laravel::Result<()> {
     fail_abandoned().await?;
 
+    if !installation::is_active().await? {
+        return Ok(());
+    }
+
     let mut settings = BackupSettings::current().await?;
     let now = laravel::now().timestamp();
 
@@ -299,7 +304,23 @@ pub async fn dispatch_due() -> laravel::Result<()> {
 }
 
 /// Replaces the database's contents with those of the dump in `file`.
-pub async fn restore(file: &Path) -> laravel::Result<()> {
+///
+/// The dump brings the role of the server it was made on, which is active as a rule. `on_standby`
+/// keeps this server from acting on the data while that one still does.
+pub async fn restore(file: &Path, on_standby: bool) -> laravel::Result<()> {
+    restore_dump(file).await?;
+    settle_restored().await?;
+
+    if on_standby {
+        installation::stand_by().await?;
+    }
+
+    // The log came back as it was when the dump was made, so this is its first entry since.
+    logs::record(Event::BackupRestored).by_system().await
+}
+
+/// Only `pg_restore`: the database holds the dump's contents afterwards and nothing was tidied yet.
+pub(crate) async fn restore_dump(file: &Path) -> laravel::Result<()> {
     postgres::ensure_tool_fits_server("pg_restore").await?;
 
     let file = file.to_string_lossy();
@@ -312,10 +333,7 @@ pub async fn restore(file: &Path) -> laravel::Result<()> {
         .await?
         .ensure_successful()?;
 
-    settle_restored().await?;
-
-    // The log came back as it was when the dump was made, so this is its first entry since.
-    logs::record(Event::BackupRestored).by_system().await
+    Ok(())
 }
 
 /// The disk a backup's dump is on, or `None` for an S3 backup whose bucket is no longer configured.
@@ -451,7 +469,7 @@ async fn prune() -> laravel::Result<()> {
 }
 
 // A dump is made while its own backup is still running, and that is how the restored rows describe it...
-async fn settle_restored() -> laravel::Result<()> {
+pub(crate) async fn settle_restored() -> laravel::Result<()> {
     let unfinished = Backup::query()
         .filter(Backup::status.is_in([BackupStatus::Pending, BackupStatus::Running]))
         .get()

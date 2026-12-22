@@ -6,6 +6,7 @@ mod check_result;
 mod flow;
 mod flow_run;
 mod incident;
+mod installation;
 mod invitation;
 mod log_entry;
 mod mail_settings;
@@ -15,6 +16,7 @@ mod monitor_environment;
 mod monitor_group;
 mod notification_channel;
 mod recorded_event;
+mod server_move;
 mod service;
 mod status_page;
 mod tag;
@@ -28,6 +30,7 @@ pub use check_result::{CheckResult, CheckResultFactory};
 pub use flow::{Flow, FlowFactory, FlowOrigin, FlowTrigger, FlowVersion};
 pub use flow_run::{FlowRun, FlowRunStep, RunMode, RunStatus, StepStatus};
 pub use incident::{AffectedService, Incident, IncidentMessage, ReportedStatus};
+pub use installation::{Installation, InstallationRole};
 pub use invitation::Invitation;
 pub use log_entry::{ActorKind, LogCategory, LogEntry, LogLevel};
 pub use mail_settings::{MailConfig, MailProvider, MailSettings, MailSettingsFactory, MailgunRegion};
@@ -44,6 +47,7 @@ pub use notification_channel::{
     ChannelConfig, ChannelKind, NotificationChannel, NotificationChannelFactory, RateLimit,
 };
 pub use recorded_event::RecordedEvent;
+pub use server_move::{MoveStatus, ServerMove};
 pub use service::{
     Impact, Requirement, RoleKind, Service, ServiceDependency, ServiceFactory, ServiceRole, ServiceRoleFactory,
     ServiceRoleMember, ServiceStatus,

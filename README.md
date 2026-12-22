@@ -198,11 +198,72 @@ For a dump you downloaded, mount it into the container:
 docker compose run --rm -v "$PWD/uppybase.dump:/tmp/uppybase.dump:ro" app backup:restore /tmp/uppybase.dump
 ```
 
-The command asks for confirmation; `--force` skips the question in scripts. It runs `pg_restore --clean --if-exists`, and a dump is an ordinary `pg_dump` archive, so `pg_restore` itself can read it too. On a new server, install uppybase with the `.env` of the old one, let it start once so the database exists, and then restore.
+The command asks for confirmation; `--force` skips the question in scripts. It runs `pg_restore --clean --if-exists`, and a dump is an ordinary `pg_dump` archive, so `pg_restore` itself can read it too. On a new server, install uppybase with the `.env` of the old one, let it start once so the database exists, and then restore. To move a running installation without sending alerts twice, see [Moving to another server](#moving-to-another-server).
 
 #### Without Docker
 
 The image includes PostgreSQL's client tools. When you [run the binary yourself](#running-without-docker), install `pg_dump` and `pg_restore` where `./uppybase queue:work` runs, in a version that is not older than your PostgreSQL server: `pg_dump` refuses to dump a newer server. On Debian and Ubuntu that is the `postgresql-client-18` package from [apt.postgresql.org](https://wiki.postgresql.org/wiki/Apt) for PostgreSQL 18. When the tools are installed but not on the `PATH`, as with Homebrew's `postgresql@18` or Laravel Herd, set `PG_BIN_DIR` in `.env` to the directory that holds them. Until then a backup fails with a message that says which version is missing. Restore with `./uppybase backup:restore <file>`.
+
+### Moving to another server
+
+To move to a new server, such as one with a newer Ubuntu, set the new one up beside the old one and let it take over once it holds a copy that works. The new server fetches everything from the old one itself. Two servers with the same data would both check and send every alert twice, so the copy starts on **standby**: you can sign in and look around, but it checks nothing, sends no alerts and makes no scheduled backups. A bar at the top of every page says so.
+
+Both servers must run the same version of uppybase, and the new one must be able to reach the old one over HTTP or HTTPS.
+
+1. **Prepare the move on the old server.** Under **Settings > Move server**, choose **Prepare a move** and confirm with your password. You get a pairing code, shown once. Whoever holds it can copy the whole installation, secrets included, so paste it only into the new server. It works for an hour, and for seven days once a server has used it.
+2. **Copy to the new server**, in one of two ways:
+    - **In the browser.** [Install uppybase](#quick-install) on the new server as usual, open `<its URL>/setup`, choose **I'm moving an existing installation** and enter the address of the old server and the code. The new server keeps its own `APP_KEY`; the stored credentials are sent across and sealed again with that key.
+    - **In the terminal.** Run the install command with the address of the old server. It asks for the code, writes a `.env` with the `APP_KEY` and mail settings of the old server, and copies:
+
+        ```shell
+        curl -fsSL https://raw.githubusercontent.com/uppybase/uppybase/main/install.sh | sh -s -- --move-from https://status.example.com
+        ```
+
+    Either way the old server keeps working, and you sign in on the new one with your account from the old one. Give the new server an address of its own for now, such as its IP address with the port or a temporary name: the name of the installation still points to the old server.
+3. **Look before you switch.** On the new server, **Settings > Move server** has **Rehearse**: it checks every monitor once from the new server, records nothing, and lists what fails there. A monitor that is up on the old server and fails here usually has a firewall that lets only the old address in. Send a test email and a test notification, and add your custom status page domains to the new proxy. **Copy again** fetches newer data whenever you like.
+4. **Take over.** On the same page, choose **Take over** and check the address of the new server it shows. The old server sends what still reaches it to that address, so it first tries it; when it cannot reach the new server there, nothing is taken over and you are asked for another address. The old server then stops checking, its last data is copied, and the new server starts checking and alerting. Nothing is checked in between, which is as long as that last copy takes: seconds for most installations. That time does not count as downtime. Heartbeat monitors get one full interval to report in again.
+5. **Point DNS at the new server**, for the address of the installation and for every custom status page domain. Until it has changed everywhere, the old server passes on the heartbeats and status pages that still reach it, so leave it running; its REST API answers that the installation moved. On the new server, **Settings > Move server** shows for each name which server answers there and how long a change takes to be seen. Once the installation's own name points to the new server, set `APP_URL` in its `.env` to that address and restart it (`docker compose up -d`).
+6. **Close the move** on that page when every name points to the new server. The old server stops passing things on and can be switched off. A move that nobody closes ends by itself after 30 days.
+
+Until you take over, **Cancel the move** on either server ends it and nothing has happened; the new server can be thrown away. If taking over fails half way, the old server goes back to work by itself. Afterwards the old server is **retired**: it keeps its data as it was and shows where the installation went. To go back, retire the new server and run `installation:activate` on the old one; what was recorded on the new server since is lost.
+
+After a move through the browser the new server has its own `APP_KEY`, so backups made from then on need the recovery key of the new server. Keep the old key for as long as you keep backups of the old server.
+
+The same steps exist as commands, for scripts or when the interface is out of reach: `move:pull --from <address>` copies (add `--own-key` to keep the key the server has), `move:finish` takes over (`--address` says where the old server reaches this one, when that is not `APP_URL`), `move:cancel` calls it off and `move:status` says where things stand, as in `docker compose exec app uppybase move:finish`. The pairing code is read from `UPPYBASE_MOVE_CODE` or asked for.
+
+#### Moving by hand
+
+When the new server cannot reach the old one, carry a backup across yourself:
+
+1. **Copy.** On the old server, make a backup under **Settings > Backups** and download it. Copy that dump and the old `.env` to the new server; put the `.env` in the directory you install into (`~/uppybase` by default) before you install, so the new server has the same `APP_KEY`.
+2. **Install and restore on standby.** Run the [install command](#quick-install), which keeps the `.env` it finds, then:
+
+    ```shell
+    docker compose stop app worker scheduler
+    docker compose run --rm -v "$PWD/uppybase.dump:/tmp/uppybase.dump:ro" app backup:restore /tmp/uppybase.dump --standby
+    docker compose up -d
+    ```
+
+3. **Look before you switch.** The new server answers only for the name in `APP_URL`, which still points at the old one. Point that name at the new server in the hosts file of your own computer to open it. Send a test email and a test notification, add your custom status page domains to the new proxy, and remember that the new server has another IP address: a firewall that lets the old one through will not let this one check.
+4. **Switch.** Retire the old server, so nothing changes there any more, and make the dump that goes across:
+
+    ```shell
+    docker compose run --rm app installation:retire
+    docker compose run --rm app backup:run
+    ```
+
+    Restore that dump on the new server as in step 2, and activate it:
+
+    ```shell
+    docker compose run --rm app installation:activate
+    ```
+
+    Nothing is checked between retiring and activating, which is as long as the copy and the restore take. That time does not count as downtime. After activating, every monitor is checked at once and heartbeat monitors get one full interval to report in again.
+5. **Point DNS at the new server**, for `APP_URL` and for every custom status page domain. A heartbeat that still reaches the old server in the meantime is not passed on, so lower the TTL of those records a day ahead.
+
+Until you activate the new server, you can throw it away and nothing has happened. A dump made on a retired server restores as retired, so it never starts working by accident.
+
+Without Docker the commands are the same on the binary: `./uppybase backup:restore <file> --standby`, `./uppybase installation:retire` and `./uppybase installation:activate`.
 
 ### REST API
 

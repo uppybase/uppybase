@@ -1,10 +1,12 @@
 mod backups;
+mod installation;
+mod moves;
 mod rebuild_rollups;
 
 use laravel::prelude::*;
 use laravel::schedule::{self, Schedule};
 
-use crate::actions::{api_keys, backups as backup_actions, monitors, retention};
+use crate::actions::{api_keys, backups as backup_actions, installation as installation_actions, monitors, retention};
 use crate::automations::limits;
 
 #[schedule::tasks]
@@ -44,6 +46,9 @@ fn schedule(schedule: &mut Schedule) {
         .without_overlapping_for(10.minutes());
 
     // A flow run whose wake-up job was lost would wait forever, and with it its reminders...
-    schedule.command("workflow:recover").every_five_minutes();
+    schedule
+        .command("workflow:recover")
+        .every_five_minutes()
+        .when(installation_actions::is_active);
     schedule.command("workflow:prune").daily();
 }

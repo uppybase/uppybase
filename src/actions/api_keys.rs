@@ -2,6 +2,7 @@ use laravel::mail as mailer;
 use laravel::model::update;
 use laravel::prelude::*;
 
+use crate::actions::installation;
 use crate::actions::logs::{self, Event};
 use crate::mail::{self, ApiKeyExpiring};
 use crate::models::{ApiKey, Role, User};
@@ -9,6 +10,10 @@ use crate::models::{ApiKey, Role, User};
 /// Emails, once per key, the people who rely on a key that expires within a week: the admins for a team key
 /// and the owner for a personal one.
 pub async fn remind_expiring() -> laravel::Result<()> {
+    if !installation::is_active().await? {
+        return Ok(());
+    }
+
     let now = laravel::now();
     let keys = ApiKey::query()
         .filter(ApiKey::expires_at.gt(now.timestamp()))
