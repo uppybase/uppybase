@@ -5,6 +5,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::automations::catalog::{NodeCategory, NodeKind};
+use crate::automations::events::EventType;
 use crate::automations::graph::{
     Condition, ConditionField, ConditionOperator, ConditionValue, Config, Graph, MessageOverride, Node, Scope, Targets,
 };
@@ -292,8 +293,14 @@ fn content(
     let invalid = |detail: &str| GraphIssue::node(node, "invalid_config").with("detail", detail);
 
     match config {
-        Config::Trigger { scope } => self::scope(node, scope, references, issues),
-        Config::Condition(condition) => self::condition(node, condition, references, issues),
+        Config::Trigger { scope } => {
+            if kind.event().is_some_and(EventType::is_about_service) && !scope.fits_services() {
+                issues.push(invalid("scope").with("scope", scope.kind()));
+            }
+
+            self::scope(node, scope, references, issues);
+        }
+        Config::Condition(condition) => self::condition(node, condition, trigger, references, issues),
         Config::Delay(delay) => {
             if !(1..=LONGEST_DELAY).contains(&delay.seconds) {
                 issues.push(invalid("seconds").with("min", 1).with("max", LONGEST_DELAY));
@@ -338,6 +345,7 @@ fn scope(node: &Node, scope: &Scope, references: &References, issues: &mut Vec<G
         Scope::Group { .. } => &references.groups,
         Scope::Tag { .. } => &references.tags,
         Scope::Environment { .. } => &references.environments,
+        Scope::Service { .. } => &references.services,
     };
 
     if scope.ids().is_empty() {
@@ -395,7 +403,17 @@ fn message(node: &Node, message: Option<&MessageOverride>, trigger: Option<NodeK
     }
 }
 
-fn condition(node: &Node, condition: &Condition, references: &References, issues: &mut Vec<GraphIssue>) {
+fn condition(
+    node: &Node,
+    condition: &Condition,
+    trigger: Option<NodeKind>,
+    references: &References,
+    issues: &mut Vec<GraphIssue>,
+) {
+    let is_about_service = trigger
+        .and_then(NodeKind::event)
+        .is_some_and(EventType::is_about_service);
+
     if condition.rules.is_empty() {
         issues.push(GraphIssue::node(node, "empty_condition"));
     }
@@ -406,6 +424,11 @@ fn condition(node: &Node, condition: &Condition, references: &References, issues
                 .with("detail", detail)
                 .with("rule", index)
         };
+
+        if is_about_service && !rule.field.fits_services() {
+            issues.push(invalid("field"));
+            continue;
+        }
 
         match (rule.field, rule.operator, &rule.value) {
             (ConditionField::DownForSeconds, ConditionOperator::Gte | ConditionOperator::Lte, value) => {
@@ -440,6 +463,7 @@ fn listed(
         ConditionField::Group => ("group", &references.groups),
         ConditionField::Tag => ("tag", &references.tags),
         ConditionField::Environment => ("environment", &references.environments),
+        ConditionField::Service => ("service", &references.services),
         ConditionField::MonitorKind => {
             for value in values {
                 if serde_json::from_value::<ProbeKind>(json!(value)).is_err() {

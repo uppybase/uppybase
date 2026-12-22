@@ -65,7 +65,7 @@ pub async fn update(service: Service, Valid(form): Valid<ServiceForm>) -> larave
 
 pub async fn destroy(service: Service) -> laravel::Result<StatusCode> {
     let entry = logs::record(Event::ServiceDeleted).on(&service);
-    service.delete().await?;
+    services::delete(service).await?;
     entry.await?;
 
     Ok(StatusCode::NO_CONTENT)

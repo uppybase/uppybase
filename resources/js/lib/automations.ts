@@ -65,6 +65,16 @@ export function definitionOf(catalog: NodeDefinition[], type: NodeType): NodeDef
     return catalog.find((definition) => definition.type === type);
 }
 
+/** Whether a trigger is about services instead of monitors. */
+export function isAboutService(type: NodeType | null | undefined): boolean {
+    return type?.startsWith('trigger.service_') ?? false;
+}
+
+/** The scopes a trigger can have; services have no tags or environment of their own. */
+export function scopeKinds(isAboutServices: boolean): Scope['kind'][] {
+    return isAboutServices ? ['all', 'service', 'group'] : ['all', 'monitor', 'group', 'tag', 'environment', 'service'];
+}
+
 export function nodeTitle(type: NodeType): string {
     return t(`automations.nodes.${type}.title` as MessageKey);
 }
@@ -312,6 +322,8 @@ function scopeOptions(scope: Scope, options: EditorOptions): { id: string; name:
             return options.tags;
         case 'environment':
             return options.environments;
+        case 'service':
+            return options.services;
         default:
             return [];
     }
@@ -328,13 +340,13 @@ export function scopeNames(scope: Scope, options: EditorOptions): string[] {
 }
 
 /** "All monitors", "Tag: production", "Shop API and Blog". */
-export function describeScope(scope: Scope, names: string[]): string {
+export function describeScope(scope: Scope, names: string[], isAboutServices = false): string {
     if (scope.kind === 'all') {
-        return t('automations.scope.summary.all');
+        return t(isAboutServices ? 'automations.scope.summary.allServices' : 'automations.scope.summary.all');
     }
 
     if (names.length === 0) {
-        return t('automations.scope.summary.none');
+        return t(isAboutServices ? 'automations.scope.summary.noServices' : 'automations.scope.summary.none');
     }
 
     const list = listNames(names);
@@ -384,6 +396,8 @@ export function conditionChoices(
             return options.tags;
         case 'environment':
             return options.environments;
+        case 'service':
+            return options.services;
         case 'monitor_kind':
             return (['http', 'tcp', 'ping', 'dns', 'certificate', 'domain', 'push'] as const).map((kind) => ({
                 id: kind,
@@ -409,10 +423,14 @@ export function summarizeNode(node: GraphNode, options: EditorOptions): string {
         case 'trigger.monitor_down':
         case 'trigger.monitor_up':
         case 'trigger.certificate_expiring':
-        case 'trigger.certificate_renewed': {
+        case 'trigger.certificate_renewed':
+        case 'trigger.service_down':
+        case 'trigger.service_up':
+        case 'trigger.service_degraded':
+        case 'trigger.service_at_risk': {
             const { scope } = config as NodeConfigs[TriggerType];
 
-            return describeScope(scope, scopeNames(scope, options));
+            return describeScope(scope, scopeNames(scope, options), isAboutService(node.type));
         }
         case 'logic.condition': {
             const { match, rules } = config as NodeConfigs['logic.condition'];

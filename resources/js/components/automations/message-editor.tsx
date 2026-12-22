@@ -80,7 +80,7 @@ export function MessageEditor({ message, variables, samples, onChange }: Props) 
                                 { value: '', label: t('automations.message.examples') },
                                 ...samples.map((candidate) => ({
                                     value: candidate.id,
-                                    label: `${candidate.monitor?.name ?? candidate.type} · ${formatRelative(candidate.occurred_at)}`,
+                                    label: `${candidate.monitor?.name ?? candidate.service?.name ?? candidate.type} · ${formatRelative(candidate.occurred_at)}`,
                                 })),
                             ]}
                         />

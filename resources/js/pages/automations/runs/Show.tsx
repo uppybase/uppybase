@@ -96,11 +96,17 @@ function RunView({ automation, version, trace, catalog, options }: RunShowProps)
                     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 border-b p-4 text-sm">
                         <dt className="text-muted-foreground">{t('automations.runs.columns.event')}</dt>
                         <dd>{nodeTitle(run.event_type)}</dd>
-                        <dt className="text-muted-foreground">{t('automations.runs.columns.monitor')}</dt>
+                        <dt className="text-muted-foreground">
+                            {t(run.service ? 'automations.runs.service' : 'automations.runs.columns.monitor')}
+                        </dt>
                         <dd>
                             {run.monitor ? (
                                 <Link href={`/monitors/${run.monitor.id}`} className="hover:underline">
                                     {run.monitor.name}
+                                </Link>
+                            ) : run.service ? (
+                                <Link href={`/services/${run.service.id}`} className="hover:underline">
+                                    {run.service.name}
                                 </Link>
                             ) : (
                                 '–'

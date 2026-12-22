@@ -9,6 +9,7 @@ use serde::Serialize;
 use crate::actions::groups;
 use crate::actions::maintenance::Maintenance;
 use crate::actions::uptime;
+use crate::automations::flows;
 use crate::models::{
     DisplayStatus, Impact, Monitor, Requirement, RoleKind, Service, ServiceDependency, ServiceRole, ServiceRoleMember,
     ServiceStatus,
@@ -157,6 +158,24 @@ pub async fn by_monitor() -> laravel::Result<HashMap<Uuid, ServiceRef>> {
                 .map(move |member| (member.monitor_id, service.clone()))
         })
         .collect())
+}
+
+/// The service a monitor plays a role in, if any.
+pub async fn of_monitor(monitor_id: Uuid) -> laravel::Result<Option<Uuid>> {
+    let member = ServiceRoleMember::query()
+        .with(ServiceRoleMember::service_role)
+        .filter(ServiceRoleMember::monitor_id.eq(monitor_id))
+        .first()
+        .await?;
+
+    Ok(member.map(|member| member.service_role.service_id))
+}
+
+pub async fn delete(service: Service) -> laravel::Result<()> {
+    let id = service.id;
+    service.delete().await?;
+
+    flows::stop_runs_about_service(id).await
 }
 
 pub async fn has_monitor(monitor_id: Uuid) -> laravel::Result<bool> {

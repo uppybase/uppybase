@@ -135,15 +135,27 @@ pub struct Trigger {
     pub scope: Scope,
 }
 
-/// Which monitors a trigger listens to. Several ids match any of them.
+/// Which monitors or services a trigger listens to. Several ids match any of them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Scope {
     All,
-    Monitor { ids: Vec<Uuid> },
-    Group { ids: Vec<Uuid> },
-    Tag { ids: Vec<Uuid> },
-    Environment { ids: Vec<Uuid> },
+    Monitor {
+        ids: Vec<Uuid>,
+    },
+    Group {
+        ids: Vec<Uuid>,
+    },
+    Tag {
+        ids: Vec<Uuid>,
+    },
+    Environment {
+        ids: Vec<Uuid>,
+    },
+    /// For a trigger about monitors, the monitors that play a role in these services.
+    Service {
+        ids: Vec<Uuid>,
+    },
 }
 
 impl Scope {
@@ -154,18 +166,29 @@ impl Scope {
             Scope::Group { .. } => "group",
             Scope::Tag { .. } => "tag",
             Scope::Environment { .. } => "environment",
+            Scope::Service { .. } => "service",
         }
+    }
+
+    /// Whether a trigger about services can listen to it. Services have no tags or environment of their own.
+    pub fn fits_services(&self) -> bool {
+        matches!(self, Scope::All | Scope::Group { .. } | Scope::Service { .. })
     }
 
     pub fn ids(&self) -> &[Uuid] {
         match self {
             Scope::All => &[],
-            Scope::Monitor { ids } | Scope::Group { ids } | Scope::Tag { ids } | Scope::Environment { ids } => ids,
+            Scope::Monitor { ids }
+            | Scope::Group { ids }
+            | Scope::Tag { ids }
+            | Scope::Environment { ids }
+            | Scope::Service { ids } => ids,
         }
     }
 }
 
-/// Where a notify or remind node sends: chosen channels, or the channels set on the monitor itself.
+/// Where a notify or remind node sends: chosen channels, or the channels set on the monitor itself. For a
+/// service those are the channels of the monitors in it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Targets {
@@ -209,7 +232,18 @@ pub enum ConditionField {
     Tag,
     Environment,
     MonitorKind,
+    Service,
     DownForSeconds,
+}
+
+impl ConditionField {
+    /// Whether it can be asked of a service.
+    pub fn fits_services(self) -> bool {
+        matches!(
+            self,
+            ConditionField::Service | ConditionField::Group | ConditionField::DownForSeconds
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -253,7 +287,8 @@ pub struct NotifyAlerted {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Remind {
     pub targets: Targets,
-    /// `None` follows each monitor's own reminder setting, and a monitor without one is not reminded about.
+    /// `None` follows each monitor's own reminder setting, and a monitor without one is not reminded about. A
+    /// service follows the shortest among its monitors.
     pub interval_seconds: Option<u32>,
     /// `None` keeps reminding until the incident resolves.
     pub max_times: Option<u32>,

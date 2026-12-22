@@ -11,7 +11,7 @@ use laravel::str::Uuid;
 use crate::actions::logs::{self, Event};
 use crate::actions::maintenance;
 use crate::actions::services::{self, Link, RoleState};
-use crate::automations::events::{self, RoleSnapshot, ServiceEvent, ServiceSnapshot};
+use crate::automations::events::{self, AffectedSnapshot, EventType, RoleSnapshot, ServiceSnapshot};
 use crate::models::{AffectedService, Impact, Incident, Service, ServiceRole, ServiceStatus};
 
 /// A service that goes down again this soon after recovering continues its incident instead of opening another.
@@ -47,6 +47,7 @@ pub async fn lock() -> laravel::Result<()> {
 pub async fn reconcile() -> laravel::Result<()> {
     let maintenance = maintenance::current().await?;
     let services = services::all().await?;
+    let links = services::links().await?;
     let mut own = HashMap::new();
 
     for service in &services {
@@ -55,7 +56,7 @@ pub async fn reconcile() -> laravel::Result<()> {
 
         // Boxed, like the other steps here: this runs deep inside the scheduler's task, and in place a debug build
         // overflows the stack of its thread...
-        Box::pin(track(service, status, &roles)).await?;
+        Box::pin(track(service, status, &roles, &services, &links)).await?;
     }
 
     let open: HashMap<Uuid, Incident> = Incident::query()
@@ -73,8 +74,6 @@ pub async fn reconcile() -> laravel::Result<()> {
         }
     }
 
-    let links = services::links().await?;
-
     Box::pin(track_affected(&services, &open, &links)).await
 }
 
@@ -88,13 +87,27 @@ fn recordable(status: ServiceStatus) -> Option<ServiceStatus> {
     }
 }
 
-async fn track(service: &Service, status: ServiceStatus, roles: &[(&ServiceRole, RoleState)]) -> laravel::Result<()> {
+async fn track(
+    service: &Service,
+    status: ServiceStatus,
+    roles: &[(&ServiceRole, RoleState)],
+    services: &[Service],
+    links: &[Link],
+) -> laravel::Result<()> {
     let Some(status) = recordable(status).filter(|status| Some(*status) != service.recorded_status) else {
         return Ok(());
     };
-    let snapshot = || ServiceSnapshot {
+    let snapshot = |suffered_from: ServiceStatus| ServiceSnapshot {
         name: service.name.clone(),
         status,
+        affected: dragged_along(service.id, suffered_from, services, links)
+            .into_iter()
+            .map(|(affected, status)| AffectedSnapshot {
+                id: affected.id,
+                name: affected.name.clone(),
+                status,
+            })
+            .collect(),
         roles: roles
             .iter()
             .map(|(role, state)| RoleSnapshot {
@@ -106,20 +119,22 @@ async fn track(service: &Service, status: ServiceStatus, roles: &[(&ServiceRole,
             .collect(),
     };
 
+    let before = service.recorded_status.unwrap_or(ServiceStatus::Up);
+
     if status == ServiceStatus::Down {
         let incident = open(service, cause(roles)).await?;
-        events::store_for_service(ServiceEvent::Down, service, snapshot(), Some(&incident)).await?;
+        events::record_for_service(EventType::ServiceDown, service, snapshot(status), Some(&incident)).await?;
     } else if service.recorded_status == Some(ServiceStatus::Down) {
         let incident = resolve(service).await?;
-        events::store_for_service(ServiceEvent::Up, service, snapshot(), incident.as_ref()).await?;
+        events::record_for_service(EventType::ServiceUp, service, snapshot(before), incident.as_ref()).await?;
     }
 
     match status {
         ServiceStatus::Degraded => {
-            events::store_for_service(ServiceEvent::Degraded, service, snapshot(), None).await?;
+            events::record_for_service(EventType::ServiceDegraded, service, snapshot(status), None).await?;
         }
         ServiceStatus::AtRisk => {
-            events::store_for_service(ServiceEvent::AtRisk, service, snapshot(), None).await?;
+            events::record_for_service(EventType::ServiceAtRisk, service, snapshot(status), None).await?;
         }
         ServiceStatus::Up
             if matches!(
@@ -127,7 +142,7 @@ async fn track(service: &Service, status: ServiceStatus, roles: &[(&ServiceRole,
                 Some(ServiceStatus::Degraded | ServiceStatus::AtRisk)
             ) =>
         {
-            events::store_for_service(ServiceEvent::Up, service, snapshot(), None).await?;
+            events::record_for_service(EventType::ServiceUp, service, snapshot(before), None).await?;
         }
         _ => {}
     }
@@ -211,8 +226,7 @@ fn cause(roles: &[(&ServiceRole, RoleState)]) -> String {
     // A role's name can be singular or plural, so there is no verb...
     match names.as_slice() {
         [] => "The service is down".to_owned(),
-        [name] => format!("{name} down"),
-        [first @ .., last] => format!("{} and {last} down", first.join(", ")),
+        names => format!("{} down", events::joined(names)),
     }
 }
 
@@ -235,25 +249,40 @@ async fn adopt(service: &Service, incident: &Incident) -> laravel::Result<()> {
     Ok(())
 }
 
-/// What each open incident does to the services that need the one it is at, looked at on its own: trouble a service
-/// has itself does not hide that it was dragged along.
+/// The services that would read worse if only `cause` were in trouble, by name: trouble a service has itself does not
+/// hide that it was dragged along.
+fn dragged_along<'a>(
+    cause: Uuid,
+    status: ServiceStatus,
+    services: &'a [Service],
+    links: &[Link],
+) -> Vec<(&'a Service, ServiceStatus)> {
+    let alone = services
+        .iter()
+        .map(|service| match service.id == cause {
+            true => (service.id, status),
+            false => (service.id, ServiceStatus::Up),
+        })
+        .collect();
+    let readings = services::readings(&alone, links);
+
+    services
+        .iter()
+        .filter_map(|service| Some((service, readings.get(&service.id)?)))
+        .filter(|(_, reading)| reading.cause == Some(cause))
+        .map(|(service, reading)| (service, reading.status))
+        .collect()
+}
+
+/// What each open incident does to the services that need the one it is at.
 async fn track_affected(services: &[Service], open: &HashMap<Uuid, Incident>, links: &[Link]) -> laravel::Result<()> {
     let mut wanted: Vec<(Uuid, Uuid, ServiceStatus)> = Vec::new();
 
     for (cause, incident) in open {
-        let alone = services
-            .iter()
-            .map(|service| match service.id == *cause {
-                true => (service.id, ServiceStatus::Down),
-                false => (service.id, ServiceStatus::Up),
-            })
-            .collect();
-
         wanted.extend(
-            services::readings(&alone, links)
+            dragged_along(*cause, ServiceStatus::Down, services, links)
                 .into_iter()
-                .filter(|(_, reading)| reading.cause == Some(*cause))
-                .map(|(service_id, reading)| (incident.id, service_id, reading.status)),
+                .map(|(service, status)| (incident.id, service.id, status)),
         );
     }
 

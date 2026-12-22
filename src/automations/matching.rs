@@ -2,17 +2,21 @@ use laravel::db::{self, values};
 use laravel::str::Uuid;
 use laravel::workflow;
 
+use crate::actions::services;
 use crate::automations::catalog::NodeKind;
-use crate::automations::events::EventType;
+use crate::automations::events::{EventType, Payload};
 use crate::automations::graph::Graph;
 use crate::automations::runtime::{self, Signal};
 use crate::automations::subject::Subject;
 use crate::automations::{limits, notices, scope};
-use crate::models::{Flow, FlowRun, FlowTrigger, FlowVersion, Monitor, RecordedEvent, RunMode, RunStatus, Tag};
+use crate::models::{
+    Flow, FlowRun, FlowTrigger, FlowVersion, Monitor, RecordedEvent, RunMode, RunStatus, Service, Tag,
+};
 use crate::workflows::RunFlow;
 
 /// Starts a run of every enabled flow whose trigger listens for the event on its subject. A flow runs
-/// once per incident, or once per event when there is no incident, however often this is called.
+/// once per incident, or once per event when there is no incident, however often this is called. For a service every
+/// event counts: its incident reopens when it soon goes down again, and that has to be told again.
 pub async fn match_flows(event: &RecordedEvent) -> laravel::Result<()> {
     let Some(event_type) = EventType::named(&event.kind) else {
         return Ok(());
@@ -22,12 +26,23 @@ pub async fn match_flows(event: &RecordedEvent) -> laravel::Result<()> {
         settle(incident_id).await?;
     }
 
+    if event_type.is_about_service() {
+        settle_earlier(event).await?;
+    }
+
+    // Services also go back up from being degraded or at risk. Only the flows that warned of that have something to
+    // say then, and they wait for it themselves...
+    if event_type == EventType::ServiceUp && event.incident_id.is_none() {
+        return Ok(());
+    }
+
     let Some(subject) = Subject::of(event).await? else {
         return Ok(());
     };
 
     let triggers = match &subject {
         Subject::Monitor(monitor) => triggers_for(event_type, monitor).await?,
+        Subject::Service(service) => triggers_for_service(event_type, service, event).await?,
     };
 
     // A monitor that recovered before this ran needs no warning that nobody heard of the outage...
@@ -70,9 +85,10 @@ pub async fn match_flows(event: &RecordedEvent) -> laravel::Result<()> {
 }
 
 /// The triggers for this event whose scope takes the monitor in: all monitors, the monitor itself,
-/// its group, its environment or one of its tags.
+/// its group, its environment, one of its tags or the service it plays a role in.
 pub async fn triggers_for(event: EventType, monitor: &Monitor) -> laravel::Result<Vec<FlowTrigger>> {
     let tags: Vec<Uuid> = monitor.tags().query().pluck(Tag::id).await?;
+    let service = services::of_monitor(monitor.id).await?;
     let scoped = |kind: &'static str, id: Option<Uuid>| {
         id.map(|id| FlowTrigger::scope_kind.eq(kind) & FlowTrigger::scope_id.eq(id))
     };
@@ -82,12 +98,47 @@ pub async fn triggers_for(event: EventType, monitor: &Monitor) -> laravel::Resul
         scoped("monitor", Some(monitor.id)),
         scoped("group", monitor.group_id),
         scoped("environment", monitor.environment_id),
+        scoped("service", service),
         (!tags.is_empty()).then(|| FlowTrigger::scope_kind.eq("tag") & FlowTrigger::scope_id.is_in(tags)),
     ]
     .into_iter()
     .flatten()
     .collect();
 
+    listening(event, scopes).await
+}
+
+/// The triggers whose scope takes in the service, or one that suffers from it: whoever watches the webshop wants to
+/// hear that the database took it down, and that is only told at the database.
+async fn triggers_for_service(
+    event_type: EventType,
+    service: &Service,
+    event: &RecordedEvent,
+) -> laravel::Result<Vec<FlowTrigger>> {
+    let affected = Payload::of(event)
+        .service
+        .map(|service| service.affected)
+        .unwrap_or_default();
+    let mut ids: Vec<Uuid> = affected.iter().map(|service| service.id).collect();
+    ids.push(service.id);
+
+    let groups: Vec<Uuid> = Service::query()
+        .filter(Service::id.is_in(ids.clone()))
+        .pluck(Service::group_id)
+        .await?
+        .into_iter()
+        .flatten()
+        .collect();
+    let scopes = vec![
+        FlowTrigger::scope_kind.eq("all"),
+        FlowTrigger::scope_kind.eq("service") & FlowTrigger::scope_id.is_in(ids),
+        FlowTrigger::scope_kind.eq("group") & FlowTrigger::scope_id.is_in(groups),
+    ];
+
+    listening(event_type, scopes).await
+}
+
+async fn listening(event: EventType, scopes: Vec<db::Condition>) -> laravel::Result<Vec<FlowTrigger>> {
     scope::triggers()
         .filter(FlowTrigger::event_type.eq(event.name()))
         .filter(db::any(scopes))
@@ -164,6 +215,7 @@ async fn turn_away(event: &RecordedEvent, trigger: &FlowTrigger, dedupe_key: &st
             flow_version_id: trigger.flow_version_id,
             event_id: event.id,
             monitor_id: event.monitor_id,
+            service_id: event.service_id(),
             incident_id: event.incident_id,
             dedupe_key: dedupe_key,
             mode: RunMode::Live,
@@ -180,13 +232,13 @@ async fn turn_away(event: &RecordedEvent, trigger: &FlowTrigger, dedupe_key: &st
 }
 
 fn dedupe_key(event: &RecordedEvent, flow_id: Uuid) -> String {
-    match event.incident_id {
+    match event.incident_id.filter(|_| event.service_id().is_none()) {
         Some(incident_id) => format!("{flow_id}:{incident_id}"),
         None => format!("{flow_id}:{}", event.id),
     }
 }
 
-/// Writes the run of a flow for an event, unless the flow already ran for the event's incident.
+/// Writes the run of a flow for an event, unless the flow already ran for it.
 /// Returns the run when its workflow is still to be started.
 pub async fn open_run(event: &RecordedEvent, flow_id: Uuid, flow_version_id: Uuid) -> laravel::Result<Option<FlowRun>> {
     let dedupe_key = dedupe_key(event, flow_id);
@@ -199,6 +251,7 @@ pub async fn open_run(event: &RecordedEvent, flow_id: Uuid, flow_version_id: Uui
             flow_version_id: flow_version_id,
             event_id: event.id,
             monitor_id: event.monitor_id,
+            service_id: event.service_id(),
             incident_id: event.incident_id,
             dedupe_key: dedupe_key.as_str(),
             mode: RunMode::Live,
@@ -242,6 +295,35 @@ pub async fn settle(incident_id: Uuid) -> laravel::Result<()> {
         .pluck(FlowRun::id)
         .await?;
 
+    settle_runs(runs).await
+}
+
+/// The same for what an event about a service puts an end to: whatever was the matter before it.
+async fn settle_earlier(event: &RecordedEvent) -> laravel::Result<()> {
+    let runs = scope::runs()
+        .filter(
+            FlowRun::service_id.eq(event.service_id())
+                & FlowRun::mode.eq(RunMode::Live)
+                & FlowRun::status.is_in([RunStatus::Running, RunStatus::Waiting]),
+        )
+        .get()
+        .await?;
+    let earlier = scope::events()
+        .filter(RecordedEvent::id.is_in(runs.iter().map(|run| run.event_id).collect::<Vec<_>>()))
+        .filter(RecordedEvent::occurred_at.lt(event.occurred_at))
+        .pluck(RecordedEvent::id)
+        .await?;
+
+    settle_runs(
+        runs.iter()
+            .filter(|run| earlier.contains(&run.event_id))
+            .map(|run| run.id)
+            .collect(),
+    )
+    .await
+}
+
+async fn settle_runs(runs: Vec<Uuid>) -> laravel::Result<()> {
     for id in runs {
         let settlement = db::transaction(async |_| settle_run(id).await).await?;
 
@@ -278,14 +360,15 @@ async fn settle_run(id: Uuid) -> laravel::Result<Settlement> {
     };
 
     let graph = &version.graph;
-    let follows_incident = graph
+    let follows_outage = graph
         .trigger()
-        .is_some_and(|(_, kind, _)| kind == NodeKind::MonitorDown);
+        .and_then(|(_, kind, _)| kind.event())
+        .is_some_and(EventType::opens_trouble);
     let Some(node) = run
         .waiting_for
         .as_deref()
         .and_then(|id| graph.node(id))
-        .filter(|_| follows_incident)
+        .filter(|_| follows_outage)
     else {
         return Ok(Settlement::Leave);
     };

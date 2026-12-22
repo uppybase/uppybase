@@ -2209,6 +2209,10 @@
             "certificate_expiring": {
                 "title": "Certificate expiring",
                 "description": "A heads-up before a TLS certificate runs out."
+            },
+            "service_down_and_up": {
+                "title": "Service down and back up",
+                "description": "One alert when a service goes down, naming the part that failed, and one when it recovers."
             }
         },
         "rule": {
@@ -2297,7 +2301,7 @@
             "description": "Description",
             "descriptionPlaceholder": "What this automation is for",
             "stopOnResolve": "Stop when the incident resolves",
-            "stopOnResolveHint": "A run ends once its monitor recovers, unless a step is waiting for exactly that.",
+            "stopOnResolveHint": "A run ends once its monitor or service recovers, unless a step is waiting for exactly that.",
             "stopOnResolvePublish": "Takes effect when you publish. Runs already under way keep what they started with.",
             "limits": "Limits",
             "limitsHint": "Brakes for when something goes wrong. They apply as soon as they are saved, to runs under way too. Alerts over a limit are held and summed up later.",
@@ -2325,7 +2329,7 @@
             "unknown_variable": "The message uses {variable}, which this trigger does not have.",
             "no_trigger": "Add a trigger to start the flow.",
             "several_triggers": "A flow starts with one trigger.",
-            "empty_scope": "Pick at least one monitor, group, tag or environment.",
+            "empty_scope": "Pick at least one monitor, group, tag, environment or service.",
             "empty_condition": "Add at least one rule to check.",
             "unknown_channel": "A channel this sends to no longer exists.",
             "disabled_channel": "A channel this sends to is turned off.",
@@ -2351,6 +2355,9 @@
                 "group": "A group this step names no longer exists.",
                 "tag": "A tag this step names no longer exists.",
                 "environment": "An environment this step names no longer exists.",
+                "service": "A service this step names no longer exists.",
+                "scope": "A trigger about services listens to all of them, to chosen services or to groups.",
+                "field": "A flow about services can only check the service, its group or how long it has lasted.",
                 "monitor_kind": "A monitor type this step names is not known."
             }
         },
@@ -2414,6 +2421,8 @@
             "delete": "Delete",
             "scope": "Monitors",
             "scopeHint": "Which monitors start this flow.",
+            "services": "Services",
+            "servicesHint": "Which services start this flow. An outage also starts it when it drags one of these along.",
             "delay": "Wait for",
             "delayHint": "The flow pauses this long, then carries on. Type 15m, 1h 30m or 2d.",
             "timeout": "Give up after",
@@ -2434,7 +2443,7 @@
             },
             "intervalMonitor": "Monitor's setting",
             "intervalCustom": "Every…",
-            "intervalMonitorHint": "Follows each monitor's own reminder interval. A monitor without reminders gets none."
+            "intervalMonitorHint": "Follows each monitor's own reminder interval. A monitor without reminders gets none. A service follows the shortest among its monitors."
         },
         "pickers": {
             "search": "Search",
@@ -2444,34 +2453,41 @@
         },
         "scope": {
             "label": "Which monitors",
+            "serviceLabel": "Which services",
             "allHint": "Every monitor, including ones added later.",
+            "allServicesHint": "Every service, including ones added later.",
             "kinds": {
                 "all": "All",
                 "monitor": "Monitors",
                 "group": "Groups",
                 "tag": "Tags",
-                "environment": "Environments"
+                "environment": "Environments",
+                "service": "Services"
             },
             "empty": {
                 "monitor": "There are no monitors yet.",
                 "group": "There are no groups yet.",
                 "tag": "There are no tags yet.",
-                "environment": "There are no environments yet."
+                "environment": "There are no environments yet.",
+                "service": "There are no services yet."
             },
             "summary": {
                 "all": "All monitors",
+                "allServices": "All services",
                 "none": "No monitors chosen",
+                "noServices": "No services chosen",
                 "group": "Group: {names}",
                 "tag": "Tag: {names}",
-                "environment": "Environment: {names}"
+                "environment": "Environment: {names}",
+                "service": "Service: {names}"
             }
         },
         "targets": {
             "label": "Send to",
-            "monitorChannels": "The monitor's own channels",
-            "monitorChannelsHint": "Whatever each monitor is set to alert.",
+            "monitorChannels": "The monitors' own channels",
+            "monitorChannelsHint": "Whatever each monitor is set to alert. For a service: the channels of all its monitors.",
             "chosen": "Chosen channels",
-            "chosenHint": "The same channels for every monitor.",
+            "chosenHint": "The same channels every time.",
             "channels": "Channels",
             "none": "No channels chosen",
             "disabled": "Off",
@@ -2502,6 +2518,7 @@
                 "group": "Group",
                 "tag": "Tag",
                 "environment": "Environment",
+                "service": "Service",
                 "monitor_kind": "Monitor type",
                 "down_for_seconds": "Down for"
             },
@@ -2553,12 +2570,28 @@
                 "certificate_renewed": {
                     "title": "Certificate renewed",
                     "description": "Starts when an expiring certificate is replaced."
+                },
+                "service_down": {
+                    "title": "Service goes down",
+                    "description": "Starts when a service stops working, once per outage and at the service that caused it."
+                },
+                "service_up": {
+                    "title": "Service recovers",
+                    "description": "Starts when a service that was down works again."
+                },
+                "service_degraded": {
+                    "title": "Service degraded",
+                    "description": "Starts when a service still works, but not fully."
+                },
+                "service_at_risk": {
+                    "title": "Service at risk",
+                    "description": "Starts when a service lost its spare: it works, but the next failure can take it down."
                 }
             },
             "logic": {
                 "condition": {
                     "title": "Check a condition",
-                    "description": "Goes one way or the other depending on the monitor."
+                    "description": "Goes one way or the other depending on what it is about."
                 },
                 "delay": {
                     "title": "Wait",
@@ -2622,6 +2655,7 @@
             "waited": "Waited",
             "matched": "Matched:",
             "monitor": "Monitor:",
+            "service": "Service:",
             "incident": "Cause:",
             "times": "Times:",
             "suppressed": "Held back to avoid flooding",
@@ -2656,6 +2690,7 @@
             "openEditor": "Open the editor",
             "ongoing": "Still going",
             "incident": "Incident",
+            "service": "Service",
             "viewIncident": "View the incident",
             "removedStep": "A step that was removed",
             "leftBy": "Went on by {handle}",
@@ -2674,6 +2709,7 @@
                 "disabled": "the automation was turned off",
                 "archived": "the automation was archived",
                 "monitor_deleted": "the monitor was deleted",
+                "service_deleted": "the service was deleted",
                 "step_limit": "the run reached its step limit",
                 "flow_limit": "the automation hit its runs-per-hour limit"
             },
@@ -2687,7 +2723,7 @@
             "columns": {
                 "status": "Status",
                 "version": "Version",
-                "monitor": "Monitor",
+                "monitor": "Monitor or service",
                 "event": "Event",
                 "started": "Started",
                 "duration": "Duration",
@@ -2695,7 +2731,7 @@
             },
             "empty": {
                 "title": "No runs yet",
-                "description": "Runs show up here once a monitor this automation listens to has an event."
+                "description": "Runs show up here once a monitor or service this automation listens to has an event."
             }
         },
         "held": {

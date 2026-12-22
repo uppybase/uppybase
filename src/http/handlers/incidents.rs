@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::actions::services::{self, ServiceRef};
-use crate::automations::events::ServiceEvent;
+use crate::automations::events::EventType;
 use crate::models::{
     AffectedService, AlertDelivery, ChannelKind, CheckResult, DeliveryKind, DeliveryStatus, Incident, Monitor,
     RecordedEvent, ServiceStatus, User,
@@ -341,12 +341,12 @@ async fn service_timeline(incident: &Incident) -> laravel::Result<Vec<Step>> {
     }
 
     for event in events {
-        if event.kind == ServiceEvent::Down.name() {
+        if event.kind == EventType::ServiceDown.name() {
             steps.push(Step::Down {
                 at: event.occurred_at,
                 cause: incident.cause.clone(),
             });
-        } else if event.kind == ServiceEvent::Up.name() {
+        } else if event.kind == EventType::ServiceUp.name() {
             steps.push(Step::Recovered { at: event.occurred_at });
         }
     }

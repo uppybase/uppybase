@@ -17,8 +17,9 @@ pub struct FlowRun {
     pub flow_version_id: Uuid,
     pub event_id: Uuid,
     pub monitor_id: Option<Uuid>,
+    pub service_id: Option<Uuid>,
     pub incident_id: Option<Uuid>,
-    /// `flow:incident`, or `flow:event` without an incident, so an event starts a flow once.
+    /// `flow:incident`, or `flow:event` without an incident or for a service, so an event starts a flow once.
     pub dedupe_key: String,
     #[default]
     pub mode: RunMode,

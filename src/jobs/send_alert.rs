@@ -82,7 +82,7 @@ impl SendAlert {
                 .by_system()
                 .on(channel)
                 .with("alert", &self.alert.event)
-                .with("monitor", &self.alert.monitor)
+                .with("monitor", self.alert.monitor.as_ref().or(self.alert.service.as_ref()))
                 .with("backup", backup)
                 .await?;
         }
@@ -164,11 +164,15 @@ impl SendAlert {
     /// A reminder still waiting for its turn (or a retry) when the outage ended; sent now, it would
     /// arrive next to, or after, the recovery and say the monitor is still down.
     async fn outlived_its_incident(&self) -> laravel::Result<bool> {
-        let Some(incident_id) = self
-            .alert
-            .incident_id
-            .filter(|_| ["monitor.still_down", "monitor.reminders_stopped"].contains(&self.alert.event.as_str()))
-        else {
+        let Some(incident_id) = self.alert.incident_id.filter(|_| {
+            [
+                "monitor.still_down",
+                "monitor.reminders_stopped",
+                "service.still_down",
+                "service.reminders_stopped",
+            ]
+            .contains(&self.alert.event.as_str())
+        }) else {
             return Ok(false);
         };
 
