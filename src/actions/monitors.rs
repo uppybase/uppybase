@@ -7,7 +7,9 @@ use laravel::time::Timestamp;
 use crate::actions::logs::{self, Event};
 use crate::actions::probes::Outcome;
 use crate::actions::tags::{self, TagChoice};
-use crate::actions::{domains, engine, environments, groups, maintenance, rollups, service_incidents, services};
+use crate::actions::{
+    domains, engine, environments, groups, installation, maintenance, rollups, service_incidents, services,
+};
 use crate::automations::events::{self, EventType};
 use crate::automations::flows;
 use crate::events::{CertificateExpiring, CertificateRenewed, MonitorStatusChanged};
@@ -297,6 +299,10 @@ async fn relate(
 
 pub async fn dispatch_due() -> laravel::Result<()> {
     engine::beat_scheduler().await?;
+
+    if !installation::is_active().await? {
+        return Ok(());
+    }
 
     let maintenance = maintenance::current().await?;
     maintenance::hold_due(&maintenance).await?;

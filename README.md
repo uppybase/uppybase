@@ -198,11 +198,45 @@ For a dump you downloaded, mount it into the container:
 docker compose run --rm -v "$PWD/uppybase.dump:/tmp/uppybase.dump:ro" app backup:restore /tmp/uppybase.dump
 ```
 
-The command asks for confirmation; `--force` skips the question in scripts. It runs `pg_restore --clean --if-exists`, and a dump is an ordinary `pg_dump` archive, so `pg_restore` itself can read it too. On a new server, install uppybase with the `.env` of the old one, let it start once so the database exists, and then restore.
+The command asks for confirmation; `--force` skips the question in scripts. It runs `pg_restore --clean --if-exists`, and a dump is an ordinary `pg_dump` archive, so `pg_restore` itself can read it too. On a new server, install uppybase with the `.env` of the old one, let it start once so the database exists, and then restore. To move a running installation without sending alerts twice, see [Moving to another server](#moving-to-another-server).
 
 #### Without Docker
 
 The image includes PostgreSQL's client tools. When you [run the binary yourself](#running-without-docker), install `pg_dump` and `pg_restore` where `./uppybase queue:work` runs, in a version that is not older than your PostgreSQL server: `pg_dump` refuses to dump a newer server. On Debian and Ubuntu that is the `postgresql-client-18` package from [apt.postgresql.org](https://wiki.postgresql.org/wiki/Apt) for PostgreSQL 18. When the tools are installed but not on the `PATH`, as with Homebrew's `postgresql@18` or Laravel Herd, set `PG_BIN_DIR` in `.env` to the directory that holds them. Until then a backup fails with a message that says which version is missing. Restore with `./uppybase backup:restore <file>`.
+
+### Moving to another server
+
+To move to a new server, such as one with a newer Ubuntu, set the new one up beside the old one and switch over once it holds a copy that works. Two servers with the same data would both check and send every alert twice, so the copy starts on **standby**: you can sign in and look around, but it checks nothing, sends no alerts and makes no scheduled backups. A bar at the top of every page says so.
+
+1. **Copy.** On the old server, make a backup under **Settings > Backups** and download it. Copy that dump and the old `.env` to the new server; put the `.env` in the directory you install into (`~/uppybase` by default) before you install, so the new server has the same `APP_KEY`.
+2. **Install and restore on standby.** Run the [install command](#quick-install), which keeps the `.env` it finds, then:
+
+    ```shell
+    docker compose stop app worker scheduler
+    docker compose run --rm -v "$PWD/uppybase.dump:/tmp/uppybase.dump:ro" app backup:restore /tmp/uppybase.dump --standby
+    docker compose up -d
+    ```
+
+3. **Look before you switch.** The new server answers only for the name in `APP_URL`, which still points at the old one. Point that name at the new server in the hosts file of your own computer to open it. Send a test email and a test notification, add your custom status page domains to the new proxy, and remember that the new server has another IP address: a firewall that lets the old one through will not let this one check.
+4. **Switch.** Retire the old server, so nothing changes there any more, and make the dump that goes across:
+
+    ```shell
+    docker compose run --rm app installation:retire
+    docker compose run --rm app backup:run
+    ```
+
+    Restore that dump on the new server as in step 2, and activate it:
+
+    ```shell
+    docker compose run --rm app installation:activate
+    ```
+
+    Nothing is checked between retiring and activating, which is as long as the copy and the restore take. That time does not count as downtime. After activating, every monitor is checked at once and heartbeat monitors get one full interval to report in again.
+5. **Point DNS at the new server**, for `APP_URL` and for every custom status page domain. A heartbeat that still reaches the old server in the meantime is not passed on, so lower the TTL of those records a day ahead.
+
+Until you activate the new server, you can throw it away and nothing has happened. Afterwards the old one keeps its data as it was at the switch: to go back, retire the new server and run `installation:activate` on the old one, and what was recorded on the new server since is lost. A dump made on a retired server restores as retired, so it never starts working by accident.
+
+Without Docker the commands are the same on the binary: `./uppybase backup:restore <file> --standby`, `./uppybase installation:retire` and `./uppybase installation:activate`.
 
 ### REST API
 

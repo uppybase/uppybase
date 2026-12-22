@@ -2,7 +2,7 @@ use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 use serde_json::json;
 
-use crate::models::User;
+use crate::models::{Installation, User};
 
 pub struct HandleInertiaRequests;
 
@@ -13,7 +13,14 @@ impl inertia::Middleware for HandleInertiaRequests {
             Err(_) => None,
         };
 
+        // Only people who are signed in are told, so a status page never says what the server behind it does.
+        let installation = match user {
+            Some(_) => Some(Installation::current().await?),
+            None => None,
+        };
+
         Ok(props! {
+            installation => installation.map(|installation| json!({ "role": installation.role, "moved_to": installation.moved_to })),
             name => laravel::config().app.name.clone(),
             version => env!("CARGO_PKG_VERSION"),
             auth => json!({

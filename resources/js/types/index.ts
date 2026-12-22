@@ -27,11 +27,19 @@ export interface Invitation {
     expires_at: string;
 }
 
+export interface Installation {
+    role: 'active' | 'standby' | 'retired';
+    /** Where the installation went, on a retired server. */
+    moved_to: string | null;
+}
+
 export interface SharedProps {
     name: string;
     /** The running release, such as 0.2.0. */
     version: string;
     auth: { user: AuthUser | null };
+    /** What this server does with its data; `null` for visitors who are not signed in. */
+    installation: Installation | null;
     status: string | null;
     [key: string]: unknown;
 }

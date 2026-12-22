@@ -3,6 +3,7 @@ use laravel::queue::{Attempt, Queueable, job};
 use laravel::str::Uuid;
 
 use crate::actions::alerts::{self, Alert};
+use crate::actions::installation;
 use crate::actions::logs::{self, Event};
 use crate::automations::limits::Limits;
 use crate::automations::notices;
@@ -25,6 +26,10 @@ impl SendAlert {
         let Some(channel) = NotificationChannel::find(self.channel_id).await? else {
             return Ok(());
         };
+
+        if !installation::is_active().await? {
+            return self.withhold(&channel).await;
+        }
 
         // Turned off since the alert was recorded: nothing goes out, and the record should not say it did...
         if !channel.enabled {
@@ -190,6 +195,22 @@ impl SendAlert {
             .filter(AlertDelivery::id.eq(id) & AlertDelivery::status.eq(DeliveryStatus::Failed))
             .exists()
             .await
+    }
+
+    /// Another server holds the same data and alerts about it, so this one keeps quiet and says so.
+    async fn withhold(&self, channel: &NotificationChannel) -> laravel::Result<()> {
+        logs::record(Event::AlertWithheld)
+            .by_system()
+            .on(channel)
+            .with("alert", &self.alert.event)
+            .with("monitor", self.alert.monitor.as_ref().or(self.alert.service.as_ref()))
+            .await?;
+
+        self.mark(
+            DeliveryStatus::Failed,
+            Some("This server is not the active one, so it sent nothing.".into()),
+        )
+        .await
     }
 
     async fn forget(&self) -> laravel::Result<()> {

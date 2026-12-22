@@ -8,6 +8,7 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 
 use crate::actions::alerts::Alert;
+use crate::actions::installation;
 use crate::automations::{notices, scope};
 use crate::jobs::SendAlert;
 use crate::models::{
@@ -264,6 +265,10 @@ pub async fn is_first_turned_away(run: &FlowRun) -> laravel::Result<bool> {
 /// from it and for which monitors. Scheduled every minute, so it does not depend on a delayed job
 /// surviving in the queue, and a summary is at most that late.
 pub async fn send_due_summaries() -> laravel::Result<()> {
+    if !installation::is_active().await? {
+        return Ok(());
+    }
+
     let due = AlertSummary::query()
         .filter(AlertSummary::pending.eq(true) & AlertSummary::due_at.le(laravel::now().timestamp()))
         .pluck(AlertSummary::id)

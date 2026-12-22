@@ -11,6 +11,7 @@ use laravel::str::Uuid;
 use laravel::stream::StreamExt;
 use laravel::validation::invalid;
 
+use crate::actions::installation;
 use crate::actions::logs::{self, Event};
 use crate::jobs::RunBackup;
 use crate::mail::{self, BackupFailed};
@@ -276,6 +277,10 @@ pub async fn test_bucket() -> laravel::Result<()> {
 pub async fn dispatch_due() -> laravel::Result<()> {
     fail_abandoned().await?;
 
+    if !installation::is_active().await? {
+        return Ok(());
+    }
+
     let mut settings = BackupSettings::current().await?;
     let now = laravel::now().timestamp();
 
@@ -299,7 +304,10 @@ pub async fn dispatch_due() -> laravel::Result<()> {
 }
 
 /// Replaces the database's contents with those of the dump in `file`.
-pub async fn restore(file: &Path) -> laravel::Result<()> {
+///
+/// The dump brings the role of the server it was made on, which is active as a rule. `on_standby`
+/// keeps this server from acting on the data while that one still does.
+pub async fn restore(file: &Path, on_standby: bool) -> laravel::Result<()> {
     postgres::ensure_tool_fits_server("pg_restore").await?;
 
     let file = file.to_string_lossy();
@@ -313,6 +321,10 @@ pub async fn restore(file: &Path) -> laravel::Result<()> {
         .ensure_successful()?;
 
     settle_restored().await?;
+
+    if on_standby {
+        installation::stand_by().await?;
+    }
 
     // The log came back as it was when the dump was made, so this is its first entry since.
     logs::record(Event::BackupRestored).by_system().await

@@ -80,6 +80,7 @@ events! {
     AlertSent => "alert.sent", Alert, Info;
     AlertFailed => "alert.failed", Alert, Error;
     AlertPassedToBackup => "alert.passed_to_backup", Alert, Warning;
+    AlertWithheld => "alert.withheld", Alert, Warning;
     NobodyAlerted => "alert.nobody_alerted", Alert, Error;
     AlertLimitReached => "alerting.limit_reached", Alert, Warning;
     AutomationRunFailed => "automation.run_failed", Alert, Error;
@@ -172,6 +173,9 @@ events! {
     BackupDownloaded => "backup.downloaded", System, Warning;
     BackupSettingsUpdated => "backup.settings_updated", System, Info;
     RecoveryKeyRevealed => "backup.recovery_key_revealed", System, Warning;
+    InstallationActivated => "installation.activated", System, Warning;
+    InstallationStoodBy => "installation.stood_by", System, Warning;
+    InstallationRetired => "installation.retired", System, Warning;
     MailSettingsUpdated => "mail.settings_updated", System, Info;
     MailSettingsRemoved => "mail.settings_removed", System, Warning;
     MailTested => "mail.tested", System, Info;

@@ -1359,6 +1359,17 @@
             "run": "Test connection"
         }
     },
+    "installation": {
+        "standby": {
+            "title": "This server is on standby.",
+            "body": "It checks nothing and sends no alerts. Run {command} once the server it copies has stopped."
+        },
+        "retired": {
+            "title": "This server is retired.",
+            "movedTo": "The installation moved to {address}",
+            "body": "It checks nothing and sends no alerts. Run {command} to let it work again."
+        }
+    },
     "users": {
         "title": "Team",
         "description": "Admins manage everything. Viewers can see the dashboard but change nothing.",
@@ -1999,6 +2010,7 @@
                 "sent": "Alert sent to {subject}",
                 "failed": "Alert to {subject} failed",
                 "passed_to_backup": "{subject} could not deliver an alert and passed it to its backup",
+                "withheld": "Alert to {subject} was not sent, because this server is not the active one",
                 "nobody_alerted": "Nobody was alerted that a monitor went down"
             },
             "monitors": {
@@ -2100,6 +2112,11 @@
                 "downloaded": "Downloaded a backup",
                 "settings_updated": "Changed the backup settings",
                 "recovery_key_revealed": "Revealed the backup recovery key"
+            },
+            "installation": {
+                "activated": "This server took over: it checks and alerts again",
+                "stood_by": "This server was put on standby: it checks nothing and sends no alerts",
+                "retired": "This server was retired: it checks nothing and sends no alerts"
             },
             "mail": {
                 "settings_updated": "Changed the mail settings",
