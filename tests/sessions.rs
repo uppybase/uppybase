@@ -1,3 +1,4 @@
+use app::http::middleware::host_of;
 use app::models::{StartPage, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -73,6 +74,31 @@ async fn signing_in_leads_to_the_start_page_a_person_chose(app: Application) -> 
         .form([("email", user.email.as_str()), ("password", "password")])
         .await
         .assert_redirect_to("/monitors");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn pages_are_encrypted_in_the_history_only_where_the_browser_can(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let host = host_of(&app.config().app.url);
+
+    // Browsers send this header on HTTPS and localhost, and leave it out on any other plain HTTP address.
+    for (scheme, sec_fetch_site, is_encrypted) in
+        [("http", "", false), ("http", "same-origin", true), ("https", "", true)]
+    {
+        let page = app
+            .get(format!("{scheme}://{host}/"))
+            .header("sec-fetch-site", sec_fetch_site)
+            .acting_as(&user)
+            .await;
+
+        assert_eq!(
+            page.assert_inertia().page().encrypt_history,
+            is_encrypted,
+            "{scheme} with sec-fetch-site `{sec_fetch_site}`"
+        );
+    }
 
     Ok(())
 }
