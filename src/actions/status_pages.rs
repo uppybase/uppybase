@@ -9,7 +9,7 @@ use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::maintenance::{self, Maintenance};
-use crate::actions::page_services::{self, PageServices, Placement, PublicService};
+use crate::actions::page_services::{self, PageServices, Placement, PublicReport, PublicService};
 use crate::actions::uptime::{self, Bucket};
 use crate::http::middleware::host_of;
 use laravel::model::joined;
@@ -29,6 +29,7 @@ const INCIDENTS: u64 = 20;
 pub struct PublicStatus {
     pub overall: Overall,
     pub announcements: Vec<PublicAnnouncement>,
+    pub reports: Vec<PublicReport>,
     pub services: Vec<PublicService>,
     pub monitors: Vec<PublicMonitor>,
     pub incidents: Vec<PublicIncident>,
@@ -103,7 +104,8 @@ pub async fn current_overall(page: &StatusPage, maintenance: &Maintenance) -> la
     Ok(overall(&states(&in_page_order(page).await?, &services, maintenance)))
 }
 
-/// Planned maintenance changes what every page shows, so all cached payloads are dropped.
+/// Planned maintenance and incidents people report can change what every page shows, so all cached payloads are
+/// dropped.
 pub async fn forget_all() -> laravel::Result<()> {
     for page in StatusPage::query().get().await? {
         cache::forget(&page.cache_key()).await?;
@@ -161,6 +163,7 @@ async fn summarize(page: &StatusPage) -> laravel::Result<PublicStatus> {
     Ok(PublicStatus {
         overall,
         announcements,
+        reports: page_services.reports().await?,
         services,
         monitors,
         incidents,

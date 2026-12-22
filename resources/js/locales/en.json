@@ -675,7 +675,12 @@
         "service_check_started": "Checking the monitors in {name}",
         "display_preferences_updated": "Preferences saved",
         "maintenance_finished": "{name} finished; its monitors are checked again",
-        "maintenance_extended": "{name} extended; its monitors stay unchecked until the new end"
+        "maintenance_extended": "{name} extended; its monitors stay unchecked until the new end",
+        "incident_reported": "Incident reported at {name}",
+        "incident_closed": "Incident at {name} closed",
+        "incident_goes_on": "The monitors of {name} say it is down, so the incident goes on until they recover",
+        "incident_update_posted": "Update posted",
+        "incident_update_deleted": "Update deleted"
     },
     "notifications": {
         "title": "Channels",
@@ -1038,7 +1043,8 @@
             "at_risk": "Everything works, but a monitor is out. Visitors notice nothing yet.",
             "maintenance": "A role is short of monitors because of planned maintenance.",
             "paused": "A role is short of monitors because they are paused.",
-            "pending": "The monitors of this service have not been checked yet."
+            "pending": "The monitors of this service have not been checked yet.",
+            "reported": "Someone on your team reported this. It stays until they close the incident."
         },
         "impact": {
             "critical": "Critical",
@@ -1185,6 +1191,10 @@
         "poweredBy": "Powered by",
         "announcement": {
             "posted": "Posted {time}"
+        },
+        "report": {
+            "down": "{name} is down",
+            "degraded": "{name} is degraded"
         }
     },
     "apiKeys": {
@@ -1631,7 +1641,7 @@
     },
     "incidents": {
         "title": "Incidents",
-        "description": "Every stretch of downtime, newest first.",
+        "description": "Every stretch of downtime and every incident your team reported, newest first.",
         "service": "Service",
         "includes": "With {monitors}",
         "all": "All",
@@ -1699,7 +1709,7 @@
                 "ongoing": "Still down",
                 "ongoingFor": "Down for {duration} so far",
                 "noAlerts": "No alerts were recorded for this incident.",
-                "alertsPerMonitor": "Alerts are sent per monitor. Open a monitor's incident to see them.",
+                "alertsPerMonitor": "Alerts about this incident are in the runs of your automations. A monitor's incident lists its own.",
                 "monitorDown": "{name} went down",
                 "monitorUp": "{name} recovered",
                 "affected": {
@@ -1739,12 +1749,57 @@
                     "lastReminder": "Last reminder to {channel} held back"
                 },
                 "failedHint": "The channel could not be reached after all its tries.",
-                "heldHint": "An alert limit kept it back. The channel is told in a summary of what was held."
-            }
+                "heldHint": "An alert limit kept it back. The channel is told in a summary of what was held.",
+                "someone": "Someone",
+                "reported": {
+                    "down": "{name} reported the service as down",
+                    "degraded": "{name} reported the service as degraded"
+                },
+                "ongoingDegraded": "Still degraded",
+                "ongoingDegradedFor": "Degraded for {duration} so far",
+                "degradedFor": "Degraded for {duration}"
+            },
+            "stillDegraded": "Still degraded"
         },
         "showMore": "Show more",
         "restInDownload": "The download has them all.",
-        "download": "Download CSV"
+        "download": "Download CSV",
+        "reportedAs": {
+            "down": "Reported as down",
+            "degraded": "Reported as degraded"
+        },
+        "report": {
+            "action": "Report incident",
+            "title": "Report an incident at {name}",
+            "description": "For trouble the monitors do not see. It alerts like any other outage and changes the status on status pages.",
+            "status": "How bad is it?",
+            "statuses": {
+                "degraded": "Degraded",
+                "down": "Down"
+            },
+            "statusHints": {
+                "degraded": "It works, but not well. This does not count against the uptime.",
+                "down": "It does not work. This counts against the uptime until you close the incident."
+            },
+            "reason": "What is going on?",
+            "reasonPlaceholder": "Payments are being declined",
+            "submit": "Report incident"
+        },
+        "updates": {
+            "label": "Post an update",
+            "placeholder": "We found the problem and are working on it.",
+            "post": "Post update",
+            "public": "Show to visitors",
+            "publicHint": "On every status page with this service, until the incident is over. Otherwise only your team reads it.",
+            "isPublic": "Public",
+            "isInternal": "Team only",
+            "delete": "Delete this update"
+        },
+        "close": {
+            "action": "Close incident",
+            "title": "Close this incident?",
+            "description": "The service goes back to what its monitors say, and the public updates leave the status pages. If the monitors say it is down, the incident goes on until they recover."
+        }
     },
     "dashboard": {
         "title": "Dashboard",
@@ -2068,6 +2123,12 @@
             "rule": {
                 "created": "Created alert rule {subject}",
                 "updated": "Changed alert rule {subject}"
+            },
+            "incident": {
+                "reported": "Reported an incident at {subject}",
+                "closed": "Closed the incident at {subject}",
+                "update_posted": "Posted an update about the incident at {subject}",
+                "update_deleted": "Deleted an update about the incident at {subject}"
             }
         },
         "live": "Live",

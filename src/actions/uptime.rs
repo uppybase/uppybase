@@ -243,6 +243,7 @@ pub async fn service_outages(ids: Vec<Uuid>, since: i64) -> laravel::Result<Hash
     let incidents = Incident::query()
         .filter(
             Incident::service_id.is_in(ids.clone())
+                & Incident::is_downtime()
                 & (Incident::resolved_at.is_null() | Incident::resolved_at.gt(since)),
         )
         .get()

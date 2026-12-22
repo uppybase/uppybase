@@ -6,11 +6,12 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::actions::incident_reports::can_close;
 use crate::actions::services::{self, ServiceRef};
 use crate::automations::events::EventType;
 use crate::models::{
-    AffectedService, AlertDelivery, ChannelKind, CheckResult, DeliveryKind, DeliveryStatus, Incident, Monitor,
-    RecordedEvent, ServiceStatus, User,
+    AffectedService, AlertDelivery, ChannelKind, CheckResult, DeliveryKind, DeliveryStatus, Incident, IncidentMessage,
+    Monitor, RecordedEvent, ReportedStatus, ServiceStatus, User,
 };
 
 /// How many incidents the list starts with, and how many each "show more" adds.
@@ -32,6 +33,20 @@ enum Step {
         at: Timestamp,
         message: Option<String>,
         first: bool,
+    },
+    /// Someone opened the incident themselves.
+    Reported {
+        at: Timestamp,
+        by: Option<String>,
+        status: ReportedStatus,
+    },
+    /// Something the team wrote about it.
+    Update {
+        at: Timestamp,
+        id: Uuid,
+        author: Option<String>,
+        body: String,
+        public: bool,
     },
     Down {
         at: Timestamp,
@@ -72,6 +87,8 @@ impl Step {
     fn at(&self) -> Timestamp {
         match self {
             Step::FailedCheck { at, .. }
+            | Step::Reported { at, .. }
+            | Step::Update { at, .. }
             | Step::Down { at, .. }
             | Step::Alert { at, .. }
             | Step::Recovered { at }
@@ -324,6 +341,28 @@ async fn service_timeline(incident: &Incident) -> laravel::Result<Vec<Step>> {
         .await?;
     let mut steps: Vec<Step> = Vec::new();
 
+    if let Some(status) = incident.reported_as {
+        steps.push(Step::Reported {
+            at: incident.started_at,
+            by: incident.reported_by.clone(),
+            status,
+        });
+    }
+
+    let updates = incident
+        .messages()
+        .order_by(IncidentMessage::posted_at.asc())
+        .order_by(IncidentMessage::id.asc())
+        .get()
+        .await?;
+    steps.extend(updates.into_iter().map(|update| Step::Update {
+        at: update.posted_at,
+        id: update.id,
+        author: update.author,
+        body: update.body,
+        public: update.is_public,
+    }));
+
     for part in parts_of(&[incident.id]).await? {
         let Some(monitor) = part.monitor.as_ref() else {
             continue;
@@ -341,7 +380,7 @@ async fn service_timeline(incident: &Incident) -> laravel::Result<Vec<Step>> {
     }
 
     for event in events {
-        if event.kind == EventType::ServiceDown.name() {
+        if event.kind == EventType::ServiceDown.name() && incident.reported_as.is_none() {
             steps.push(Step::Down {
                 at: event.occurred_at,
                 cause: incident.cause.clone(),
@@ -349,6 +388,11 @@ async fn service_timeline(incident: &Incident) -> laravel::Result<Vec<Step>> {
         } else if event.kind == EventType::ServiceUp.name() {
             steps.push(Step::Recovered { at: event.occurred_at });
         }
+    }
+
+    // A service that is only degraded has no event for this incident being over...
+    if incident.reported_as == Some(ReportedStatus::Degraded) {
+        steps.extend(incident.resolved_at.map(|at| Step::Recovered { at }));
     }
 
     for stretch in stretches(incident).await? {
@@ -453,6 +497,9 @@ fn summary(incident: &Incident) -> Value {
     json!({
         "id": incident.id,
         "cause": incident.cause,
+        "reported_as": incident.reported_as,
+        "reported_by": incident.reported_by,
+        "can_close": incident.service.as_ref().is_some_and(|service| can_close(incident, service)),
         "started_at": incident.started_at,
         "resolved_at": incident.resolved_at,
         "monitor": incident.monitor.as_ref().map(|monitor| json!({

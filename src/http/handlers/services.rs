@@ -14,8 +14,8 @@ use crate::actions::services::{
 };
 use crate::http::toast;
 use crate::models::{
-    AffectedService, DisplayStatus, Impact, Incident, LogEntry, Monitor, MonitorGroup, ProbeKind, Requirement,
-    RoleKind, Service, ServiceRole, ServiceStatus, User,
+    AffectedService, DisplayStatus, Impact, Incident, LogEntry, Monitor, MonitorGroup, ProbeKind, ReportedStatus,
+    Requirement, RoleKind, Service, ServiceRole, ServiceStatus, User,
 };
 
 const ACTIVITY_LIMIT: u64 = 8;
@@ -91,6 +91,8 @@ pub struct ServiceSummary {
     pub measured_since: Timestamp,
     /// Whether every monitor in the service is paused.
     pub paused: bool,
+    /// What someone reported about it, for as long as that incident is open.
+    pub reported_status: Option<ReportedStatus>,
     /// Since when nothing is sent about the service itself, or `None` when it is not muted.
     pub muted_at: Option<Timestamp>,
     /// The environments its monitors run in; more than one usually means a monitor ended up in the wrong service.
@@ -151,6 +153,7 @@ impl ServiceSummary {
             uptime: overview.uptime(service.id),
             measured_since: service.measured_since,
             paused: monitors().next().is_some() && monitors().all(|monitor| monitor.paused),
+            reported_status: service.reported_status,
             muted_at: service.muted_at,
             environments: environments.into_iter().collect(),
             roles: states
@@ -253,14 +256,15 @@ async fn open_incidents(service: &Service) -> laravel::Result<Vec<Value>> {
         .order_by(Incident::id.desc())
         .get()
         .await?;
-    let own = incidents
+    let own: Vec<Uuid> = incidents
         .iter()
-        .find(|incident| incident.service_id == Some(service.id))
-        .map(|incident| incident.id);
+        .filter(|incident| incident.service_id == Some(service.id))
+        .map(|incident| incident.id)
+        .collect();
 
     Ok(incidents
         .iter()
-        .filter(|incident| own.is_none() || incident.parent_incident_id != own)
+        .filter(|incident| incident.parent_incident_id.is_none_or(|parent| !own.contains(&parent)))
         .map(|incident| {
             json!({
                 "id": incident.id,

@@ -9,6 +9,7 @@ pub mod engine;
 pub mod environments;
 pub mod groups;
 pub mod hosts;
+pub mod incident_reports;
 pub mod invitations;
 pub mod logs;
 pub mod mail_settings;

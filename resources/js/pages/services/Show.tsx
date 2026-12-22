@@ -4,6 +4,7 @@ import { BellOff, ChevronLeft, Pencil, RefreshCw, TriangleAlert } from 'lucide-r
 import { useState, type ReactNode } from 'react';
 
 import { LogSentence } from '@/components/log-entry';
+import { ReportIncidentDialog } from '@/components/incident-report';
 import { RowActions } from '@/components/row-actions';
 import { DeleteServiceDialog, ServiceMenuItems, checkNow } from '@/components/service-actions';
 import { RoleChain, RoleDetail, causeText, hasNoMargin } from '@/components/service-roles';
@@ -39,6 +40,8 @@ interface Props {
 export default function Show({ service, incidents, activity }: Props) {
     useLive(['service', 'incidents']);
     const [isDeleting, setIsDeleting] = useState(false);
+    const [isReporting, setIsReporting] = useState(false);
+    const isAsReported = service.reported_status !== null && service.reported_status === service.own_status;
     const cause = causeText(service);
     const working = service.roles.reduce((sum, role) => sum + role.working, 0);
     const total = service.roles.reduce((sum, role) => sum + role.total, 0);
@@ -80,8 +83,14 @@ export default function Show({ service, incidents, activity }: Props) {
                             </Link>
                         </Button>
                         <RowActions label={t('services.more', { name: service.name })}>
-                            <ServiceMenuItems service={service} onPage onDelete={() => setIsDeleting(true)} />
+                            <ServiceMenuItems
+                                service={service}
+                                onPage
+                                onReport={() => setIsReporting(true)}
+                                onDelete={() => setIsDeleting(true)}
+                            />
                         </RowActions>
+                        <ReportIncidentDialog service={service} open={isReporting} onOpenChange={setIsReporting} />
                         <DeleteServiceDialog service={service} open={isDeleting} onOpenChange={setIsDeleting} />
                     </div>
                 )}
@@ -103,7 +112,7 @@ export default function Show({ service, incidents, activity }: Props) {
                 ) : (
                     <>
                         {cause && <span className="font-medium text-foreground">{cause} </span>}
-                        {t(`services.explain.${service.status}`)}
+                        {t(isAsReported ? 'services.explain.reported' : `services.explain.${service.status}`)}
                     </>
                 )}
             </p>

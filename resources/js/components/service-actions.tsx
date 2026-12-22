@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { Bell, BellOff, Pause, Pencil, Play, RefreshCw, Trash2, Wrench } from 'lucide-react';
+import { Bell, BellOff, Pause, Pencil, Play, RefreshCw, Siren, Trash2, Wrench } from 'lucide-react';
 
 import {
     AlertDialog,
@@ -46,11 +46,13 @@ export function maintenanceHref(service: Pick<ServiceSummary, 'roles'>): string 
 export function ServiceMenuItems({
     service,
     onPage = false,
+    onReport,
     onDelete,
 }: {
     service: ServiceSummary;
     /** The service page has its own buttons for checking and editing. */
     onPage?: boolean;
+    onReport: () => void;
     onDelete: () => void;
 }) {
     return (
@@ -65,6 +67,9 @@ export function ServiceMenuItems({
                     </DropdownMenuItem>
                 </>
             )}
+            <DropdownMenuItem onSelect={onReport}>
+                <Siren /> {t('incidents.report.action')}
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => router.visit(maintenanceHref(service))}>
                 <Wrench /> {t('services.planMaintenance')}
             </DropdownMenuItem>

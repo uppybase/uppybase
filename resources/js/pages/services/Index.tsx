@@ -3,6 +3,7 @@ import { Head, Link } from '@inertiajs/react';
 import { Boxes, ChevronRight, Plus } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
+import { ReportIncidentDialog } from '@/components/incident-report';
 import { RowActions } from '@/components/row-actions';
 import { DeleteServiceDialog, ServiceMenuItems } from '@/components/service-actions';
 import { RoleChip, RoleDetail } from '@/components/service-roles';
@@ -107,6 +108,7 @@ function ServiceRow({ service, isAdmin }: { service: ServiceSummary; isAdmin: bo
     const [choice, setChoice] = useState<boolean | null>(null);
     const isOpen = choice ?? hasProblem;
     const [isDeleting, setIsDeleting] = useState(false);
+    const [isReporting, setIsReporting] = useState(false);
     const url = `/services/${service.id}`;
 
     return (
@@ -152,9 +154,14 @@ function ServiceRow({ service, isAdmin }: { service: ServiceSummary; isAdmin: bo
                 </span>
                 {isAdmin && (
                     <RowActions label={t('services.actions', { name: service.name })}>
-                        <ServiceMenuItems service={service} onDelete={() => setIsDeleting(true)} />
+                        <ServiceMenuItems
+                            service={service}
+                            onReport={() => setIsReporting(true)}
+                            onDelete={() => setIsDeleting(true)}
+                        />
                     </RowActions>
                 )}
+                {isAdmin && <ReportIncidentDialog service={service} open={isReporting} onOpenChange={setIsReporting} />}
                 {isAdmin && <DeleteServiceDialog service={service} open={isDeleting} onOpenChange={setIsDeleting} />}
             </div>
             {isOpen && (

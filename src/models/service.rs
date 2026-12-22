@@ -4,7 +4,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Monitor, MonitorGroup};
+use crate::models::{Monitor, MonitorGroup, ReportedStatus};
 
 /// Monitors that together deliver one thing, such as a webshop. Each plays a role, and the roles decide how the
 /// service reads. A monitor sits in at most one service.
@@ -17,6 +17,10 @@ pub struct Service {
     pub measured_since: Timestamp,
     /// Since when nothing is sent about it. Its checks, incidents and uptime go on, as do the alerts of its monitors.
     pub muted_at: Option<Timestamp>,
+    /// What a person says about it until they close the incident they reported. The worse of this and what its monitors
+    /// say counts.
+    #[serde(skip)]
+    pub reported_status: Option<ReportedStatus>,
     /// How it stood when that was last recorded. What people see is worked out when it is read.
     #[serde(skip)]
     pub recorded_status: Option<ServiceStatus>,
