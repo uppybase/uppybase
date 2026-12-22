@@ -26,3 +26,10 @@ pub struct RecordedEvent {
     pub payload: Value,
     pub occurred_at: Timestamp,
 }
+
+impl RecordedEvent {
+    /// The service the event is about, if it is about one. Made-up events count too.
+    pub fn service_id(&self) -> Option<Uuid> {
+        self.subject_id.filter(|_| self.kind.starts_with("service."))
+    }
+}

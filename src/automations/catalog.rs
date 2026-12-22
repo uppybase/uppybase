@@ -18,6 +18,14 @@ pub enum NodeKind {
     CertificateExpiring,
     #[serde(rename = "trigger.certificate_renewed")]
     CertificateRenewed,
+    #[serde(rename = "trigger.service_down")]
+    ServiceDown,
+    #[serde(rename = "trigger.service_up")]
+    ServiceUp,
+    #[serde(rename = "trigger.service_degraded")]
+    ServiceDegraded,
+    #[serde(rename = "trigger.service_at_risk")]
+    ServiceAtRisk,
     #[serde(rename = "logic.condition")]
     Condition,
     #[serde(rename = "logic.delay")]
@@ -79,11 +87,15 @@ const NOTIFY_ENDS: &[Handle] = &[primary("next"), secondary("failed")];
 const DONE: &[Handle] = &[primary("done")];
 
 impl NodeKind {
-    pub const ALL: [NodeKind; 10] = [
+    pub const ALL: [NodeKind; 14] = [
         NodeKind::MonitorDown,
         NodeKind::MonitorUp,
         NodeKind::CertificateExpiring,
         NodeKind::CertificateRenewed,
+        NodeKind::ServiceDown,
+        NodeKind::ServiceUp,
+        NodeKind::ServiceDegraded,
+        NodeKind::ServiceAtRisk,
         NodeKind::Condition,
         NodeKind::Delay,
         NodeKind::WaitForResolve,
@@ -99,6 +111,10 @@ impl NodeKind {
             EventType::MonitorUp => NodeKind::MonitorUp,
             EventType::CertificateExpiring => NodeKind::CertificateExpiring,
             EventType::CertificateRenewed => NodeKind::CertificateRenewed,
+            EventType::ServiceDown => NodeKind::ServiceDown,
+            EventType::ServiceUp => NodeKind::ServiceUp,
+            EventType::ServiceDegraded => NodeKind::ServiceDegraded,
+            EventType::ServiceAtRisk => NodeKind::ServiceAtRisk,
         }
     }
 
@@ -112,6 +128,10 @@ impl NodeKind {
             NodeKind::MonitorUp => "trigger.monitor_up",
             NodeKind::CertificateExpiring => "trigger.certificate_expiring",
             NodeKind::CertificateRenewed => "trigger.certificate_renewed",
+            NodeKind::ServiceDown => "trigger.service_down",
+            NodeKind::ServiceUp => "trigger.service_up",
+            NodeKind::ServiceDegraded => "trigger.service_degraded",
+            NodeKind::ServiceAtRisk => "trigger.service_at_risk",
             NodeKind::Condition => "logic.condition",
             NodeKind::Delay => "logic.delay",
             NodeKind::WaitForResolve => "logic.wait_for_resolve",
@@ -126,7 +146,11 @@ impl NodeKind {
             NodeKind::MonitorDown
             | NodeKind::MonitorUp
             | NodeKind::CertificateExpiring
-            | NodeKind::CertificateRenewed => NodeCategory::Trigger,
+            | NodeKind::CertificateRenewed
+            | NodeKind::ServiceDown
+            | NodeKind::ServiceUp
+            | NodeKind::ServiceDegraded
+            | NodeKind::ServiceAtRisk => NodeCategory::Trigger,
             NodeKind::Condition | NodeKind::Delay | NodeKind::WaitForResolve => NodeCategory::Logic,
             NodeKind::Notify | NodeKind::NotifyAlerted | NodeKind::Remind => NodeCategory::Action,
         }
@@ -143,6 +167,10 @@ impl NodeKind {
             NodeKind::MonitorUp => Some(EventType::MonitorUp),
             NodeKind::CertificateExpiring => Some(EventType::CertificateExpiring),
             NodeKind::CertificateRenewed => Some(EventType::CertificateRenewed),
+            NodeKind::ServiceDown => Some(EventType::ServiceDown),
+            NodeKind::ServiceUp => Some(EventType::ServiceUp),
+            NodeKind::ServiceDegraded => Some(EventType::ServiceDegraded),
+            NodeKind::ServiceAtRisk => Some(EventType::ServiceAtRisk),
             _ => None,
         }
     }
@@ -158,6 +186,10 @@ impl NodeKind {
             | NodeKind::MonitorUp
             | NodeKind::CertificateExpiring
             | NodeKind::CertificateRenewed
+            | NodeKind::ServiceDown
+            | NodeKind::ServiceUp
+            | NodeKind::ServiceDegraded
+            | NodeKind::ServiceAtRisk
             | NodeKind::Delay
             | NodeKind::NotifyAlerted => NEXT,
             NodeKind::Condition => BRANCHES,
@@ -172,11 +204,23 @@ impl NodeKind {
     }
 
     /// The event types whose flows may hold this node; `None` allows it anywhere.
-    /// Waiting and reminding follow an open incident, which only a monitor going down has.
+    /// Waiting and reminding follow an open incident or what else is wrong with a service, which not every event is the start of.
     pub fn needs_trigger(self) -> Option<&'static [NodeKind]> {
         match self {
-            NodeKind::WaitForResolve | NodeKind::Remind => Some(&[NodeKind::MonitorDown]),
-            NodeKind::NotifyAlerted => Some(&[NodeKind::MonitorDown, NodeKind::MonitorUp]),
+            NodeKind::WaitForResolve | NodeKind::Remind => Some(&[
+                NodeKind::MonitorDown,
+                NodeKind::ServiceDown,
+                NodeKind::ServiceDegraded,
+                NodeKind::ServiceAtRisk,
+            ]),
+            NodeKind::NotifyAlerted => Some(&[
+                NodeKind::MonitorDown,
+                NodeKind::MonitorUp,
+                NodeKind::ServiceDown,
+                NodeKind::ServiceUp,
+                NodeKind::ServiceDegraded,
+                NodeKind::ServiceAtRisk,
+            ]),
             _ => None,
         }
     }
@@ -194,7 +238,11 @@ impl NodeKind {
             NodeKind::MonitorDown
             | NodeKind::MonitorUp
             | NodeKind::CertificateExpiring
-            | NodeKind::CertificateRenewed => json!({ "scope": { "kind": "all" } }),
+            | NodeKind::CertificateRenewed
+            | NodeKind::ServiceDown
+            | NodeKind::ServiceUp
+            | NodeKind::ServiceDegraded
+            | NodeKind::ServiceAtRisk => json!({ "scope": { "kind": "all" } }),
             NodeKind::Condition => json!({ "match": "all", "rules": [] }),
             NodeKind::Delay => json!({ "seconds": 300 }),
             NodeKind::WaitForResolve => json!({ "timeout_seconds": 900 }),
@@ -233,7 +281,11 @@ impl NodeKind {
             NodeKind::MonitorDown
             | NodeKind::MonitorUp
             | NodeKind::CertificateExpiring
-            | NodeKind::CertificateRenewed => Config::Trigger {
+            | NodeKind::CertificateRenewed
+            | NodeKind::ServiceDown
+            | NodeKind::ServiceUp
+            | NodeKind::ServiceDegraded
+            | NodeKind::ServiceAtRisk => Config::Trigger {
                 scope: read::<Trigger>(config)?.scope,
             },
             NodeKind::Condition => Config::Condition(read::<Condition>(config)?),

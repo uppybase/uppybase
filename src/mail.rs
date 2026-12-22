@@ -79,12 +79,18 @@ impl Mailable for AlertMail {
     fn build(&self) -> laravel::Result<Message> {
         let alert = &self.alert;
         let time = alert.occurred_at.strftime("%-d %b %Y, %H:%M UTC").to_string();
+        let (tone, label) = match alert.event.as_str() {
+            "service.down" => ("down", "Down"),
+            "service.still_down" => ("down", "Still down"),
+            "service.up" => ("up", "Recovered"),
+            _ => ("warning", "Warning"),
+        };
 
         Ok(from(&self.sender)
             .subject(&alert.title)
             .html(view(
                 "mail.alert",
-                data! { alert, time, installation => installation() },
+                data! { alert, time, tone, label, installation => installation() },
             ))
             .text(alert.text()))
     }

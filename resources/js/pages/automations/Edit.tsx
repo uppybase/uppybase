@@ -55,12 +55,14 @@ import {
     createNode,
     definitionOf,
     freePosition,
+    isAboutService,
     newEdgeId,
     nodeDescription,
     nodeTitle,
     openHandles,
     positionAfter,
     sameGraph,
+    scopeKinds,
     shiftDownstream,
     triggerOf,
     variablesFor,
@@ -459,13 +461,22 @@ function Editor({ automation, draft, published, versions, catalog, options, issu
         pasteNodes({ nodes, edges: graph.edges });
     }
 
+    // What was picked stays when the new trigger can listen to it too...
+    function configFor(node: GraphNode, type: NodeType): GraphNode['config'] {
+        const { scope } = node.config as NodeConfigs[TriggerType];
+
+        return scopeKinds(isAboutService(type)).includes(scope.kind) ? node.config : { scope: { kind: 'all' } };
+    }
+
     function changeTriggerType(id: string, type: NodeType) {
         const definition = definitionOf(catalog, type);
 
         change((current) => ({
             ...current,
             nodes: current.nodes.map((node) =>
-                node.id === id ? { ...node, type, version: definition?.version ?? node.version } : node,
+                node.id === id
+                    ? { ...node, type, version: definition?.version ?? node.version, config: configFor(node, type) }
+                    : node,
             ),
         }));
     }

@@ -15,11 +15,12 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::actions::alerts::{Alert, Outage};
+use crate::actions::alerts::{Alert, Outage, ServiceNews};
 use crate::actions::logs::{self, Event};
-use crate::actions::maintenance;
+use crate::actions::maintenance::{self, Maintenance};
+use crate::actions::services;
 use crate::automations::effects::{self, Occurrence, Purpose};
-use crate::automations::events::{EventType, Payload};
+use crate::automations::events::{self, EventType, Payload};
 use crate::automations::graph::{
     Condition, ConditionField, ConditionOperator, ConditionRule, ConditionValue, Config, Graph, Matching, Node, Notify,
     NotifyAlerted, Remind, Targets,
@@ -29,8 +30,8 @@ use crate::automations::subject::Subject;
 use crate::automations::validation::{MAX_REMINDER_ROUNDS, MAX_STEPS};
 use crate::automations::{limits, notices};
 use crate::models::{
-    AlertDelivery, DeliveryKind, DeliveryStatus, Flow, FlowRun, FlowRunStep, FlowVersion, Incident, RecordedEvent,
-    RunMode, RunStatus, StepStatus,
+    AlertDelivery, DeliveryKind, DeliveryStatus, DisplayStatus, Flow, FlowRun, FlowRunStep, FlowVersion, Incident,
+    RecordedEvent, RunMode, RunStatus, Service, ServiceStatus, StepStatus, Tag,
 };
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -117,9 +118,9 @@ struct Plan {
 }
 
 impl Plan {
-    /// Whether the run is about an incident that may end while it runs.
-    fn follows_incident(&self) -> bool {
-        self.event == EventType::MonitorDown && self.mode == RunMode::Live
+    /// Whether the run is about something that may end while it runs, such as an incident.
+    fn follows_outage(&self) -> bool {
+        self.event.opens_trouble() && self.mode == RunMode::Live
     }
 }
 
@@ -406,23 +407,17 @@ impl Scene {
             None => None,
         };
         let (Some(event), Some(subject)) = (event, subject) else {
-            end(&mut run, RunStatus::Cancelled, Some("monitor_deleted"), None).await?;
+            let reason = match at.plan.event.is_about_service() {
+                true => "service_deleted",
+                false => "monitor_deleted",
+            };
+            end(&mut run, RunStatus::Cancelled, Some(reason), None).await?;
             return Ok(None);
         };
 
-        let snapshot = Payload::of(&event).incident.map(|incident| Outage {
-            incident_id: event.incident_id,
-            cause: incident.cause,
-            started_at: incident.started_at,
-            resolved_at: incident.resolved_at,
-        });
-        // A test shows the incident as the event found it; a live run looks at how it stands now.
-        let outage = match (at.plan.mode, run.incident_id) {
-            (RunMode::Live, Some(id)) => Incident::find(id).await?.as_ref().map(Outage::from),
-            _ => snapshot,
-        };
+        let outage = outage(at.plan, &run, &event).await?;
 
-        let is_resolved = at.plan.follows_incident()
+        let is_resolved = at.plan.follows_outage()
             && !at.past_resolve
             && outage.as_ref().is_none_or(|outage| outage.resolved_at.is_some());
 
@@ -441,7 +436,10 @@ impl Scene {
     }
 
     fn occurrence<'a>(&'a self, at: &At<'_>) -> Occurrence<'a> {
-        let Subject::Monitor(monitor) = &self.subject;
+        let current = self
+            .subject
+            .monitor()
+            .and_then(|monitor| monitor.certificate_expires_at);
 
         Occurrence {
             event: &self.event,
@@ -451,9 +449,44 @@ impl Scene {
             certificate_expires_at: Payload::of(&self.event)
                 .certificate
                 .map(|certificate| certificate.expires_at)
-                .or(monitor.certificate_expires_at),
+                .or(current),
             escalated: at.escalated,
         }
+    }
+}
+
+/// The trouble a run is about. A test shows it as the event found it; a live run looks at how it stands now.
+async fn outage(plan: &Plan, run: &FlowRun, event: &RecordedEvent) -> laravel::Result<Option<Outage>> {
+    let payload = Payload::of(event);
+    let snapshot = payload.incident.map(|incident| Outage {
+        incident_id: event.incident_id,
+        cause: incident.cause,
+        started_at: incident.started_at,
+        resolved_at: incident.resolved_at,
+    });
+
+    if plan.event.is_about_service() {
+        // Read from the events and not from the incident: that one reopens when the service soon goes down again,
+        // which is a new event with a run of its own...
+        let resolved_at = match plan.follows_outage() {
+            true => events::ended_at(event).await?,
+            false => snapshot.as_ref().and_then(|outage| outage.resolved_at),
+        };
+        let outage = snapshot.or_else(|| {
+            plan.event.opens_trouble().then(|| Outage {
+                incident_id: None,
+                cause: payload.service.map(|service| service.cause()),
+                started_at: event.occurred_at,
+                resolved_at: None,
+            })
+        });
+
+        return Ok(outage.map(|outage| Outage { resolved_at, ..outage }));
+    }
+
+    match (plan.mode, run.incident_id) {
+        (RunMode::Live, Some(id)) => Ok(Incident::find(id).await?.as_ref().map(Outage::from)),
+        _ => Ok(snapshot),
     }
 }
 
@@ -463,10 +496,11 @@ async fn pass(at: &At<'_>) -> laravel::Result<Outcome> {
             return Ok(Outcome::Ended);
         };
 
-        let output = json!({
-            "monitor": scene.subject.name(),
-            "incident": scene.outage.as_ref().map(|outage| outage.cause.clone()),
-        });
+        let cause = scene.outage.as_ref().map(|outage| outage.cause.clone());
+        let output = match &scene.subject {
+            Subject::Monitor(monitor) => json!({ "monitor": monitor.name, "incident": cause }),
+            Subject::Service(service) => json!({ "service": service.name, "incident": cause }),
+        };
 
         leave(&scene.run, at, StepStatus::Succeeded, "next", Some(output)).await
     })
@@ -479,9 +513,8 @@ async fn decide(at: &At<'_>, condition: &Condition) -> laravel::Result<Outcome> 
             return Ok(Outcome::Ended);
         };
 
-        let Subject::Monitor(monitor) = &scene.subject;
-        let tags: Vec<Uuid> = monitor.tags().query().pluck(crate::models::Tag::id).await?;
-        let passes = |rule: &ConditionRule| holds(rule, &scene, &tags);
+        let traits = Traits::of(&scene.subject).await?;
+        let passes = |rule: &ConditionRule| holds(rule, &scene, &traits);
         let is_met = match condition.matching {
             Matching::All => condition.rules.iter().all(passes),
             Matching::Any => condition.rules.iter().any(passes),
@@ -501,8 +534,38 @@ async fn decide(at: &At<'_>, condition: &Condition) -> laravel::Result<Outcome> 
     .await
 }
 
-fn holds(rule: &ConditionRule, scene: &Scene, tags: &[Uuid]) -> bool {
-    let Subject::Monitor(monitor) = &scene.subject;
+/// What a condition can ask of a subject. A service has no tags, environment or kind of its own.
+#[derive(Default)]
+struct Traits {
+    monitor: Option<Uuid>,
+    service: Option<Uuid>,
+    group: Option<Uuid>,
+    environment: Option<Uuid>,
+    tags: Vec<Uuid>,
+    kind: Option<Value>,
+}
+
+impl Traits {
+    async fn of(subject: &Subject) -> laravel::Result<Self> {
+        Ok(match subject {
+            Subject::Monitor(monitor) => Self {
+                monitor: Some(monitor.id),
+                service: services::of_monitor(monitor.id).await?,
+                group: monitor.group_id,
+                environment: monitor.environment_id,
+                tags: monitor.tags().query().pluck(Tag::id).await?,
+                kind: Some(json!(monitor.probe.kind())),
+            },
+            Subject::Service(service) => Self {
+                service: Some(service.id),
+                group: service.group_id,
+                ..Self::default()
+            },
+        })
+    }
+}
+
+fn holds(rule: &ConditionRule, scene: &Scene, traits: &Traits) -> bool {
     let listed = |ids: &[Uuid]| match &rule.value {
         ConditionValue::List(values) => values
             .iter()
@@ -512,14 +575,15 @@ fn holds(rule: &ConditionRule, scene: &Scene, tags: &[Uuid]) -> bool {
     };
 
     let is_in = match rule.field {
-        ConditionField::Monitor => listed(&[monitor.id]),
-        ConditionField::Group => listed(monitor.group_id.as_slice()),
-        ConditionField::Environment => listed(monitor.environment_id.as_slice()),
-        ConditionField::Tag => listed(tags),
+        ConditionField::Monitor => listed(traits.monitor.as_slice()),
+        ConditionField::Group => listed(traits.group.as_slice()),
+        ConditionField::Environment => listed(traits.environment.as_slice()),
+        ConditionField::Tag => listed(&traits.tags),
+        ConditionField::Service => listed(traits.service.as_slice()),
         ConditionField::MonitorKind => {
-            let kind = json!(monitor.probe.kind());
+            let is_kind = |value: &String| traits.kind.as_ref().is_some_and(|kind| kind == value.as_str());
 
-            matches!(&rule.value, ConditionValue::List(values) if values.iter().any(|value| kind == value.as_str()))
+            matches!(&rule.value, ConditionValue::List(values) if values.iter().any(is_kind))
         }
         ConditionField::DownForSeconds => {
             let ConditionValue::Number(seconds) = rule.value else {
@@ -553,13 +617,72 @@ async fn hold(at: &At<'_>, seconds: u32) -> laravel::Result<Outcome> {
         };
 
         // Nothing is left to wait for once the incident is over, and what follows skips itself too.
-        let seconds = if scene.is_resolved { 0 } else { seconds };
+        let seconds = match scene.is_resolved {
+            true => 0,
+            false => seconds.saturating_sub(waited_before(at, &scene, seconds).await?),
+        };
 
         park(&mut scene.run, at, &at.node.id).await?;
 
         Ok(Outcome::Parked { seconds })
     })
     .await
+}
+
+/// A service that keeps getting into the same trouble shortly after it was over has been waiting all along. Without
+/// this, a part that fails every few minutes would start the wait over each time and never be told of. The seconds
+/// count from the last time the flow did tell of it, so it also is not told of at every failure.
+async fn waited_before(at: &At<'_>, scene: &Scene, seconds: u32) -> laravel::Result<u32> {
+    let graph = &at.plan.graph;
+    let is_first = graph
+        .targets(&at.plan.trigger, "next")
+        .iter()
+        .any(|node| node.id == at.node.id);
+
+    if !is_first
+        || at.plan.mode == RunMode::Test
+        || !matches!(at.plan.event, EventType::ServiceDegraded | EventType::ServiceAtRisk)
+    {
+        return Ok(0);
+    }
+
+    let event = &scene.event;
+    // Twice the wait, as trouble that began just before it reaches into it...
+    let earlier = events::before(event, 2 * i64::from(seconds)).await?;
+    let mut since = event.occurred_at;
+
+    // Newest first, and each time in trouble is one event with its end right after it...
+    for [end, start] in earlier.as_chunks::<2>().0 {
+        let is_soon = since.as_second() - end.occurred_at.as_second() <= SOON;
+
+        if end.kind != EventType::ServiceUp.name()
+            || start.kind != event.kind
+            || !is_soon
+            || has_told(&scene.run, start).await?
+        {
+            break;
+        }
+
+        since = start.occurred_at;
+    }
+
+    Ok(u32::try_from(event.occurred_at.as_second() - since.as_second()).unwrap_or(0))
+}
+
+/// Trouble that comes back within this many seconds counts as the same, as it does for a service's incident.
+const SOON: i64 = 5 * 60;
+
+/// Whether the run's flow sent anything about an earlier event.
+async fn has_told(run: &FlowRun, event: &RecordedEvent) -> laravel::Result<bool> {
+    let runs = scope::runs()
+        .filter(FlowRun::flow_id.eq(run.flow_id) & FlowRun::event_id.eq(event.id) & FlowRun::mode.eq(RunMode::Live))
+        .pluck(FlowRun::id)
+        .await?;
+
+    scope::deliveries()
+        .filter(AlertDelivery::flow_run_id.is_in(runs) & AlertDelivery::status.is_in(DeliveryStatus::OUT))
+        .exists()
+        .await
 }
 
 async fn release(at: &At<'_>) -> laravel::Result<Outcome> {
@@ -665,8 +788,8 @@ async fn announce(at: &At<'_>, notify: &Notify, round: u32) -> laravel::Result<O
 
         // An outage is not brought up, by an alert that was delayed or an escalation, while its monitor
         // is left alone. It is once that is over, if the monitor is still down then...
-        let quiet = match at.plan.follows_incident() && !at.past_resolve {
-            true => Quiet::of(&scene.subject).await?,
+        let quiet = match at.plan.follows_outage() && !at.past_resolve {
+            true => Quiet::of(&scene.subject, at.plan.event).await?,
             false => None,
         };
 
@@ -756,10 +879,9 @@ async fn follow_up(at: &At<'_>, notify: &NotifyAlerted) -> laravel::Result<Outco
             .await;
         };
 
-        let channels = match (scene.run.mode, scene.run.incident_id) {
-            (RunMode::Test, _) => effects::would_be_alerted(&scene.run).await?,
-            (RunMode::Live, Some(incident_id)) => effects::alerted_channels(incident_id).await?,
-            (RunMode::Live, None) => Vec::new(),
+        let channels = match scene.run.mode {
+            RunMode::Test => effects::would_be_alerted(&scene.run).await?,
+            RunMode::Live => effects::alerted_channels(&scene.run).await?,
         };
         let kind = occurrence.delivery_kind(Purpose::Follow);
         let output = effects::send(&scene.run, &at.node.id, kind, &alert, channels).await?;
@@ -860,7 +982,7 @@ async fn reminded(run: &FlowRun, node_id: &str) -> laravel::Result<u32> {
 /// returns `true`: every further round would only be held back and summed up, window after window.
 async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) -> laravel::Result<bool> {
     let is_live = scene.run.mode == RunMode::Live;
-    let is_quiet = is_live && is_left_alone(&scene.subject).await?;
+    let is_quiet = is_live && Quiet::of(&scene.subject, at.plan.event).await?.is_some();
     let occurrence = scene.occurrence(at);
     let alert = occurrence.alert(Purpose::Remind, remind.message.as_ref())?;
 
@@ -888,8 +1010,12 @@ async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) 
 
     let output = match spent {
         Some((outage, limit)) => {
-            let Subject::Monitor(monitor) = &scene.subject;
-            let alert = Alert::reminders_stopped(monitor, outage, limit)?;
+            let alert = match &scene.subject {
+                Subject::Monitor(monitor) => Alert::reminders_stopped(monitor, outage, limit)?,
+                Subject::Service(service) => {
+                    Alert::service(service, ServiceNews::RemindersStopped { limit }, outage, "")?
+                }
+            };
             let mut output =
                 effects::send(&scene.run, &at.node.id, DeliveryKind::LastReminder, &alert, channels).await?;
             output["final"] = json!(true);
@@ -917,7 +1043,7 @@ async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) 
     Ok(spent.is_some())
 }
 
-/// Why a monitor is being left alone, and until when if that is known.
+/// Why a monitor or service is being left alone, and until when if that is known.
 struct Quiet {
     reason: &'static str,
     until: Option<Timestamp>,
@@ -925,22 +1051,48 @@ struct Quiet {
 
 impl Quiet {
     /// Alerts used to come from checks, which a paused monitor or one under maintenance does not get.
-    async fn of(subject: &Subject) -> laravel::Result<Option<Quiet>> {
-        let Subject::Monitor(monitor) = subject;
+    async fn of(subject: &Subject, event: EventType) -> laravel::Result<Option<Quiet>> {
+        let maintenance = maintenance::current().await?;
+        let ends_at = subject
+            .monitors()
+            .iter()
+            .filter_map(|monitor| maintenance.ends_for(monitor.id))
+            .min();
 
-        if monitor.paused {
-            return Ok(Some(Quiet {
+        let is_quiet = match subject {
+            Subject::Monitor(monitor) if monitor.paused => {
+                return Ok(Some(Quiet {
+                    reason: "paused",
+                    until: None,
+                }));
+            }
+            Subject::Monitor(_) => ends_at.is_some(),
+            Subject::Service(service) => Self::covers(service, &maintenance, event),
+        };
+
+        Ok(is_quiet.then_some(match ends_at {
+            Some(_) => Quiet {
+                reason: "maintenance",
+                until: ends_at,
+            },
+            None => Quiet {
                 reason: "paused",
                 until: None,
-            }));
-        }
-
-        let ends_at = maintenance::current().await?.ends_for(monitor.id);
-
-        Ok(ends_at.map(|until| Quiet {
-            reason: "maintenance",
-            until: Some(until),
+            },
         }))
+    }
+
+    /// A service is left alone when it does not work on purpose. One that only lost its margin to a pause or planned
+    /// work, with nothing broken, is at risk by choice too, which is nothing to warn about.
+    fn covers(service: &Service, maintenance: &Maintenance, event: EventType) -> bool {
+        let (_, status) = services::states(service, maintenance);
+        let is_broken =
+            service.roles.iter().flat_map(|role| role.members.iter()).any(|member| {
+                member.monitor.display_status(maintenance.covers(member.monitor_id)) == DisplayStatus::Down
+            });
+
+        matches!(status, ServiceStatus::Paused | ServiceStatus::Maintenance)
+            || (event == EventType::ServiceAtRisk && !is_broken)
     }
 
     /// How long to wait before looking again: until the window ends, or a while when nothing says
@@ -964,18 +1116,16 @@ const LONGEST_POSTPONEMENT: u32 = 24 * 60 * 60;
 /// A postponed alert gives up after this many looks, which is about a week of a paused monitor.
 const MAX_POSTPONEMENTS: u32 = 2_000;
 
-async fn is_left_alone(subject: &Subject) -> laravel::Result<bool> {
-    Ok(Quiet::of(subject).await?.is_some())
-}
-
-/// How long a remind node waits between rounds, or `None` when it follows a monitor that has no reminders set.
+/// How long a remind node waits between rounds, or `None` when it follows a monitor that has no reminders set. A
+/// service follows the shortest interval among its monitors.
 fn interval(remind: &Remind, scene: &Scene) -> Option<u32> {
-    let Subject::Monitor(monitor) = &scene.subject;
-
     remind.interval_seconds.or_else(|| {
-        monitor
-            .reminder_minutes
-            .and_then(|minutes| u32::try_from(minutes).ok())
+        scene
+            .subject
+            .monitors()
+            .iter()
+            .filter_map(|monitor| u32::try_from(monitor.reminder_minutes?).ok())
+            .min()
             .map(|minutes| minutes * 60)
     })
 }
@@ -1245,6 +1395,7 @@ pub async fn test(
         flow_version_id: version.id,
         event_id: event.id,
         monitor_id: event.monitor_id,
+        service_id: event.service_id(),
         incident_id: event.incident_id,
         dedupe_key: format!("test:{}", laravel::str::uuid7()),
         mode: RunMode::Test,

@@ -365,7 +365,7 @@ pub async fn update(service: Service, Valid(form): Valid<ServiceForm>) -> larave
 pub async fn destroy(service: Service) -> laravel::Result<Redirect> {
     let entry = logs::record(Event::ServiceDeleted).on(&service);
     toast::success("service_deleted", &service.name)?;
-    service.delete().await?;
+    services::delete(service).await?;
     entry.await?;
 
     Ok(redirect!(index))

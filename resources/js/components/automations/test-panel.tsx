@@ -91,7 +91,7 @@ export function TestPanel({
                                         key={sample.id}
                                         checked={eventId === sample.id}
                                         onSelect={() => setEventId(sample.id)}
-                                        title={sample.monitor?.name ?? nodeTitle(sample.type)}
+                                        title={sample.monitor?.name ?? sample.service?.name ?? nodeTitle(sample.type)}
                                         detail={t('automations.test.realEvent', {
                                             time: formatRelative(sample.occurred_at),
                                         })}

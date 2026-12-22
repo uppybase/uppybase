@@ -8,15 +8,17 @@ use serde_json::json;
 
 use crate::actions::logs::{self, Event};
 use crate::automations::limits;
-use crate::http::handlers::{alerting_settings, monitors};
+use crate::http::handlers::{alerting_settings, monitors, services};
 use crate::mail::{self, AlertMail};
-use crate::models::{ChannelConfig, Incident, Monitor, MonitorStatus, NotificationChannel, Probe};
+use crate::models::{ChannelConfig, Incident, Monitor, MonitorStatus, NotificationChannel, Probe, Service};
 
 /// What a channel is told, already worded so every channel says the same thing.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Alert {
     /// `monitor.down`, `monitor.still_down`, `monitor.up`, `certificate.expiring`, `certificate.renewed`,
-    /// `monitor.reminders_stopped`, `alerts.held` or `test`.
+    /// `monitor.reminders_stopped`, `alerts.held` or `test`. For a service: `service.down`, `service.still_down`,
+    /// `service.up`, `service.degraded`, `service.still_degraded`, `service.at_risk`, `service.still_at_risk` or
+    /// `service.reminders_stopped`.
     pub event: String,
     pub title: String,
     pub body: String,
@@ -35,6 +37,12 @@ pub struct Alert {
     /// The monitor whose certificate this is about, which ties a warning and the renewal together the same way.
     #[serde(default)]
     pub certificate_of: Option<Uuid>,
+    /// The service this is about, when it is not about a monitor.
+    #[serde(default)]
+    pub service: Option<String>,
+    /// Ties a warning about a service and its end together, as those have no incident.
+    #[serde(default)]
+    pub service_id: Option<Uuid>,
 }
 
 /// A stretch of downtime as an alert describes it: read from the incident, or from what an event kept of it.
@@ -55,6 +63,23 @@ impl From<&Incident> for Outage {
             resolved_at: incident.resolved_at,
         }
     }
+}
+
+/// What there is to say about a service.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ServiceNews {
+    Down,
+    StillDown,
+    UpAgain,
+    Degraded,
+    StillDegraded,
+    AtRisk,
+    StillAtRisk,
+    /// No longer degraded or at risk. It was never down.
+    BackToNormal,
+    RemindersStopped {
+        limit: i32,
+    },
 }
 
 impl Alert {
@@ -80,6 +105,8 @@ impl Alert {
             downtime: None,
             incident_id: outage.incident_id,
             certificate_of: None,
+            service: None,
+            service_id: None,
         })
     }
 
@@ -98,6 +125,8 @@ impl Alert {
             downtime: Some(downtime),
             incident_id: outage.incident_id,
             certificate_of: None,
+            service: None,
+            service_id: None,
         })
     }
 
@@ -133,6 +162,8 @@ impl Alert {
             downtime: None,
             incident_id: None,
             certificate_of: Some(monitor.id),
+            service: None,
+            service_id: None,
         })
     }
 
@@ -148,6 +179,8 @@ impl Alert {
             downtime: None,
             incident_id: None,
             certificate_of: Some(monitor.id),
+            service: None,
+            service_id: None,
         })
     }
 
@@ -167,6 +200,8 @@ impl Alert {
             downtime: None,
             incident_id: outage.incident_id,
             certificate_of: None,
+            service: None,
+            service_id: None,
         })
     }
 
@@ -187,6 +222,87 @@ impl Alert {
             downtime: None,
             incident_id: outage.incident_id,
             certificate_of: None,
+            service: None,
+            service_id: None,
+        })
+    }
+
+    /// Says how a service is doing. `affected` names the services that suffer from it, or is empty.
+    pub fn service(service: &Service, state: ServiceNews, outage: &Outage, affected: &str) -> laravel::Result<Self> {
+        let now = laravel::now().timestamp();
+        let name = &service.name;
+        let cause = outage.cause.as_deref().filter(|cause| !cause.is_empty());
+        let cause = cause.map_or_else(|| "No details.".to_owned(), |cause| format!("{cause}."));
+        let lasted = downtime(outage.started_at, outage.resolved_at.unwrap_or(now));
+        let also = match affected {
+            "" => String::new(),
+            affected => format!(" Also affected: {affected}."),
+        };
+
+        let (event, title, body) = match state {
+            ServiceNews::Down => ("service.down", format!("{name} is down"), format!("{cause}{also}")),
+            ServiceNews::StillDown => (
+                "service.still_down",
+                format!("{name} is still down"),
+                format!("Down for {lasted}. {cause}{also}"),
+            ),
+            ServiceNews::UpAgain => (
+                "service.up",
+                format!("{name} is up again"),
+                format!("Recovered after {lasted}."),
+            ),
+            ServiceNews::Degraded => (
+                "service.degraded",
+                format!("{name} is degraded"),
+                format!("{cause} The service still works, but not fully.{also}"),
+            ),
+            ServiceNews::StillDegraded => (
+                "service.still_degraded",
+                format!("{name} is still degraded"),
+                format!("Degraded for {lasted}. {cause}{also}"),
+            ),
+            ServiceNews::AtRisk => (
+                "service.at_risk",
+                format!("{name} is at risk"),
+                format!("{cause} Everything still works, but the next failure can take the service down."),
+            ),
+            ServiceNews::StillAtRisk => (
+                "service.still_at_risk",
+                format!("{name} is still at risk"),
+                format!("At risk for {lasted}. {cause}"),
+            ),
+            ServiceNews::BackToNormal => (
+                "service.up",
+                format!("{name} is back to normal"),
+                format!("It took {lasted}."),
+            ),
+            ServiceNews::RemindersStopped { limit } => (
+                "service.reminders_stopped",
+                format!("No more reminders for {name}"),
+                format!(
+                    "This automation reached its limit of {limit} {} per run. You'll still hear when it recovers.",
+                    if limit == 1 { "alert" } else { "alerts" }
+                ),
+            ),
+        };
+
+        Ok(Self {
+            event: event.into(),
+            title,
+            body,
+            url: Some(route!(services::show, service)?),
+            monitor: None,
+            occurred_at: match state {
+                ServiceNews::Down | ServiceNews::Degraded | ServiceNews::AtRisk => outage.started_at,
+                ServiceNews::UpAgain | ServiceNews::BackToNormal => outage.resolved_at.unwrap_or(now),
+                _ => now,
+            },
+            checks: None,
+            downtime: matches!(state, ServiceNews::UpAgain).then_some(lasted),
+            incident_id: outage.incident_id,
+            certificate_of: None,
+            service: Some(service.name.clone()),
+            service_id: Some(service.id),
         })
     }
 
@@ -202,6 +318,8 @@ impl Alert {
             downtime: None,
             incident_id: None,
             certificate_of: None,
+            service: None,
+            service_id: None,
         }
     }
 
@@ -230,20 +348,45 @@ impl Alert {
             downtime: None,
             incident_id: None,
             certificate_of: None,
+            service: None,
+            service_id: None,
         })
     }
 
     fn is_down(&self) -> bool {
-        self.event == "monitor.down" || self.event == "monitor.still_down"
+        [
+            "monitor.down",
+            "monitor.still_down",
+            "service.down",
+            "service.still_down",
+        ]
+        .contains(&self.event.as_str())
     }
 
-    /// Something to act on while the monitor is still up.
-    fn is_warning(&self) -> bool {
-        ["certificate.expiring", "alerts.held", "monitor.reminders_stopped"].contains(&self.event.as_str())
+    /// Something to act on while the monitor or service still works.
+    pub fn is_warning(&self) -> bool {
+        [
+            "certificate.expiring",
+            "alerts.held",
+            "monitor.reminders_stopped",
+            "service.degraded",
+            "service.still_degraded",
+            "service.at_risk",
+            "service.still_at_risk",
+            "service.reminders_stopped",
+        ]
+        .contains(&self.event.as_str())
     }
 
     fn is_recovery(&self) -> bool {
-        self.event == "monitor.up" || self.event == "certificate.renewed"
+        ["monitor.up", "certificate.renewed", "service.up"].contains(&self.event.as_str())
+    }
+
+    fn link_text(&self) -> &'static str {
+        match self.service {
+            Some(_) => "Open service",
+            None => "Open monitor",
+        }
     }
 
     pub fn text(&self) -> String {
@@ -344,6 +487,7 @@ pub async fn deliver(channel: &NotificationChannel, alert: &Alert) -> laravel::R
                     "body": alert.body,
                     "url": alert.url,
                     "monitor": alert.monitor,
+                    "service": alert.service,
                     "occurred_at": alert.occurred_at,
                 }),
             )
@@ -370,7 +514,7 @@ pub async fn record(
         .by_system()
         .on(channel)
         .with("alert", &alert.event)
-        .with("monitor", &alert.monitor)
+        .with("monitor", alert.monitor.as_ref().or(alert.service.as_ref()))
         .with("error", &error)
         .await?;
 
@@ -418,7 +562,7 @@ fn teams_card(alert: &Alert) -> serde_json::Value {
     let actions: Vec<serde_json::Value> = alert
         .url
         .iter()
-        .map(|url| json!({ "type": "Action.OpenUrl", "title": "Open monitor", "url": url }))
+        .map(|url| json!({ "type": "Action.OpenUrl", "title": alert.link_text(), "url": url }))
         .collect();
 
     json!({
@@ -444,6 +588,9 @@ fn pagerduty_event(routing_key: &str, alert: &Alert) -> serde_json::Value {
     let dedup_key = match (alert.incident_id, alert.certificate_of) {
         (Some(id), _) => format!("uppybase-{id}"),
         (None, Some(monitor_id)) => format!("uppybase-certificate-{monitor_id}"),
+        (None, None) if alert.service_id.is_some() => {
+            format!("uppybase-service-{}", alert.service_id.unwrap_or_default())
+        }
         (None, None) if alert.event == "alerts.held" => "uppybase-alerts-held".into(),
         (None, None) => "uppybase-test".into(),
     };
@@ -455,7 +602,7 @@ fn pagerduty_event(routing_key: &str, alert: &Alert) -> serde_json::Value {
     let links: Vec<serde_json::Value> = alert
         .url
         .iter()
-        .map(|url| json!({ "href": url, "text": "Open monitor" }))
+        .map(|url| json!({ "href": url, "text": alert.link_text() }))
         .collect();
 
     json!({
@@ -464,7 +611,7 @@ fn pagerduty_event(routing_key: &str, alert: &Alert) -> serde_json::Value {
         "dedup_key": dedup_key,
         "payload": {
             "summary": format!("{}: {}", alert.title, alert.body),
-            "source": alert.monitor.as_deref().unwrap_or("uppybase"),
+            "source": alert.monitor.as_deref().or(alert.service.as_deref()).unwrap_or("uppybase"),
             "severity": match (alert.is_down(), alert.is_warning()) {
                 (true, _) => "critical",
                 (_, true) => "warning",

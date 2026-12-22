@@ -35,6 +35,11 @@
 {{ ui.headline(alert.title) }}
 {% call ui.lead() %}{{ alert.body }}{% endcall %}
 {{ ui.facts([["Monitor", alert.monitor], ["Checks", alert.checks], ["Seen at", time]]) }}
+{%- elif alert.service %}
+{{ ui.badge(tone, label) }}
+{{ ui.headline(alert.title) }}
+{% call ui.lead() %}{{ alert.body }}{% endcall %}
+{{ ui.facts([["Service", alert.service], ["At", time]]) }}
 {%- else %}
 {{ ui.badge("test", "Test") }}
 {{ ui.headline(alert.title) }}
@@ -42,11 +47,11 @@
 {{ ui.facts([["Sent at", time]], last=true) }}
 {%- endif %}
 {%- if alert.url %}
-{{ ui.action("View monitor", alert.url) }}
+{{ ui.action("View service" if alert.service else "View monitor", alert.url) }}
 {%- endif %}
 {% endblock %}
 
 {% block reason %}
 {%- if alert.event == "test" %}You're getting this because someone sent a test notification to this email channel.
-{%- else %}You're getting this because this address is an email channel for this monitor's alerts.{% endif -%}
+{%- else %}You're getting this because this address is an email channel for {{ "this service" if alert.service else "this monitor" }}'s alerts.{% endif -%}
 {% endblock %}

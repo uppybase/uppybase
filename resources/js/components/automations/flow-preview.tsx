@@ -3,7 +3,15 @@ import { ReactFlowProvider } from '@xyflow/react';
 import { FlowCanvas } from '@/components/automations/flow-canvas';
 import type { EditorOptions, Graph, NodeDefinition } from '@/types/automations';
 
-const noOptions: EditorOptions = { channels: [], monitors: [], groups: [], tags: [], environments: [], samples: [] };
+const noOptions: EditorOptions = {
+    channels: [],
+    monitors: [],
+    groups: [],
+    tags: [],
+    environments: [],
+    services: [],
+    samples: [],
+};
 
 /** A small still picture of a flow, such as on a template card. */
 export function FlowPreview({

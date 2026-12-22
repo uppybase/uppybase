@@ -4,12 +4,14 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::validation::invalid;
 
+use crate::actions::services;
 use crate::automations::catalog::NodeKind;
 use crate::automations::events;
 use crate::automations::graph::Scope;
+use crate::automations::subject::Subject;
 use crate::automations::{flows, runtime};
 use crate::http::handlers::automations::{TEST_RUN, ensure_in_use};
-use crate::models::{Flow, Monitor, Tag, User};
+use crate::models::{Flow, Monitor, Service, ServiceRole, ServiceRoleMember, Tag, User};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -48,11 +50,21 @@ pub async fn store(
             event
         }
         None => {
-            let Some(monitor) = monitor_in(&scope).await? else {
-                invalid!(event_id => "Add a monitor first, so there is something to test with.");
+            let subject = if event_type.is_about_service() {
+                let Some(service) = service_in(&scope).await? else {
+                    invalid!(event_id => "Add a service first, so there is something to test with.");
+                };
+
+                Subject::Service(Box::new(service))
+            } else {
+                let Some(monitor) = monitor_in(&scope).await? else {
+                    invalid!(event_id => "Add a monitor first, so there is something to test with.");
+                };
+
+                Subject::Monitor(Box::new(monitor))
             };
 
-            events::sample(event_type, &monitor).await?
+            events::sample(event_type, &subject).await?
         }
     };
 
@@ -79,10 +91,35 @@ async fn monitor_in(scope: &Scope) -> laravel::Result<Option<Monitor>> {
             Some(tag) => tag.monitors().query().first().await?,
             None => None,
         },
+        Scope::Service { .. } => {
+            let role_ids = ServiceRole::query()
+                .filter(ServiceRole::service_id.is_in(ids))
+                .pluck(ServiceRole::id)
+                .await?;
+            let monitor_ids = ServiceRoleMember::query()
+                .filter(ServiceRoleMember::service_role_id.is_in(role_ids))
+                .pluck(ServiceRoleMember::monitor_id)
+                .await?;
+
+            oldest().filter(Monitor::id.is_in(monitor_ids)).first().await?
+        }
     };
 
     match scoped {
         Some(monitor) => Ok(Some(monitor)),
         None => oldest().first().await,
     }
+}
+
+/// The same for a service.
+async fn service_in(scope: &Scope) -> laravel::Result<Option<Service>> {
+    let services = services::all().await?;
+    let is_in_scope = |service: &Service| match scope {
+        Scope::Service { ids } => ids.contains(&service.id),
+        Scope::Group { ids } => service.group_id.is_some_and(|id| ids.contains(&id)),
+        _ => true,
+    };
+    let position = services.iter().position(is_in_scope).unwrap_or(0);
+
+    Ok(services.into_iter().nth(position))
 }

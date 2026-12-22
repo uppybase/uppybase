@@ -6,7 +6,7 @@ import { channelIcons } from '@/components/channel-icon';
 import { Segmented } from '@/components/segmented';
 import { tagChipColors } from '@/components/tag-chip';
 import { Input } from '@/components/ui/input';
-import { longDuration, parseDuration, shortDuration } from '@/lib/automations';
+import { longDuration, parseDuration, scopeKinds, shortDuration } from '@/lib/automations';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { EditorOptions, Scope, Targets } from '@/types/automations';
@@ -114,8 +114,6 @@ export function ChoiceList({
     );
 }
 
-const scopeKinds = ['all', 'monitor', 'group', 'tag', 'environment'] as const;
-
 export function scopeChoices(kind: Scope['kind'], options: EditorOptions): Choice[] {
     switch (kind) {
         case 'monitor':
@@ -130,6 +128,8 @@ export function scopeChoices(kind: Scope['kind'], options: EditorOptions): Choic
             return options.tags;
         case 'environment':
             return options.environments;
+        case 'service':
+            return options.services;
         default:
             return [];
     }
@@ -138,22 +138,30 @@ export function scopeChoices(kind: Scope['kind'], options: EditorOptions): Choic
 export function ScopePicker({
     scope,
     options,
+    isAboutServices = false,
     onChange,
 }: {
     scope: Scope;
+    /** Whether the trigger is about services instead of monitors. */
+    isAboutServices?: boolean;
     options: EditorOptions;
     onChange: (scope: Scope) => void;
 }) {
     return (
         <div className="grid gap-3">
             <Segmented<Scope['kind']>
-                label={t('automations.scope.label')}
+                label={t(isAboutServices ? 'automations.scope.serviceLabel' : 'automations.scope.label')}
                 value={scope.kind}
-                options={scopeKinds.map((kind) => ({ value: kind, label: t(`automations.scope.kinds.${kind}`) }))}
+                options={scopeKinds(isAboutServices).map((kind) => ({
+                    value: kind,
+                    label: t(`automations.scope.kinds.${kind}`),
+                }))}
                 onChange={(kind) => onChange(kind === 'all' ? { kind } : { kind, ids: [] })}
             />
             {scope.kind === 'all' ? (
-                <p className="text-sm text-muted-foreground">{t('automations.scope.allHint')}</p>
+                <p className="text-sm text-muted-foreground">
+                    {t(isAboutServices ? 'automations.scope.allServicesHint' : 'automations.scope.allHint')}
+                </p>
             ) : (
                 <ChoiceList
                     label={t(`automations.scope.kinds.${scope.kind}`)}

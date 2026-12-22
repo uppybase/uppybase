@@ -8,8 +8,8 @@ use crate::automations::catalog::NodeKind;
 use crate::automations::events::{self, EventType, Payload};
 use crate::automations::messages;
 use crate::models::{
-    ChannelKind, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, ProbeKind, RecordedEvent, Tag,
-    TagColor,
+    ChannelKind, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, ProbeKind, RecordedEvent, Service,
+    Tag, TagColor,
 };
 
 /// Everything the editor lets a node point at, and recent events to try a flow on.
@@ -20,6 +20,7 @@ pub struct EditorOptions {
     pub groups: Vec<Named>,
     pub tags: Vec<Colored>,
     pub environments: Vec<Colored>,
+    pub services: Vec<Named>,
     pub samples: Vec<EventSample>,
 }
 
@@ -59,6 +60,7 @@ pub struct EventSample {
     #[serde(rename = "type")]
     pub kind: Option<NodeKind>,
     pub monitor: Option<Named>,
+    pub service: Option<Named>,
     pub occurred_at: Timestamp,
     pub variables: BTreeMap<String, String>,
 }
@@ -83,6 +85,7 @@ impl EditorOptions {
             .order_by(MonitorEnvironment::name.asc())
             .get()
             .await?;
+        let services = Service::query().order_by(Service::name.asc()).get().await?;
         let samples = events::recent(&EventType::ALL, SAMPLES).await?;
 
         Ok(Self {
@@ -126,6 +129,13 @@ impl EditorOptions {
                     color: environment.color,
                 })
                 .collect(),
+            services: services
+                .into_iter()
+                .map(|service| Named {
+                    id: service.id,
+                    name: service.name,
+                })
+                .collect(),
             samples: samples.iter().map(EventSample::of).collect(),
         })
     }
@@ -144,18 +154,26 @@ impl EditorOptions {
             groups: self.groups.iter().map(|group| group.id).collect(),
             tags: self.tags.iter().map(|tag| tag.id).collect(),
             environments: self.environments.iter().map(|environment| environment.id).collect(),
+            services: self.services.iter().map(|service| service.id).collect(),
         }
     }
 }
 
 impl EventSample {
     pub fn of(event: &RecordedEvent) -> Self {
-        let monitor = Payload::of(event).monitor.zip(event.monitor_id);
+        let payload = Payload::of(event);
 
         Self {
             id: event.id,
             kind: EventType::named(&event.kind).map(NodeKind::of_event),
-            monitor: monitor.map(|(monitor, id)| Named { id, name: monitor.name }),
+            monitor: payload
+                .monitor
+                .zip(event.monitor_id)
+                .map(|(monitor, id)| Named { id, name: monitor.name }),
+            service: payload
+                .service
+                .zip(event.service_id())
+                .map(|(service, id)| Named { id, name: service.name }),
             occurred_at: event.occurred_at,
             variables: messages::values(event, laravel::now().timestamp()),
         }
@@ -171,6 +189,7 @@ pub struct References {
     pub groups: HashSet<Uuid>,
     pub tags: HashSet<Uuid>,
     pub environments: HashSet<Uuid>,
+    pub services: HashSet<Uuid>,
 }
 
 impl References {
@@ -185,6 +204,7 @@ impl References {
             groups: ids(MonitorGroup::query().pluck(MonitorGroup::id).await?),
             tags: ids(Tag::query().pluck(Tag::id).await?),
             environments: ids(MonitorEnvironment::query().pluck(MonitorEnvironment::id).await?),
+            services: ids(Service::query().pluck(Service::id).await?),
         })
     }
 }

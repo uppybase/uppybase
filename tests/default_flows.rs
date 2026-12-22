@@ -58,7 +58,11 @@ async fn an_installation_starts_with_the_alerting_monitors_always_had(_app: Appl
             "Certificate expiring",
             "Certificate renewed",
             "Down alerts",
-            "Recovery alerts"
+            "Recovery alerts",
+            "Service at risk",
+            "Service degraded",
+            "Service down alerts",
+            "Service recovery alerts"
         ]
     );
     assert!(

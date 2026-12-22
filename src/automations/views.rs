@@ -15,7 +15,7 @@ use crate::automations::options::Named;
 use crate::automations::{flows, scope};
 use crate::models::{
     AlertDelivery, DeliveryStatus, Flow, FlowOrigin, FlowRun, FlowRunStep, FlowVersion, Monitor, MonitorEnvironment,
-    MonitorGroup, RecordedEvent, RunMode, RunStatus, StepStatus, Tag, User,
+    MonitorGroup, RecordedEvent, RunMode, RunStatus, Service, StepStatus, Tag, User,
 };
 
 #[derive(Clone, Debug, Serialize)]
@@ -27,6 +27,7 @@ pub struct RunSummary {
     /// The trigger the run's event starts, which is how the pages name events.
     pub event_type: Option<NodeKind>,
     pub monitor: Option<Named>,
+    pub service: Option<Named>,
     pub incident_id: Option<Uuid>,
     pub reason: Option<String>,
     pub error: Option<String>,
@@ -196,6 +197,9 @@ async fn labels(scope: &Scope) -> laravel::Result<Vec<String>> {
                 .await?,
             |row| (row.id, row.name),
         ),
+        Scope::Service { .. } => named(Service::query().filter(Service::id.is_in(ids)).get().await?, |row| {
+            (row.id, row.name)
+        }),
     };
 
     Ok(scope
@@ -287,16 +291,34 @@ pub async fn runs(rows: &[FlowRun]) -> laravel::Result<Vec<RunSummary>> {
         |monitor| (monitor.id, monitor.name),
     );
 
+    let services = named(
+        Service::query()
+            .filter(Service::id.is_in(ids(|run| run.service_id)))
+            .get()
+            .await?,
+        |service| (service.id, service.name),
+    );
+
     Ok(rows
         .iter()
         .map(|run| {
             let event = events.get(&run.event_id);
-            // A deleted monitor is still named the way the event knew it...
+            // What was deleted is still named the way the event knew it...
             let monitor = run.monitor_id.and_then(|id| {
                 let name = monitors.get(&id).cloned().or_else(|| {
                     event
                         .and_then(|event| Payload::of(event).monitor)
                         .map(|monitor| monitor.name)
+                })?;
+
+                Some(Named { id, name })
+            });
+
+            let service = run.service_id.and_then(|id| {
+                let name = services.get(&id).cloned().or_else(|| {
+                    event
+                        .and_then(|event| Payload::of(event).service)
+                        .map(|service| service.name)
                 })?;
 
                 Some(Named { id, name })
@@ -311,6 +333,7 @@ pub async fn runs(rows: &[FlowRun]) -> laravel::Result<Vec<RunSummary>> {
                     .and_then(|event| EventType::named(&event.kind))
                     .map(NodeKind::of_event),
                 monitor,
+                service,
                 incident_id: run.incident_id,
                 reason: run.reason.clone(),
                 error: run.error.clone(),
