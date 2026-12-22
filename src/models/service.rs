@@ -15,6 +15,8 @@ pub struct Service {
     pub group_id: Option<Uuid>,
     /// Since when its incidents are recorded, which is where its uptime starts.
     pub measured_since: Timestamp,
+    /// Since when nothing is sent about it. Its checks, incidents and uptime go on, as do the alerts of its monitors.
+    pub muted_at: Option<Timestamp>,
     /// How it stood when that was last recorded. What people see is worked out when it is read.
     #[serde(skip)]
     pub recorded_status: Option<ServiceStatus>,

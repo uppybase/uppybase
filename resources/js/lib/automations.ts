@@ -667,6 +667,7 @@ export function describeOutput(output: Record<string, unknown> | null): string[]
         Object.entries(output)
             // "Sent to nobody" says nothing a held line beside it doesn't say better.
             .filter(([key, value]) => !heldKeys.has(key) && !(isEmptyList(value) && heldText(output)))
+            .filter(([, value]) => value !== null)
             // A test never waits, so "Waited 0" would only be noise.
             .filter(([key, value]) => !(key === 'waited' && value === 0))
             .map(([key, value]) => {

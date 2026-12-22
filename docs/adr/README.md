@@ -37,3 +37,4 @@ A line marked **To confirm** holds a reason that was reconstructed from the code
 | [0015](0015-service-incidents-are-incidents-at-the-cause.md) | A service incident is an incident at the cause, and a service's uptime comes from those | Accepted |
 | [0016](0016-status-pages-show-the-outside-of-a-service.md) | A status page shows the outside of a service, and the inside only by choice | Accepted |
 | [0017](0017-services-alert-at-the-cause-beside-their-monitors.md) | A service alerts at the cause, beside the alerts of its monitors | Accepted |
+| [0018](0018-muting-a-service-silences-only-the-service.md) | Muting a service silences only what is said about the service itself | Accepted |

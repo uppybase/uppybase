@@ -48,6 +48,7 @@ A service bundles the monitors that keep one thing running, so you see whether t
 - **One place to act**: see which role is in trouble, check every monitor again, pause the service or plan maintenance for it.
 - **One incident per outage**: a service that goes down gets one incident, with a timeline of the monitors that failed and the other services it dragged along.
 - **One alert per outage**: "Checkout is down" with the part that failed and the services it drags along, next to the alerts of the monitors themselves. A service that is only degraded or at risk sends a warning instead, which looks different from an outage.
+- **Mute a service** to stop the messages about it while its checks, incidents and uptime go on, and its monitors still alert.
 - **Uptime per service**, counted from those incidents and from outages elsewhere that took it down.
 
 Alerts are still per monitor.

@@ -62,6 +62,8 @@ export interface ServiceSummary {
     /** Since when its uptime is measured. */
     measured_since: string;
     paused: boolean;
+    /** Since when nothing is sent about the service itself; null when it is not muted. */
+    muted_at: string | null;
     environments: string[];
     roles: ServiceRole[];
 }

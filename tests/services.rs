@@ -407,6 +407,41 @@ async fn a_monitor_under_maintenance_or_paused_leaves_its_role_without_margin(ap
 }
 
 #[laravel::test]
+async fn an_admin_can_mute_and_unmute_a_service(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let web = Monitor::factory().create().await?;
+    let service = services::create(settings("Shop", &[("frontend", &[web.id])])).await?;
+    let url = format!("/services/{}/mute", service.id);
+
+    app.post(&url)
+        .acting_as(&admin)
+        .from("/services")
+        .await
+        .assert_redirect_to("/services");
+    let since = Service::find_or_fail(service.id).await?.muted_at;
+    assert!(since.is_some());
+    assert!(!Monitor::find_or_fail(web.id).await?.paused, "its checks go on");
+
+    // Muting it again keeps since when.
+    app.travel(1.hour());
+    app.post(&url).acting_as(&admin).await.assert_redirect();
+    assert_eq!(Service::find_or_fail(service.id).await?.muted_at, since);
+
+    app.delete(&url)
+        .acting_as(&admin)
+        .from("/services")
+        .await
+        .assert_redirect_to("/services");
+    assert!(Service::find_or_fail(service.id).await?.muted_at.is_none());
+    app.assert_database_has("log_entries", json!({ "event": "service.muted" }))
+        .await;
+    app.assert_database_has("log_entries", json!({ "event": "service.unmuted" }))
+        .await;
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn an_admin_can_pause_and_resume_every_monitor_in_a_service(app: Application) -> laravel::Result<()> {
     app.freeze_second();
     let admin = User::factory().create().await?;
@@ -521,6 +556,10 @@ async fn viewers_can_look_at_services_but_not_manage_them(app: Application) -> l
         .assert_forbidden();
     app.delete(&url).acting_as(&viewer).await.assert_forbidden();
     app.post(format!("{url}/pause"))
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+    app.post(format!("{url}/mute"))
         .acting_as(&viewer)
         .await
         .assert_forbidden();

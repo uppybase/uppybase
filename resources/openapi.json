@@ -681,6 +681,73 @@
                 }
             }
         },
+        "/api/v1/services/{service}/mute": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Service"
+                }
+            ],
+            "post": {
+                "tags": ["Services"],
+                "operationId": "muteService",
+                "summary": "Mute a service",
+                "description": "Admins only. Nothing is sent about the service itself until it is unmuted. Its checks, incidents and uptime go on, and its monitors still alert.",
+                "responses": {
+                    "200": {
+                        "description": "The muted service.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Service"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "delete": {
+                "tags": ["Services"],
+                "operationId": "unmuteService",
+                "summary": "Unmute a service",
+                "description": "Admins only. A service that is in trouble at that moment is told of within five minutes.",
+                "responses": {
+                    "200": {
+                        "description": "The unmuted service.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Service"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
         "/api/v1/incidents": {
             "get": {
                 "tags": ["Incidents"],
@@ -4328,6 +4395,7 @@
                     "uptime",
                     "measured_since",
                     "paused",
+                    "muted_at",
                     "environments",
                     "roles",
                     "created_at",
@@ -4383,6 +4451,11 @@
                     "paused": {
                         "type": "boolean",
                         "description": "Whether every monitor in the service is paused."
+                    },
+                    "muted_at": {
+                        "type": ["string", "null"],
+                        "format": "date-time",
+                        "description": "Since when nothing is sent about the service itself, or null when it is not muted."
                     },
                     "environments": {
                         "type": "array",

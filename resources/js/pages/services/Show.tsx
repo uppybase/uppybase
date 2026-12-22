@@ -1,13 +1,13 @@
 import { Time } from '@/components/time';
 import { Head, Link } from '@inertiajs/react';
-import { ChevronLeft, Pencil, RefreshCw, TriangleAlert } from 'lucide-react';
+import { BellOff, ChevronLeft, Pencil, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
 import { LogSentence } from '@/components/log-entry';
 import { RowActions } from '@/components/row-actions';
 import { DeleteServiceDialog, ServiceMenuItems, checkNow } from '@/components/service-actions';
 import { RoleChain, RoleDetail, causeText, hasNoMargin } from '@/components/service-roles';
-import { ServiceStatusDot, ServiceStatusLabel } from '@/components/service-status';
+import { MutedLabel, ServiceStatusDot, ServiceStatusLabel } from '@/components/service-status';
 import { Stat } from '@/components/stat';
 import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
@@ -65,6 +65,7 @@ export default function Show({ service, incidents, activity }: Props) {
                     <h1 className="text-2xl font-semibold tracking-tight">{service.name}</h1>
                     <div className="flex flex-wrap items-center gap-3">
                         <ServiceStatusLabel status={service.status} />
+                        {service.muted_at && <MutedLabel />}
                         {service.group && <span className="text-sm text-muted-foreground">{service.group}</span>}
                     </div>
                 </div>
@@ -123,6 +124,15 @@ export default function Show({ service, incidents, activity }: Props) {
                     value={t('services.stats.workingValue', { working: healthyRoles, total: service.roles.length })}
                 />
             </dl>
+
+            {service.muted_at && (
+                <p className="mt-4 flex items-start gap-2 rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground">
+                    <BellOff className="mt-0.5 size-4 shrink-0" />
+                    <span>
+                        {t('services.mutedSince')} <Time value={service.muted_at} />. {t('services.mutedExplain')}
+                    </span>
+                </p>
+            )}
 
             {withoutMargin.length > 0 && service.status !== 'down' && (
                 <p className="mt-4 flex items-start gap-2 rounded-xl border border-status-degraded/40 bg-status-degraded/10 px-4 py-3 text-sm">

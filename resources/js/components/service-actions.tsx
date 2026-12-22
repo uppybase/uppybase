@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { Pause, Pencil, Play, RefreshCw, Trash2, Wrench } from 'lucide-react';
+import { Bell, BellOff, Pause, Pencil, Play, RefreshCw, Trash2, Wrench } from 'lucide-react';
 
 import {
     AlertDialog,
@@ -18,6 +18,14 @@ import type { ServiceSummary } from '@/types/services';
 export function togglePause(service: Pick<ServiceSummary, 'id' | 'paused'>) {
     router.visit(`/services/${service.id}/pause`, {
         method: service.paused ? 'delete' : 'post',
+        preserveScroll: true,
+    });
+}
+
+/** Keeps the messages about the service itself back; its checks and the alerts of its monitors go on. */
+export function toggleMute(service: Pick<ServiceSummary, 'id' | 'muted_at'>) {
+    router.visit(`/services/${service.id}/mute`, {
+        method: service.muted_at ? 'delete' : 'post',
         preserveScroll: true,
     });
 }
@@ -63,6 +71,10 @@ export function ServiceMenuItems({
             <DropdownMenuItem onSelect={() => togglePause(service)}>
                 {service.paused ? <Play /> : <Pause />}
                 {t(service.paused ? 'services.resume' : 'services.pause')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => toggleMute(service)}>
+                {service.muted_at ? <Bell /> : <BellOff />}
+                {t(service.muted_at ? 'services.unmute' : 'services.mute')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onSelect={onDelete}>

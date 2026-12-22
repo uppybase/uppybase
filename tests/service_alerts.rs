@@ -7,8 +7,9 @@ use app::automations::templates::Chain;
 use app::jobs::SendAlert;
 use app::mail::AlertMail;
 use app::models::{
-    ChannelConfig, Flow, FlowOrigin, FlowRun, Impact, Monitor, MonitorStatus, NotificationChannel, RecordedEvent,
-    Requirement, RunMode, RunStatus, Service, ServiceDependency, ServiceRole, ServiceRoleMember, User,
+    ChannelConfig, Flow, FlowOrigin, FlowRun, FlowRunStep, Impact, Incident, Monitor, MonitorStatus,
+    NotificationChannel, RecordedEvent, Requirement, RunMode, RunStatus, Service, ServiceDependency, ServiceRole,
+    ServiceRoleMember, StepStatus, User,
 };
 use laravel::http::client::{self, Request};
 use laravel::mail;
@@ -541,6 +542,132 @@ async fn a_warning_looks_and_weighs_less_than_an_outage(app: Application) -> lar
 
         html.contains("Webshop is back to normal") && html.contains("u-badge-up")
     });
+
+    Ok(())
+}
+
+fn about_services(queue: &queue::QueueFake) -> Vec<String> {
+    queue
+        .pushed::<SendAlert>()
+        .iter()
+        .filter(|job| job.alert.event.starts_with("service."))
+        .map(|job| job.alert.event.clone())
+        .collect()
+}
+
+#[laravel::test]
+async fn a_muted_service_is_silent_while_its_monitors_still_alert(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let queue = queue::fake().only::<SendAlert>();
+    NotificationChannel::factory().create().await?;
+    let mut web = monitor("web-1").await?;
+    update!(web {
+        reminder_minutes: Some(30)
+    })
+    .await?;
+    let mut shop = service("Webshop", "Web", &[&web]).await?;
+    services::mute(&mut shop).await?;
+
+    fail(&web).await?;
+    app.travel(2.hours());
+    wake(&app).await;
+    pass(&web).await?;
+
+    assert!(about_services(&queue).is_empty());
+    queue.assert_pushed_where::<SendAlert>(event("monitor.down"));
+    queue.assert_pushed_where::<SendAlert>(event("monitor.up"));
+    let incident = Incident::query()
+        .filter(Incident::service_id.eq(shop.id))
+        .first_or_fail()
+        .await?;
+    assert!(incident.resolved_at.is_some(), "its incidents go on");
+
+    // What was over before it was unmuted is not told anymore.
+    services::unmute(&mut shop).await?;
+    app.travel(1.hour());
+    wake(&app).await;
+    assert!(about_services(&queue).is_empty());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_outage_that_outlasts_the_mute_is_told_after_it(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let queue = queue::fake().only::<SendAlert>();
+    NotificationChannel::factory().create().await?;
+    let web = monitor("web-1").await?;
+    let mut shop = service("Webshop", "Web", &[&web]).await?;
+    services::mute(&mut shop).await?;
+    fail(&web).await?;
+    app.travel(20.minutes());
+    wake(&app).await;
+    assert!(about_services(&queue).is_empty());
+
+    services::unmute(&mut shop).await?;
+    app.travel(5.minutes());
+    wake(&app).await;
+
+    assert_eq!(about_services(&queue), ["service.down"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn muting_halfway_stops_the_reminders_and_the_end_of_a_warning(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let queue = queue::fake().only::<SendAlert>();
+    NotificationChannel::factory().create().await?;
+    let (mut web, cache) = (monitor("web-1").await?, monitor("cache-1").await?);
+    update!(web {
+        reminder_minutes: Some(30)
+    })
+    .await?;
+    let mut shop = service("Webshop", "Web", &[&web]).await?;
+    let mut other = service("Portal", "Web", &[]).await?;
+    role(&other, "Cache", Impact::Supporting, Requirement::All, &[&cache]).await?;
+
+    fail(&web).await?;
+    fail(&cache).await?;
+    assert_eq!(about_services(&queue).len(), 2, "one down, one degraded");
+
+    services::mute(&mut shop).await?;
+    services::mute(&mut other).await?;
+    app.travel(30.minutes());
+    wake(&app).await;
+    pass(&cache).await?;
+
+    assert_eq!(about_services(&queue).len(), 2);
+    let reasons = FlowRunStep::query()
+        .filter(FlowRunStep::status.eq(StepStatus::Skipped))
+        .pluck(FlowRunStep::output)
+        .await?;
+    assert_eq!(reasons.len(), 2, "a reminder and the end of the warning");
+    assert!(
+        reasons
+            .iter()
+            .all(|output| output.as_ref().is_some_and(|output| output["reason"] == "muted"))
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_muted_service_that_is_dragged_along_starts_no_flow_of_its_own(_app: Application) -> laravel::Result<()> {
+    let _queue = queue::fake().only::<SendAlert>();
+    Flow::query().delete().await?;
+    let (server, web) = (monitor("db-1").await?, monitor("web-1").await?);
+    let database = service("Database", "Primary", &[&server]).await?;
+    let mut shop = service("Webshop", "Web", &[&web]).await?;
+    needs(&shop, &database).await?;
+    let of = |service: &Service| json!({ "kind": "service", "ids": [service.id] });
+    listening("database", NodeKind::ServiceDown, of(&database)).await?;
+    listening("shop", NodeKind::ServiceDown, of(&shop)).await?;
+    services::mute(&mut shop).await?;
+
+    fail(&server).await?;
+
+    assert_eq!(started().await?, ["database"]);
 
     Ok(())
 }

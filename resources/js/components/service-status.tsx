@@ -1,3 +1,4 @@
+import { BellOff } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { ServiceStatus } from '@/types/services';
@@ -32,6 +33,16 @@ export function ServiceStatusLabel({ status, className }: { status: ServiceStatu
         <span className={cn('inline-flex items-center gap-2 text-sm font-medium', tones[status], className)}>
             <ServiceStatusDot status={status} />
             {t(`services.status.${status}`)}
+        </span>
+    );
+}
+
+/** Beside the status and not instead of it: a muted service can be down. */
+export function MutedLabel() {
+    return (
+        <span className="inline-flex items-center gap-1 rounded-full border px-2 text-xs leading-5 text-muted-foreground">
+            <BellOff className="size-3" />
+            {t('services.muted')}
         </span>
     );
 }
