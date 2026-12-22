@@ -191,10 +191,13 @@ pub async fn downtime(monitor_ids: &[Uuid], since: i64) -> laravel::Result<HashM
     let mut downtime: HashMap<Uuid, i64> = HashMap::new();
 
     for incident in incidents {
+        let Some(monitor_id) = incident.monitor_id else {
+            continue;
+        };
         let started_at = incident.started_at.as_second().max(since);
         let ended_at = incident.resolved_at.map_or(now, |resolved_at| resolved_at.as_second());
 
-        *downtime.entry(incident.monitor_id).or_default() += (ended_at - started_at).max(0);
+        *downtime.entry(monitor_id).or_default() += (ended_at - started_at).max(0);
     }
 
     Ok(downtime)

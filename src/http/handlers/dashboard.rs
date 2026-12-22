@@ -98,7 +98,7 @@ pub async fn show(
         .get()
         .await?
         .into_iter()
-        .map(|incident| (incident.monitor_id, incident))
+        .filter_map(|incident| Some((incident.monitor_id?, incident)))
         .collect();
 
     let attention: Vec<Attention> = monitors
@@ -174,12 +174,12 @@ async fn recent_events(monitors: &[Monitor]) -> laravel::Result<Vec<Event>> {
     let mut events: Vec<Event> = Vec::new();
 
     for incident in &incidents {
-        let Some(name) = names.get(&incident.monitor_id) else {
+        let Some((monitor_id, name)) = incident.monitor_id.and_then(|id| Some((id, names.get(&id)?))) else {
             continue;
         };
         let event = |recovered: bool, at: Timestamp| Event {
             incident_id: incident.id,
-            monitor_id: incident.monitor_id,
+            monitor_id,
             monitor: name.to_string(),
             recovered,
             at,

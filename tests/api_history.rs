@@ -243,3 +243,29 @@ async fn uptime_sums_up_a_range_like_the_dashboard(app: Application) -> laravel:
 
     Ok(())
 }
+
+#[laravel::test]
+async fn an_incident_that_is_not_about_one_monitor_is_listed_without_one(app: Application) -> laravel::Result<()> {
+    let user = User::factory().viewer().create().await?;
+    let token = token_for(&user).await?;
+    let monitor = Monitor::factory().create().await?;
+    create!(Incident {
+        started_at: laravel::now()
+    })
+    .await?;
+
+    app.get("/api/v1/incidents")
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("data", 1)
+        .assert_json_path("data.0.monitor_id", json!(null));
+
+    app.get(format!("/api/v1/monitors/{}/incidents", monitor.id))
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_count_at("data", 0);
+
+    Ok(())
+}

@@ -323,3 +323,50 @@ async fn incidents_download_as_a_spreadsheet_with_the_filters_of_the_page(app: A
 
     Ok(())
 }
+
+#[laravel::test]
+async fn an_incident_that_is_not_about_one_monitor_is_listed_shown_and_downloaded(
+    app: Application,
+) -> laravel::Result<()> {
+    app.freeze_time();
+    let viewer = User::factory().viewer().create().await?;
+    let monitor = Monitor::factory().create().await?;
+    create!(CheckResult::factory() { monitor: &monitor, up: false }).await?;
+    let incident = create!(Incident {
+        cause: "The load balancer is down",
+        started_at: laravel::now().minus(5.minutes()),
+    })
+    .await?;
+
+    app.get("/incidents")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .has_count("incidents", 1)
+        .equals("incidents.0.cause", "The load balancer is down")
+        .equals("incidents.0.monitor", json!(null));
+
+    app.get(format!("/incidents?monitor={}", monitor.id))
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .has_count("incidents", 0);
+
+    app.get(format!("/incidents/{}", incident.id))
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .equals("incident.monitor", json!(null))
+        .equals("service", json!(null))
+        .has_count("results", 0)
+        .has_count("timeline", 1)
+        .equals("timeline.0.kind", "down");
+
+    app.get("/incidents/export")
+        .acting_as(&viewer)
+        .await
+        .assert_ok()
+        .assert_see("\r\n,,The load balancer is down,");
+
+    Ok(())
+}

@@ -27,9 +27,10 @@ fn csv(incidents: &[Incident]) -> String {
         let duration = incident
             .resolved_at
             .map(|resolved_at| (resolved_at.as_second() - incident.started_at.as_second()).to_string());
+        let monitor = incident.monitor.as_ref();
         let fields = [
-            incident.monitor.name.clone(),
-            incident.monitor.probe.target().unwrap_or_default(),
+            monitor.map(|monitor| monitor.name.clone()).unwrap_or_default(),
+            monitor.and_then(|monitor| monitor.probe.target()).unwrap_or_default(),
             incident.cause.clone().unwrap_or_default(),
             incident.started_at.to_string(),
             incident.resolved_at.map(|at| at.to_string()).unwrap_or_default(),

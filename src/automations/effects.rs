@@ -9,10 +9,11 @@ use crate::automations::graph::{Config, Graph, MessageOverride, Notify, Remind, 
 use crate::automations::limits::Limits;
 use crate::automations::messages;
 use crate::automations::scope;
+use crate::automations::subject::Subject;
 use crate::jobs::SendAlert;
 use crate::models::{
-    AlertDelivery, DeliveryKind, DeliveryStatus, FlowRun, FlowRunStep, HoldReason, Monitor, NotificationChannel,
-    RecordedEvent, RunMode,
+    AlertDelivery, DeliveryKind, DeliveryStatus, FlowRun, FlowRunStep, HoldReason, NotificationChannel, RecordedEvent,
+    RunMode,
 };
 
 /// Why a node sends.
@@ -27,21 +28,21 @@ pub enum Purpose {
 }
 
 /// What a message is about, as the step that sends it found things.
-pub struct Subject<'a> {
+pub struct Occurrence<'a> {
     pub event: &'a RecordedEvent,
     pub event_type: EventType,
-    pub monitor: &'a Monitor,
+    pub subject: &'a Subject,
     pub outage: Option<&'a Outage>,
     pub certificate_expires_at: Option<Timestamp>,
     /// Whether the run got here past a wait that timed out.
     pub escalated: bool,
 }
 
-impl Subject<'_> {
+impl Occurrence<'_> {
     /// The standard alert for the event, or `None` when there is nothing to say, such as about a
     /// certificate whose date is not known.
     pub fn alert(&self, purpose: Purpose, message: Option<&MessageOverride>) -> laravel::Result<Option<Alert>> {
-        let monitor = self.monitor;
+        let Subject::Monitor(monitor) = self.subject;
         let is_resolved = self.outage.is_some_and(|outage| outage.resolved_at.is_some());
 
         let alert = match (self.event_type, purpose, self.outage) {
@@ -90,9 +91,10 @@ impl Subject<'_> {
     }
 }
 
-/// The enabled channels a node's targets come down to for this monitor. "The monitor's channels" is
+/// The enabled channels a node's targets come down to for this subject. "The monitor's channels" is
 /// what monitors always alerted: every channel, or the ones picked on the monitor.
-pub async fn channels(targets: &Targets, monitor: &Monitor) -> laravel::Result<Vec<NotificationChannel>> {
+pub async fn channels(targets: &Targets, subject: &Subject) -> laravel::Result<Vec<NotificationChannel>> {
+    let Subject::Monitor(monitor) = subject;
     let enabled = NotificationChannel::enabled.eq(true);
 
     match targets {

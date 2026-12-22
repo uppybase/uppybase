@@ -123,3 +123,25 @@ async fn a_bookmark_of_the_old_overview_lands_on_the_filtered_overview(app: Appl
 
     Ok(())
 }
+
+#[laravel::test]
+async fn an_incident_that_is_not_about_one_monitor_leaves_the_monitors_on_the_dashboard_alone(
+    app: Application,
+) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    create!(Monitor::factory() { name: "API", status: MonitorStatus::Down }).await?;
+    create!(Incident {
+        started_at: laravel::now().minus(1.hour())
+    })
+    .await?;
+
+    app.get("/")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .has_count("events", 0)
+        .has_count("attention", 1)
+        .equals("attention.0.incident", json!(null));
+
+    Ok(())
+}

@@ -18,18 +18,19 @@ use serde_json::{Value, json};
 use crate::actions::alerts::{Alert, Outage};
 use crate::actions::logs::{self, Event};
 use crate::actions::maintenance;
-use crate::automations::effects::{self, Purpose, Subject};
+use crate::automations::effects::{self, Occurrence, Purpose};
 use crate::automations::events::{EventType, Payload};
 use crate::automations::graph::{
     Condition, ConditionField, ConditionOperator, ConditionRule, ConditionValue, Config, Graph, Matching, Node, Notify,
     NotifyAlerted, Remind, Targets,
 };
 use crate::automations::scope;
+use crate::automations::subject::Subject;
 use crate::automations::validation::{MAX_REMINDER_ROUNDS, MAX_STEPS};
 use crate::automations::{limits, notices};
 use crate::models::{
-    AlertDelivery, DeliveryKind, DeliveryStatus, Flow, FlowRun, FlowRunStep, FlowVersion, Incident, Monitor,
-    RecordedEvent, RunMode, RunStatus, StepStatus,
+    AlertDelivery, DeliveryKind, DeliveryStatus, Flow, FlowRun, FlowRunStep, FlowVersion, Incident, RecordedEvent,
+    RunMode, RunStatus, StepStatus,
 };
 
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -376,14 +377,14 @@ async fn load(flow_run_id: Uuid, workflow_run_id: Option<RunId>) -> laravel::Res
 struct Scene {
     run: FlowRun,
     event: RecordedEvent,
-    monitor: Monitor,
+    subject: Subject,
     outage: Option<Outage>,
     /// The incident ended, and the path here is not one that was meant to follow that.
     is_resolved: bool,
 }
 
 impl Scene {
-    /// Opens a step, or returns `None` when the run is over: it ended already, its monitor is gone,
+    /// Opens a step, or returns `None` when the run is over: it ended already, its subject is gone,
     /// or its incident resolved and the flow stops then. `stays` lets a node carry on past a resolve.
     async fn open(at: &At<'_>, stays: bool) -> laravel::Result<Option<Scene>> {
         // The lock orders this step against the resolve settling the run, which takes it too...
@@ -396,16 +397,15 @@ impl Scene {
             return Ok(None);
         };
 
-        let (Some(event), Some(monitor)) = (
-            scope::events()
-                .filter(RecordedEvent::id.eq(run.event_id))
-                .first()
-                .await?,
-            match run.monitor_id {
-                Some(id) => Monitor::find(id).await?,
-                None => None,
-            },
-        ) else {
+        let event = scope::events()
+            .filter(RecordedEvent::id.eq(run.event_id))
+            .first()
+            .await?;
+        let subject = match &event {
+            Some(event) => Subject::of(event).await?,
+            None => None,
+        };
+        let (Some(event), Some(subject)) = (event, subject) else {
             end(&mut run, RunStatus::Cancelled, Some("monitor_deleted"), None).await?;
             return Ok(None);
         };
@@ -434,22 +434,24 @@ impl Scene {
         Ok(Some(Scene {
             run,
             event,
-            monitor,
+            subject,
             outage,
             is_resolved,
         }))
     }
 
-    fn subject<'a>(&'a self, at: &At<'_>) -> Subject<'a> {
-        Subject {
+    fn occurrence<'a>(&'a self, at: &At<'_>) -> Occurrence<'a> {
+        let Subject::Monitor(monitor) = &self.subject;
+
+        Occurrence {
             event: &self.event,
             event_type: at.plan.event,
-            monitor: &self.monitor,
+            subject: &self.subject,
             outage: self.outage.as_ref(),
             certificate_expires_at: Payload::of(&self.event)
                 .certificate
                 .map(|certificate| certificate.expires_at)
-                .or(self.monitor.certificate_expires_at),
+                .or(monitor.certificate_expires_at),
             escalated: at.escalated,
         }
     }
@@ -462,7 +464,7 @@ async fn pass(at: &At<'_>) -> laravel::Result<Outcome> {
         };
 
         let output = json!({
-            "monitor": scene.monitor.name,
+            "monitor": scene.subject.name(),
             "incident": scene.outage.as_ref().map(|outage| outage.cause.clone()),
         });
 
@@ -477,7 +479,8 @@ async fn decide(at: &At<'_>, condition: &Condition) -> laravel::Result<Outcome> 
             return Ok(Outcome::Ended);
         };
 
-        let tags: Vec<Uuid> = scene.monitor.tags().query().pluck(crate::models::Tag::id).await?;
+        let Subject::Monitor(monitor) = &scene.subject;
+        let tags: Vec<Uuid> = monitor.tags().query().pluck(crate::models::Tag::id).await?;
         let passes = |rule: &ConditionRule| holds(rule, &scene, &tags);
         let is_met = match condition.matching {
             Matching::All => condition.rules.iter().all(passes),
@@ -499,7 +502,7 @@ async fn decide(at: &At<'_>, condition: &Condition) -> laravel::Result<Outcome> 
 }
 
 fn holds(rule: &ConditionRule, scene: &Scene, tags: &[Uuid]) -> bool {
-    let monitor = &scene.monitor;
+    let Subject::Monitor(monitor) = &scene.subject;
     let listed = |ids: &[Uuid]| match &rule.value {
         ConditionValue::List(values) => values
             .iter()
@@ -663,7 +666,7 @@ async fn announce(at: &At<'_>, notify: &Notify, round: u32) -> laravel::Result<O
         // An outage is not brought up, by an alert that was delayed or an escalation, while its monitor
         // is left alone. It is once that is over, if the monitor is still down then...
         let quiet = match at.plan.follows_incident() && !at.past_resolve {
-            true => Quiet::of(&scene.monitor).await?,
+            true => Quiet::of(&scene.subject).await?,
             false => None,
         };
 
@@ -701,14 +704,14 @@ async fn announce(at: &At<'_>, notify: &Notify, round: u32) -> laravel::Result<O
             });
         }
 
-        let channels = effects::channels(&notify.targets, &scene.monitor).await?;
+        let channels = effects::channels(&notify.targets, &scene.subject).await?;
 
         if channels.is_empty() && matches!(notify.targets, Targets::Channels { .. }) {
             return fail_node(&mut scene, at, "None of the chosen channels exists and is enabled.").await;
         }
 
-        let subject = scene.subject(at);
-        let Some(alert) = subject.alert(Purpose::Announce, notify.message.as_ref())? else {
+        let occurrence = scene.occurrence(at);
+        let Some(alert) = occurrence.alert(Purpose::Announce, notify.message.as_ref())? else {
             return leave(
                 &scene.run,
                 at,
@@ -719,7 +722,7 @@ async fn announce(at: &At<'_>, notify: &Notify, round: u32) -> laravel::Result<O
             .await;
         };
 
-        let kind = subject.delivery_kind(Purpose::Announce);
+        let kind = occurrence.delivery_kind(Purpose::Announce);
         let mut output = effects::send(&scene.run, &at.node.id, kind, &alert, channels).await?;
 
         if round > 0 {
@@ -741,8 +744,8 @@ async fn follow_up(at: &At<'_>, notify: &NotifyAlerted) -> laravel::Result<Outco
             return Ok(recorded);
         }
 
-        let subject = scene.subject(at);
-        let Some(alert) = subject.alert(Purpose::Follow, notify.message.as_ref())? else {
+        let occurrence = scene.occurrence(at);
+        let Some(alert) = occurrence.alert(Purpose::Follow, notify.message.as_ref())? else {
             return leave(
                 &scene.run,
                 at,
@@ -758,7 +761,7 @@ async fn follow_up(at: &At<'_>, notify: &NotifyAlerted) -> laravel::Result<Outco
             (RunMode::Live, Some(incident_id)) => effects::alerted_channels(incident_id).await?,
             (RunMode::Live, None) => Vec::new(),
         };
-        let kind = subject.delivery_kind(Purpose::Follow);
+        let kind = occurrence.delivery_kind(Purpose::Follow);
         let output = effects::send(&scene.run, &at.node.id, kind, &alert, channels).await?;
 
         leave(&scene.run, at, StepStatus::Succeeded, "next", Some(output)).await
@@ -857,9 +860,9 @@ async fn reminded(run: &FlowRun, node_id: &str) -> laravel::Result<u32> {
 /// returns `true`: every further round would only be held back and summed up, window after window.
 async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) -> laravel::Result<bool> {
     let is_live = scene.run.mode == RunMode::Live;
-    let is_quiet = is_live && is_left_alone(&scene.monitor).await?;
-    let subject = scene.subject(at);
-    let alert = subject.alert(Purpose::Remind, remind.message.as_ref())?;
+    let is_quiet = is_live && is_left_alone(&scene.subject).await?;
+    let occurrence = scene.occurrence(at);
+    let alert = occurrence.alert(Purpose::Remind, remind.message.as_ref())?;
 
     let Some(alert) = alert.filter(|_| !is_quiet) else {
         let output = json!({ "reason": "quiet" });
@@ -877,7 +880,7 @@ async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) 
         return Ok(false);
     };
 
-    let channels = effects::channels(&remind.targets, &scene.monitor).await?;
+    let channels = effects::channels(&remind.targets, &scene.subject).await?;
     let spent = match (&scene.outage, is_live) {
         (Some(outage), true) => limits::used_up(&scene.run).await?.map(|limit| (outage, limit)),
         _ => None,
@@ -885,7 +888,8 @@ async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) 
 
     let output = match spent {
         Some((outage, limit)) => {
-            let alert = Alert::reminders_stopped(&scene.monitor, outage, limit)?;
+            let Subject::Monitor(monitor) = &scene.subject;
+            let alert = Alert::reminders_stopped(monitor, outage, limit)?;
             let mut output =
                 effects::send(&scene.run, &at.node.id, DeliveryKind::LastReminder, &alert, channels).await?;
             output["final"] = json!(true);
@@ -893,7 +897,7 @@ async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) 
             output
         }
         None => {
-            let kind = subject.delivery_kind(Purpose::Remind);
+            let kind = occurrence.delivery_kind(Purpose::Remind);
 
             effects::send(&scene.run, &at.node.id, kind, &alert, channels).await?
         }
@@ -921,7 +925,9 @@ struct Quiet {
 
 impl Quiet {
     /// Alerts used to come from checks, which a paused monitor or one under maintenance does not get.
-    async fn of(monitor: &Monitor) -> laravel::Result<Option<Quiet>> {
+    async fn of(subject: &Subject) -> laravel::Result<Option<Quiet>> {
+        let Subject::Monitor(monitor) = subject;
+
         if monitor.paused {
             return Ok(Some(Quiet {
                 reason: "paused",
@@ -958,15 +964,16 @@ const LONGEST_POSTPONEMENT: u32 = 24 * 60 * 60;
 /// A postponed alert gives up after this many looks, which is about a week of a paused monitor.
 const MAX_POSTPONEMENTS: u32 = 2_000;
 
-async fn is_left_alone(monitor: &Monitor) -> laravel::Result<bool> {
-    Ok(Quiet::of(monitor).await?.is_some())
+async fn is_left_alone(subject: &Subject) -> laravel::Result<bool> {
+    Ok(Quiet::of(subject).await?.is_some())
 }
 
 /// How long a remind node waits between rounds, or `None` when it follows a monitor that has no reminders set.
 fn interval(remind: &Remind, scene: &Scene) -> Option<u32> {
+    let Subject::Monitor(monitor) = &scene.subject;
+
     remind.interval_seconds.or_else(|| {
-        scene
-            .monitor
+        monitor
             .reminder_minutes
             .and_then(|minutes| u32::try_from(minutes).ok())
             .map(|minutes| minutes * 60)

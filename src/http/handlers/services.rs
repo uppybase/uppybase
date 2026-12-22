@@ -233,7 +233,11 @@ async fn open_incidents(service: &Service) -> laravel::Result<Vec<Value>> {
 
     Ok(incidents
         .iter()
-        .map(|incident| json!({ "id": incident.id, "monitor": incident.monitor.name, "started_at": incident.started_at }))
+        .filter_map(|incident| {
+            let monitor = incident.monitor.as_ref()?;
+
+            Some(json!({ "id": incident.id, "monitor": monitor.name, "started_at": incident.started_at }))
+        })
         .collect())
 }
 

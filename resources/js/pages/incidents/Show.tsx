@@ -30,7 +30,8 @@ interface Props {
 export default function Show({ incident, service, timeline, results }: Props) {
     useLive(['incident', 'timeline', 'results']);
     const isAdmin = useIsAdmin();
-    const monitorUrl = `/monitors/${incident.monitor.id}`;
+    const { monitor } = incident;
+    const cause = incident.cause ?? t('incidents.unknown');
 
     const isOpen = incident.resolved_at === null;
     const started = new Date(incident.started_at).getTime();
@@ -46,7 +47,7 @@ export default function Show({ incident, service, timeline, results }: Props) {
 
     return (
         <>
-            <Head title={`${incident.monitor.name} · ${t('incidents.title')}`} />
+            <Head title={`${monitor?.name ?? cause} · ${t('incidents.title')}`} />
 
             <Link
                 href="/incidents"
@@ -59,12 +60,17 @@ export default function Show({ incident, service, timeline, results }: Props) {
                 <div className="min-w-0">
                     <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
                         <StatusDot status={isOpen ? 'down' : 'paused'} className="size-3" still={!isOpen} />
-                        <span className="truncate">{incident.cause ?? t('incidents.unknown')}</span>
+                        <span className="truncate">{cause}</span>
                     </h1>
                     <p className="mt-1 flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-                        <Link href={monitorUrl} className="truncate font-medium text-foreground hover:underline">
-                            {incident.monitor.name}
-                        </Link>
+                        {monitor && (
+                            <Link
+                                href={`/monitors/${monitor.id}`}
+                                className="truncate font-medium text-foreground hover:underline"
+                            >
+                                {monitor.name}
+                            </Link>
+                        )}
                         {service && (
                             <>
                                 <span aria-hidden className="text-subtle">
@@ -78,41 +84,43 @@ export default function Show({ incident, service, timeline, results }: Props) {
                                 </Link>
                             </>
                         )}
-                        {incident.monitor.target && (
+                        {monitor?.target && (
                             <>
                                 <span aria-hidden className="text-subtle">
                                     ·
                                 </span>
-                                <span className="truncate font-mono">{incident.monitor.target}</span>
+                                <span className="truncate font-mono">{monitor.target}</span>
                             </>
                         )}
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                    {isAdmin && isOpen && (
+                    {isAdmin && isOpen && monitor && (
                         <>
                             <Button
                                 variant="outline"
                                 size="sm"
-                                disabled={incident.monitor.paused}
-                                onClick={() => checkNow(incident.monitor)}
+                                disabled={monitor.paused}
+                                onClick={() => checkNow(monitor)}
                             >
                                 <RefreshCw /> {t('monitors.row.checkNow')}
                             </Button>
-                            <Button variant="outline" size="sm" onClick={() => togglePause(incident.monitor)}>
-                                {incident.monitor.paused ? <Play /> : <Pause />}
-                                {t(incident.monitor.paused ? 'monitors.row.resume' : 'monitors.row.pause')}
+                            <Button variant="outline" size="sm" onClick={() => togglePause(monitor)}>
+                                {monitor.paused ? <Play /> : <Pause />}
+                                {t(monitor.paused ? 'monitors.row.resume' : 'monitors.row.pause')}
                             </Button>
                             <Button variant="outline" size="sm" asChild>
-                                <Link href={`/maintenance/create?monitors=${incident.monitor.id}`}>
+                                <Link href={`/maintenance/create?monitors=${monitor.id}`}>
                                     <Wrench /> {t('services.planMaintenance')}
                                 </Link>
                             </Button>
                         </>
                     )}
-                    <Button variant="outline" size="sm" asChild>
-                        <Link href={monitorUrl}>{t('incidents.show.monitor')}</Link>
-                    </Button>
+                    {monitor && (
+                        <Button variant="outline" size="sm" asChild>
+                            <Link href={`/monitors/${monitor.id}`}>{t('incidents.show.monitor')}</Link>
+                        </Button>
+                    )}
                 </div>
             </div>
 

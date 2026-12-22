@@ -14,6 +14,7 @@ pub mod options;
 pub mod rules;
 pub mod runtime;
 pub mod scope;
+pub mod subject;
 pub mod templates;
 pub mod validation;
 pub mod views;

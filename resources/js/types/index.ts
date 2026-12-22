@@ -198,9 +198,9 @@ export interface Incident {
     resolved_at: string | null;
 }
 
-/** An incident together with the monitor it happened on. */
+/** An incident together with the monitor it happened on, if it is about one monitor. */
 export interface IncidentSummary extends Incident {
-    monitor: Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target' | 'paused'>;
+    monitor: Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target' | 'paused'> | null;
 }
 
 /** One step in the story of an incident, oldest first. */

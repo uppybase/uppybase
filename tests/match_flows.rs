@@ -195,3 +195,26 @@ async fn an_outage_nobody_hears_of_is_one_warning_however_often_it_is_matched(ap
 
     Ok(())
 }
+
+#[laravel::test]
+async fn an_event_about_something_other_than_a_monitor_starts_no_monitor_flow(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    watching("Everything", json!({ "kind": "all" })).await?;
+    NotificationChannel::factory().create().await?;
+    let monitor = create!(Monitor::factory() { status: MonitorStatus::Down }).await?;
+    let event = create!(RecordedEvent {
+        kind: EventType::MonitorDown.name(),
+        subject_type: "service",
+        subject_id: Some(monitor.id),
+        payload: json!({}),
+        occurred_at: laravel::now(),
+    })
+    .await?;
+
+    app.job(MatchFlows { event_id: event.id }).await.assert_succeeded();
+
+    assert!(flows_started_by(&event).await?.is_empty());
+    queue.assert_not_pushed::<SendAlert>();
+
+    Ok(())
+}
