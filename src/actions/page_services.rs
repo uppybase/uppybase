@@ -7,14 +7,15 @@ use laravel::db;
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::maintenance::Maintenance;
 use crate::actions::services::{self, Link, RoleState};
 use crate::actions::uptime::{self, Outage, ServiceDay};
 use crate::models::{
-    DisplayStatus, MaintenanceWindow, Monitor, PageService, PageServiceRole, Service, ServiceRole, ServiceStatus,
-    StatusPage,
+    DisplayStatus, Incident, MaintenanceWindow, Monitor, PageService, PageServiceRole, Service, ServiceRole,
+    ServiceStatus, StatusPage,
 };
 
 /// A service on a page, as people and API clients choose it and read it back.
@@ -41,6 +42,21 @@ pub struct PublicService {
     pub uptime: Option<f64>,
     pub days: Vec<ServiceDay>,
     pub parts: Vec<PublicPart>,
+}
+
+/// What the team tells visitors about an open incident at a service, newest first.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PublicReport {
+    pub name: String,
+    /// How the service reads on the page, which can be worse or better by now than what was reported.
+    pub status: ServiceStatus,
+    pub updates: Vec<PublicUpdate>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PublicUpdate {
+    pub body: String,
+    pub posted_at: Timestamp,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -152,7 +168,7 @@ impl PageServices {
     }
 
     pub fn statuses(&self, maintenance: &Maintenance) -> Vec<ServiceStatus> {
-        let readings = self.readings(&now(maintenance));
+        let readings = self.readings_now(&now(maintenance));
 
         self.placed()
             .map(|(_, service)| status_of(&readings, service.id))
@@ -161,7 +177,7 @@ impl PageServices {
 
     pub async fn public(&self, maintenance: &Maintenance, days: i64) -> laravel::Result<Vec<PublicService>> {
         let status_now = now(maintenance);
-        let readings = self.readings(&status_now);
+        let readings = self.readings_now(&status_now);
         let placed: Vec<&Service> = self.placed().map(|(_, service)| service).collect();
         let uptimes = uptime::of_services(&placed, days).await?;
         let mut history = uptime::daily_service_history(&placed, days).await?;
@@ -185,6 +201,51 @@ impl PageServices {
                         })
                     })
                     .collect(),
+            })
+            .collect())
+    }
+
+    /// The updates meant for visitors, at the services on the page. One elsewhere that takes a service down is not
+    /// mentioned, as its name may not leave the team.
+    pub async fn reports(&self, maintenance: &Maintenance) -> laravel::Result<Vec<PublicReport>> {
+        let ids: Vec<Uuid> = self.placed().map(|(_, service)| service.id).collect();
+
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let incidents = Incident::query()
+            .with(Incident::messages)
+            .filter(Incident::service_id.is_in(ids) & Incident::resolved_at.is_null())
+            .order_by(Incident::started_at.desc())
+            .order_by(Incident::id.desc())
+            .get()
+            .await?;
+
+        let readings = self.readings_now(&now(maintenance));
+
+        Ok(incidents
+            .iter()
+            .filter_map(|incident| {
+                let (placement, service) = self
+                    .placed()
+                    .find(|(_, service)| Some(service.id) == incident.service_id)?;
+                let mut updates: Vec<PublicUpdate> = incident
+                    .messages
+                    .iter()
+                    .filter(|update| update.is_public)
+                    .map(|update| PublicUpdate {
+                        body: update.body.clone(),
+                        posted_at: update.posted_at,
+                    })
+                    .collect();
+                updates.sort_by_key(|update| std::cmp::Reverse(update.posted_at));
+
+                (!updates.is_empty()).then(|| PublicReport {
+                    name: public_name(placement, service),
+                    status: status_of(&readings, service.id),
+                    updates,
+                })
             })
             .collect())
     }
@@ -230,12 +291,17 @@ impl PageServices {
         })
     }
 
+    /// With what people reported counted in, unlike `readings`.
+    fn readings_now(&self, status: &impl Fn(&Monitor) -> DisplayStatus) -> HashMap<Uuid, services::Reading> {
+        self.readings_of(|service| services::with_report(service, own_status(&services::states_by(service, status).0)))
+    }
+
     fn readings(&self, status: &impl Fn(&Monitor) -> DisplayStatus) -> HashMap<Uuid, services::Reading> {
-        let own = self
-            .services
-            .iter()
-            .map(|service| (service.id, own_status(&services::states_by(service, status).0)))
-            .collect();
+        self.readings_of(|service| own_status(&services::states_by(service, status).0))
+    }
+
+    fn readings_of(&self, own: impl Fn(&Service) -> ServiceStatus) -> HashMap<Uuid, services::Reading> {
+        let own = self.services.iter().map(|service| (service.id, own(service))).collect();
 
         services::readings(&own, &self.links)
     }

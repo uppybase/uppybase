@@ -112,6 +112,10 @@ events! {
     ServiceMuted => "service.muted", Change, Info;
     ServiceUnmuted => "service.unmuted", Change, Info;
     ServiceChecked => "service.checked", Change, Info;
+    IncidentReported => "incident.reported", Change, Warning;
+    IncidentClosed => "incident.closed", Change, Info;
+    IncidentUpdatePosted => "incident.update_posted", Change, Info;
+    IncidentUpdateDeleted => "incident.update_deleted", Change, Info;
     TagCreated => "tag.created", Change, Info;
     TagUpdated => "tag.updated", Change, Info;
     TagDeleted => "tag.deleted", Change, Warning;
@@ -230,6 +234,11 @@ impl Actor {
     fn current() -> Option<Self> {
         context::get_hidden(ACTOR)
     }
+}
+
+/// The name of the person or API key behind the current request.
+pub fn actor_name() -> Option<String> {
+    Actor::current().and_then(|actor| actor.name)
 }
 
 /// Something an entry can be about. The name is copied into the entry, so it still reads right

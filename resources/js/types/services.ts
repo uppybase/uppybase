@@ -62,6 +62,8 @@ export interface ServiceSummary {
     /** Since when its uptime is measured. */
     measured_since: string;
     paused: boolean;
+    /** What someone reported about it, for as long as that incident is open. */
+    reported_status: 'degraded' | 'down' | null;
     /** Since when nothing is sent about the service itself; null when it is not muted. */
     muted_at: string | null;
     environments: string[];

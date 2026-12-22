@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use app::actions::services;
 use app::models::{
-    Announcement, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, MaintenanceWindow, Monitor,
-    MonitorEnvironment, MonitorGroup, NotificationChannel, PageService, PageServiceRole, Recurrence, Service,
+    Announcement, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, IncidentMessage, MaintenanceWindow,
+    Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, PageService, PageServiceRole, Recurrence, Service,
     ServiceRole, ServiceRoleMember, StatusPage, User,
 };
 use laravel::http::client;
@@ -344,6 +344,8 @@ async fn every_documented_guard_holds(app: Application) -> laravel::Result<()> {
         ("maintenance_window", UNKNOWN_ID.to_string()),
         ("announcement", UNKNOWN_ID.to_string()),
         ("service", UNKNOWN_ID.to_string()),
+        ("incident", UNKNOWN_ID.to_string()),
+        ("incident_message", UNKNOWN_ID.to_string()),
     ]);
 
     for ((method, path), operation) in operations(&document) {
@@ -438,7 +440,14 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
     let announcement = Announcement::factory().create().await?;
     // An example that names a monitor gets one that sits in no service yet...
     let free_monitor = Monitor::factory().create().await?.id.to_string();
+    let elsewhere = Service::factory().create().await?;
+    let incident = create!(Incident {
+        service_id: elsewhere.id,
+        started_at: laravel::now(),
+    })
+    .await?;
     let ids = BTreeMap::from([
+        ("incident", incident.id.to_string()),
         (
             "service",
             service_with(&Monitor::factory().create().await?).await?.id.to_string(),
@@ -481,6 +490,11 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
                 response.text()
             );
             tried += 1;
+
+            // An incident is history, which nobody can remove...
+            if path.ends_with("/incidents") {
+                continue;
+            }
 
             // Created examples are removed again, so examples that share a unique slug don't collide...
             if method == "POST" && response.status() == 201 {
@@ -573,6 +587,24 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
     let incidents = app.get("/api/v1/incidents").token(&token).await.json();
     assert_matches(&document, "IncidentPage", &incidents);
     assert_matches(&document, "Incident", &incidents["data"][0]);
+
+    let of_service = create!(Incident {
+        service_id: on_page.id,
+        started_at: laravel::now(),
+    })
+    .await?;
+    create!(IncidentMessage {
+        incident_id: of_service.id,
+        body: "On it",
+        posted_at: laravel::now(),
+    })
+    .await?;
+    let updates = app
+        .get(format!("/api/v1/incidents/{}/updates", of_service.id))
+        .token(&token)
+        .await
+        .json();
+    assert_matches(&document, "IncidentUpdate", &updates[0]);
 
     let uptime = app
         .get(format!("/api/v1/monitors/{}/uptime", monitor.id))

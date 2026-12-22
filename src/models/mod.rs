@@ -27,7 +27,7 @@ pub use backup::{Backup, BackupDestination, BackupFactory, BackupFrequency, Back
 pub use check_result::{CheckResult, CheckResultFactory};
 pub use flow::{Flow, FlowFactory, FlowOrigin, FlowTrigger, FlowVersion};
 pub use flow_run::{FlowRun, FlowRunStep, RunMode, RunStatus, StepStatus};
-pub use incident::{AffectedService, Incident};
+pub use incident::{AffectedService, Incident, IncidentMessage, ReportedStatus};
 pub use invitation::Invitation;
 pub use log_entry::{ActorKind, LogCategory, LogEntry, LogLevel};
 pub use mail_settings::{MailConfig, MailProvider, MailSettings, MailSettingsFactory, MailgunRegion};

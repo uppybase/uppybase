@@ -5,9 +5,10 @@ use serde_json::json;
 
 use crate::http::guards::ApiKeys;
 use crate::http::handlers::api::{
-    announcements, backups, check_results, incidents, maintenance_completions, maintenance_extensions,
-    maintenance_windows, monitor_incidents, monitor_pauses, monitor_uptime, monitors, notification_channel_tests,
-    notification_channels, openapi, service_mutes, service_pauses, services, status_pages,
+    announcements, backups, check_results, incident_resolutions, incident_updates, incidents, maintenance_completions,
+    maintenance_extensions, maintenance_windows, monitor_incidents, monitor_pauses, monitor_uptime, monitors,
+    notification_channel_tests, notification_channels, openapi, service_incidents, service_mutes, service_pauses,
+    services, status_pages,
 };
 use crate::http::handlers::heartbeats;
 use crate::http::middleware::{identify_api_key, require_write_access};
@@ -37,6 +38,7 @@ pub fn routes(route: &mut Router) {
             route.get("/services", services::index);
             route.get("/services/{service}", services::show);
             route.get("/incidents", incidents::index);
+            route.get("/incidents/{incident}/updates", incident_updates::index);
             route.get("/status-pages", status_pages::index);
             route.get("/status-pages/{status_page}", status_pages::show);
             route.get("/status-pages/{status_page}/announcements", announcements::index);
@@ -68,6 +70,13 @@ pub fn routes(route: &mut Router) {
                 route.delete("/services/{service}/pause", service_pauses::destroy);
                 route.post("/services/{service}/mute", service_mutes::store);
                 route.delete("/services/{service}/mute", service_mutes::destroy);
+                route.post("/services/{service}/incidents", service_incidents::store);
+                route.post("/incidents/{incident}/resolution", incident_resolutions::store);
+                route.post("/incidents/{incident}/updates", incident_updates::store);
+                route.delete(
+                    "/incidents/{incident}/updates/{incident_message}",
+                    incident_updates::destroy,
+                );
                 route.post("/status-pages", status_pages::store);
                 route.put("/status-pages/{status_page}", status_pages::update);
                 route.delete("/status-pages/{status_page}", status_pages::destroy);

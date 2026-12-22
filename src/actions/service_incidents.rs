@@ -9,10 +9,10 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 
 use crate::actions::logs::{self, Event};
-use crate::actions::maintenance;
+use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::services::{self, Link, RoleState};
 use crate::automations::events::{self, AffectedSnapshot, EventType, RoleSnapshot, ServiceSnapshot};
-use crate::models::{AffectedService, Impact, Incident, Service, ServiceRole, ServiceStatus};
+use crate::models::{AffectedService, Impact, Incident, ReportedStatus, Service, ServiceRole, ServiceStatus};
 
 /// A service that goes down again this soon after recovering continues its incident instead of opening another.
 const REOPEN_MINUTES: i64 = 5;
@@ -45,6 +45,12 @@ pub async fn lock() -> laravel::Result<()> {
 
 /// Compares how every service reads with what was recorded, and records the difference. Needs the lock.
 pub async fn reconcile() -> laravel::Result<()> {
+    reconcile_after_closing(None).await
+}
+
+/// The same, right after someone closed the incident they reported at this service. A pause or maintenance would keep
+/// it open otherwise, as those say nothing new.
+pub async fn reconcile_after_closing(closed: Option<Uuid>) -> laravel::Result<()> {
     let maintenance = maintenance::current().await?;
     let services = services::all().await?;
     let links = services::links().await?;
@@ -54,13 +60,22 @@ pub async fn reconcile() -> laravel::Result<()> {
         let (roles, status) = services::states(service, &maintenance);
         own.insert(service.id, status);
 
+        if Box::pin(is_outage_on_hold(service, &maintenance)).await? {
+            continue;
+        }
+
+        let status = match recordable(status) {
+            None if closed == Some(service.id) => ServiceStatus::Up,
+            _ => status,
+        };
+
         // Boxed, like the other steps here: this runs deep inside the scheduler's task, and in place a debug build
         // overflows the stack of its thread...
         Box::pin(track(service, status, &roles, &services, &links)).await?;
     }
 
     let open: HashMap<Uuid, Incident> = Incident::query()
-        .filter(Incident::service_id.is_not_null() & Incident::resolved_at.is_null())
+        .filter(Incident::service_id.is_not_null() & Incident::resolved_at.is_null() & Incident::is_downtime())
         .get()
         .await?
         .into_iter()
@@ -75,6 +90,24 @@ pub async fn reconcile() -> laravel::Result<()> {
     }
 
     Box::pin(track_affected(&services, &open, &links)).await
+}
+
+/// Whether the checks found an outage and look away by now, for a pause or maintenance. That does not end it, also when
+/// a person reported the service as degraded and that is what it reads as meanwhile.
+async fn is_outage_on_hold(service: &Service, maintenance: &Maintenance) -> laravel::Result<bool> {
+    let (_, monitors_say) = services::states_by(service, &|monitor| {
+        monitor.display_status(maintenance.covers(monitor.id))
+    });
+
+    if service.recorded_status != Some(ServiceStatus::Down) || recordable(monitors_say).is_some() {
+        return Ok(false);
+    }
+
+    Incident::query()
+        .filter(Incident::service_id.eq(service.id) & Incident::resolved_at.is_null())
+        .filter(Incident::reported_as.is_null())
+        .exists()
+        .await
 }
 
 /// What a status means for the record. A pause or maintenance says nothing new about a service, so an incident stays
@@ -131,7 +164,9 @@ async fn track(
 
     match status {
         ServiceStatus::Degraded => {
-            events::record_for_service(EventType::ServiceDegraded, service, snapshot(status), None).await?;
+            let reported = reported_as_degraded(service).await?;
+            events::record_for_service(EventType::ServiceDegraded, service, snapshot(status), reported.as_ref())
+                .await?;
         }
         ServiceStatus::AtRisk => {
             events::record_for_service(EventType::ServiceAtRisk, service, snapshot(status), None).await?;
@@ -156,10 +191,20 @@ async fn track(
     Ok(())
 }
 
+async fn reported_as_degraded(service: &Service) -> laravel::Result<Option<Incident>> {
+    Incident::query()
+        .filter(Incident::service_id.eq(service.id) & Incident::resolved_at.is_null())
+        .filter(Incident::reported_as.eq(ReportedStatus::Degraded))
+        .first()
+        .await
+}
+
 async fn open(service: &Service, cause: String) -> laravel::Result<Incident> {
     let now = laravel::now();
+    // What someone reported and closed is over. A new outage does not continue it, however soon...
     let latest = Incident::query()
-        .filter(Incident::service_id.eq(service.id))
+        .filter(Incident::service_id.eq(service.id) & Incident::is_downtime())
+        .filter(Incident::reported_as.is_null() | Incident::resolved_at.is_null())
         .order_by(Incident::started_at.desc())
         .order_by(Incident::id.desc())
         .first()
@@ -188,7 +233,7 @@ async fn open(service: &Service, cause: String) -> laravel::Result<Incident> {
 
 async fn resolve(service: &Service) -> laravel::Result<Option<Incident>> {
     let open = Incident::query()
-        .filter(Incident::service_id.eq(service.id) & Incident::resolved_at.is_null())
+        .filter(Incident::service_id.eq(service.id) & Incident::resolved_at.is_null() & Incident::is_downtime())
         .first()
         .await?;
     let Some(mut incident) = open else {

@@ -526,17 +526,28 @@ pub fn status(roles: impl IntoIterator<Item = (Impact, ServiceStatus)>) -> Servi
         .unwrap_or(ServiceStatus::Pending)
 }
 
-/// The loaded roles of a service in the order they were given, each with its state, and the service's own status.
+/// The loaded roles of a service in the order they were given, each with its state, and the service's own status with
+/// what someone reported about it counted in.
 pub fn states<'a>(
     service: &'a Service,
     maintenance: &Maintenance,
 ) -> (Vec<(&'a ServiceRole, RoleState)>, ServiceStatus) {
-    states_by(service, &|monitor| {
+    let (roles, status) = states_by(service, &|monitor| {
         monitor.display_status(maintenance.covers(monitor.id))
-    })
+    });
+
+    (roles, with_report(service, status))
 }
 
-/// The same, with the state of each monitor given.
+/// The monitors cannot say it is better than a person reported, but they can say it is worse.
+pub fn with_report(service: &Service, status: ServiceStatus) -> ServiceStatus {
+    match service.reported_status {
+        Some(reported) if status != ServiceStatus::Down => reported.into(),
+        _ => status,
+    }
+}
+
+/// What the monitors alone say, with the state of each given.
 pub fn states_by<'a>(
     service: &'a Service,
     status_of: &impl Fn(&Monitor) -> DisplayStatus,

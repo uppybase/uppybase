@@ -36,7 +36,7 @@
         },
         {
             "name": "Incidents",
-            "description": "Stretches of downtime, from the check that marked a monitor down to its recovery."
+            "description": "Stretches of downtime, from the check that marked a monitor down to its recovery, and incidents that someone reported at a service."
         },
         {
             "name": "Uptime",
@@ -691,7 +691,7 @@
                 "tags": ["Services"],
                 "operationId": "muteService",
                 "summary": "Mute a service",
-                "description": "Admins only. Nothing is sent about the service itself until it is unmuted. Its checks, incidents and uptime go on, and its monitors still alert.",
+                "description": "Admins only. Nothing is sent about the service itself until it is unmuted, also not to who follows a service that needs it. Its checks, incidents and uptime go on, and its monitors still alert.",
                 "responses": {
                     "200": {
                         "description": "The muted service.",
@@ -721,7 +721,7 @@
                 "tags": ["Services"],
                 "operationId": "unmuteService",
                 "summary": "Unmute a service",
-                "description": "Admins only. A service that is in trouble at that moment is told of within five minutes.",
+                "description": "Admins only. Trouble of its own that is still going on is told within five minutes, unless it began more than a week ago.",
                 "responses": {
                     "200": {
                         "description": "The unmuted service.",
@@ -741,6 +741,69 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/services/{service}/incidents": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Service"
+                }
+            ],
+            "post": {
+                "tags": ["Services"],
+                "operationId": "reportIncident",
+                "summary": "Report an incident at a service",
+                "description": "Admins only. For trouble the monitors do not see. The service reads as reported until the incident is closed, which alerts like any other outage. While the service is muted, nobody is alerted. A service that already has an open incident takes no second one.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/IncidentReport"
+                            },
+                            "examples": {
+                                "report": {
+                                    "summary": "Report trouble the monitors do not see",
+                                    "value": {
+                                        "status": "degraded",
+                                        "reason": "Payments are being declined",
+                                        "public": true
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "The new incident.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Incident"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
@@ -784,6 +847,178 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/incidents/{incident}/resolution": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Incident"
+                }
+            ],
+            "post": {
+                "tags": ["Incidents"],
+                "operationId": "closeIncident",
+                "summary": "Close a reported incident",
+                "description": "Admins only. Takes back what was reported. When the monitors say the service is down by then, the incident stays open until they recover, and `resolved_at` is still `null`.",
+                "responses": {
+                    "200": {
+                        "description": "The incident.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Incident"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "The incident was opened by the checks, or is closed already.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/incidents/{incident}/updates": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Incident"
+                }
+            ],
+            "get": {
+                "tags": ["Incidents"],
+                "operationId": "listIncidentUpdates",
+                "summary": "List an incident's updates",
+                "description": "What the team wrote about an incident of a service, newest first.",
+                "responses": {
+                    "200": {
+                        "description": "The updates.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/IncidentUpdate"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "post": {
+                "tags": ["Incidents"],
+                "operationId": "postIncidentUpdate",
+                "summary": "Post an update",
+                "description": "Admins only. Also for incidents of a service that the checks opened, as long as they are open.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/IncidentUpdateInput"
+                            },
+                            "examples": {
+                                "post": {
+                                    "summary": "Tell visitors too",
+                                    "value": {
+                                        "body": "We found the problem and are working on it.",
+                                        "public": true
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "The new update.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/IncidentUpdate"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/incidents/{incident}/updates/{incident_message}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Incident"
+                },
+                {
+                    "$ref": "#/components/parameters/IncidentUpdate"
+                }
+            ],
+            "delete": {
+                "tags": ["Incidents"],
+                "operationId": "deleteIncidentUpdate",
+                "summary": "Delete an update",
+                "description": "Admins only. A public one leaves the status pages straight away.",
+                "responses": {
+                    "204": {
+                        "description": "The update is gone."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
@@ -1917,6 +2152,24 @@
                 "in": "path",
                 "required": true,
                 "description": "The service's id.",
+                "schema": {
+                    "$ref": "#/components/schemas/Id"
+                }
+            },
+            "Incident": {
+                "name": "incident",
+                "in": "path",
+                "required": true,
+                "description": "The incident's id.",
+                "schema": {
+                    "$ref": "#/components/schemas/Id"
+                }
+            },
+            "IncidentUpdate": {
+                "name": "incident_message",
+                "in": "path",
+                "required": true,
+                "description": "The update's id.",
                 "schema": {
                     "$ref": "#/components/schemas/Id"
                 }
@@ -3223,13 +3476,15 @@
             },
             "Incident": {
                 "type": "object",
-                "description": "One stretch of downtime, of a monitor or of a service.",
+                "description": "One stretch of downtime, of a monitor or of a service. A service that someone reported as degraded has one too, which is no downtime.",
                 "required": [
                     "id",
                     "monitor_id",
                     "service_id",
                     "parent_incident_id",
                     "cause",
+                    "reported_as",
+                    "reported_by",
                     "started_at",
                     "resolved_at"
                 ],
@@ -3272,7 +3527,16 @@
                     },
                     "cause": {
                         "type": ["string", "null"],
-                        "description": "The message of the check that marked the monitor down, or the roles that took the service down."
+                        "description": "The message of the check that marked the monitor down, the roles that took the service down, or what the person who reported it wrote."
+                    },
+                    "reported_as": {
+                        "type": ["string", "null"],
+                        "enum": ["degraded", "down", null],
+                        "description": "How bad it is according to whoever reported it. `null` when the checks opened it."
+                    },
+                    "reported_by": {
+                        "type": ["string", "null"],
+                        "description": "The name of the person or API key that reported it."
                     },
                     "started_at": {
                         "$ref": "#/components/schemas/Timestamp"
@@ -3287,6 +3551,67 @@
                             }
                         ],
                         "description": "`null` while the monitor or service is still down."
+                    }
+                }
+            },
+            "IncidentReport": {
+                "type": "object",
+                "required": ["status", "reason"],
+                "properties": {
+                    "status": {
+                        "type": "string",
+                        "enum": ["degraded", "down"],
+                        "description": "Only `down` counts against the uptime."
+                    },
+                    "reason": {
+                        "type": "string",
+                        "maxLength": 255
+                    },
+                    "public": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Whether status pages with the service may show it while the incident is open. Without it, only the team reads it."
+                    }
+                }
+            },
+            "IncidentUpdate": {
+                "type": "object",
+                "required": ["id", "incident_id", "author", "body", "is_public", "posted_at"],
+                "properties": {
+                    "id": {
+                        "$ref": "#/components/schemas/Id"
+                    },
+                    "incident_id": {
+                        "$ref": "#/components/schemas/Id"
+                    },
+                    "author": {
+                        "type": ["string", "null"],
+                        "description": "The name of the person or API key that wrote it."
+                    },
+                    "body": {
+                        "type": "string"
+                    },
+                    "is_public": {
+                        "type": "boolean",
+                        "description": "Whether status pages with the service show it while the incident is open."
+                    },
+                    "posted_at": {
+                        "$ref": "#/components/schemas/Timestamp"
+                    }
+                }
+            },
+            "IncidentUpdateInput": {
+                "type": "object",
+                "required": ["body"],
+                "properties": {
+                    "body": {
+                        "type": "string",
+                        "maxLength": 5000
+                    },
+                    "public": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Whether status pages with the service may show it while the incident is open. Without it, only the team reads it."
                     }
                 }
             },
@@ -4395,6 +4720,7 @@
                     "uptime",
                     "measured_since",
                     "paused",
+                    "reported_status",
                     "muted_at",
                     "environments",
                     "roles",
@@ -4424,19 +4750,27 @@
                         "description": "The service at the start of the chain that makes this one read worse than its own roles do.",
                         "required": ["id", "name"],
                         "properties": {
-                            "id": { "$ref": "#/components/schemas/Id" },
-                            "name": { "type": "string" }
+                            "id": {
+                                "$ref": "#/components/schemas/Id"
+                            },
+                            "name": {
+                                "type": "string"
+                            }
                         }
                     },
                     "depends_on": {
                         "type": "array",
                         "description": "The services this one needs.",
-                        "items": { "$ref": "#/components/schemas/ServiceNeighbour" }
+                        "items": {
+                            "$ref": "#/components/schemas/ServiceNeighbour"
+                        }
                     },
                     "used_by": {
                         "type": "array",
                         "description": "The services that need this one.",
-                        "items": { "$ref": "#/components/schemas/ServiceNeighbour" }
+                        "items": {
+                            "$ref": "#/components/schemas/ServiceNeighbour"
+                        }
                     },
                     "uptime": {
                         "type": ["number", "null"],
@@ -4451,6 +4785,11 @@
                     "paused": {
                         "type": "boolean",
                         "description": "Whether every monitor in the service is paused."
+                    },
+                    "reported_status": {
+                        "type": ["string", "null"],
+                        "enum": ["degraded", "down", null],
+                        "description": "What someone reported about it, for as long as that incident is open."
                     },
                     "muted_at": {
                         "type": ["string", "null"],
@@ -4483,13 +4822,19 @@
                 "description": "Another service at one end of a dependency.",
                 "required": ["id", "name", "impact", "status"],
                 "properties": {
-                    "id": { "$ref": "#/components/schemas/Id" },
-                    "name": { "type": "string" },
+                    "id": {
+                        "$ref": "#/components/schemas/Id"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
                     "impact": {
                         "$ref": "#/components/schemas/RoleImpact",
                         "description": "What the needed service being down means for the one that depends: `critical` takes it down, `supporting` degrades it."
                     },
-                    "status": { "$ref": "#/components/schemas/ServiceStatus" }
+                    "status": {
+                        "$ref": "#/components/schemas/ServiceStatus"
+                    }
                 }
             },
             "ServiceRole": {
@@ -4625,9 +4970,18 @@
                             "type": "object",
                             "required": ["id"],
                             "properties": {
-                                "id": { "$ref": "#/components/schemas/Id" },
+                                "id": {
+                                    "$ref": "#/components/schemas/Id"
+                                },
                                 "impact": {
-                                    "oneOf": [{ "$ref": "#/components/schemas/RoleImpact" }, { "type": "null" }],
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/RoleImpact"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ],
                                     "description": "Left out, `critical`: this service is down when the other is."
                                 }
                             }

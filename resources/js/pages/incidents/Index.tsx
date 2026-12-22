@@ -11,6 +11,7 @@ import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
 import { formatSpan } from '@/lib/format';
 import { t } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import type { IncidentSummary } from '@/types';
 
 type Period = '7d' | '30d' | '90d';
@@ -156,7 +157,10 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                                 className={`${columns} relative gap-y-1 px-5 py-3.5 text-sm transition-colors hover:bg-surface-raised/50`}
                             >
                                 <div className="flex min-w-0 items-center gap-3">
-                                    <StatusDot status={incident.resolved_at ? 'paused' : 'down'} still />
+                                    <StatusDot
+                                        status={incident.resolved_at ? 'paused' : (incident.reported_as ?? 'down')}
+                                        still
+                                    />
                                     {/* The whole row opens the incident; the link's own text names it for screen readers. */}
                                     <Link
                                         href={`/incidents/${incident.id}`}
@@ -168,6 +172,11 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                                 </div>
                                 <span className="grid min-w-0 text-muted-foreground">
                                     <span className="truncate">{incident.cause ?? t('incidents.unknown')}</span>
+                                    {incident.reported_as && (
+                                        <span className="truncate text-xs text-subtle">
+                                            {t(`incidents.reportedAs.${incident.reported_as}`)}
+                                        </span>
+                                    )}
                                     {incident.monitors.length > 0 && (
                                         <span className="truncate text-xs text-subtle">
                                             {t('incidents.includes', { monitors: incident.monitors.join(', ') })}
@@ -179,7 +188,14 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                                     {incident.resolved_at ? (
                                         formatSpan(incident.started_at, incident.resolved_at)
                                     ) : (
-                                        <span className="rounded-full border border-status-down/40 px-1.5 py-0.5 font-sans text-[11px] whitespace-nowrap text-status-down">
+                                        <span
+                                            className={cn(
+                                                'rounded-full border px-1.5 py-0.5 font-sans text-[11px] whitespace-nowrap',
+                                                incident.reported_as === 'degraded'
+                                                    ? 'border-status-degraded/40 text-status-degraded'
+                                                    : 'border-status-down/40 text-status-down',
+                                            )}
+                                        >
                                             {t('incidents.ongoingFor', {
                                                 duration: formatSpan(incident.started_at, new Date().toISOString()),
                                             })}

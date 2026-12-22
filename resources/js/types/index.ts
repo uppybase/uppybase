@@ -191,6 +191,9 @@ export interface SelectedBucket {
     results: CheckResult[];
 }
 
+/** What a person can say about a service that its monitors do not see. */
+export type ReportedStatus = 'degraded' | 'down';
+
 /** One stretch of downtime; still going on while `resolved_at` is null. */
 export interface Incident {
     id: string;
@@ -201,6 +204,11 @@ export interface Incident {
 
 /** An incident together with the monitor or the service it happened to; the other one is null. */
 export interface IncidentSummary extends Incident {
+    /** How bad it is according to whoever reported it; null when the checks opened it. */
+    reported_as: ReportedStatus | null;
+    reported_by: string | null;
+    /** Whether it is open because someone says so, which they can take back. */
+    can_close: boolean;
     monitor: Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target' | 'paused'> | null;
     service: { id: string; name: string } | null;
 }
@@ -209,6 +217,9 @@ export interface IncidentSummary extends Incident {
 export type TimelineStep =
     | { kind: 'failed_check'; at: string; message: string | null; first: boolean }
     | { kind: 'down'; at: string; cause: string | null }
+    /** Only in a service incident: someone opened it, or wrote about it. */
+    | { kind: 'reported'; at: string; by: string | null; status: ReportedStatus }
+    | { kind: 'update'; at: string; id: string; author: string | null; body: string; public: boolean }
     | {
           kind: 'alert';
           at: string;
@@ -400,6 +411,8 @@ export interface PublicService {
 export interface PublicStatus {
     overall: OverallStatus;
     announcements: { title: string; body: string | null; level: AnnouncementLevel; posted_at: string }[];
+    /** What the team says about open incidents at the services, the newest update first. */
+    reports: { name: string; status: PublicServiceStatus; updates: { body: string; posted_at: string }[] }[];
     services: PublicService[];
     monitors: {
         name: string;

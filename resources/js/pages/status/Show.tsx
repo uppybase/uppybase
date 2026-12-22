@@ -140,6 +140,38 @@ export default function Show({ page, status }: Props) {
                 </ul>
             )}
 
+            {status.reports.length > 0 && (
+                <ul className="mt-6 grid gap-3">
+                    {status.reports.map((report, index) => (
+                        <li key={index} className="flex items-start gap-3 rounded-xl border bg-card px-5 py-4">
+                            <ServiceStatusDot status={report.status} className="mt-1.5" />
+                            <div className="grid min-w-0 gap-3">
+                                <p className="font-medium">
+                                    {t(
+                                        report.status === 'down' || report.status === 'degraded'
+                                            ? `status.report.${report.status}`
+                                            : 'status.report.other',
+                                        { name: report.name },
+                                    )}
+                                </p>
+                                {report.updates.map((update) => (
+                                    <div key={`${update.posted_at}-${update.body}`} className="grid gap-1">
+                                        <p className="text-sm break-words whitespace-pre-line text-muted-foreground">
+                                            {update.body}
+                                        </p>
+                                        <time dateTime={update.posted_at} className="text-xs text-subtle">
+                                            {t('status.announcement.posted', {
+                                                time: formatRelative(update.posted_at),
+                                            })}
+                                        </time>
+                                    </div>
+                                ))}
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+            )}
+
             {status.services.length > 0 && (
                 <ul className="mt-6 divide-y rounded-xl border bg-card">
                     {status.services.map((service, index) => (

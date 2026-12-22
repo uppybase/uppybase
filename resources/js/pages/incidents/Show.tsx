@@ -1,10 +1,11 @@
 import { Time } from '@/components/time';
-import { Head, Link } from '@inertiajs/react';
-import { Boxes, ChevronLeft, Pause, Play, RefreshCw, TriangleAlert, Wrench } from 'lucide-react';
+import { Head, Link, router } from '@inertiajs/react';
+import { Boxes, ChevronLeft, MessageSquare, Pause, Play, RefreshCw, Trash2, TriangleAlert, Wrench } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { channelIcons } from '@/components/channel-icon';
 import { CheckList } from '@/components/check-list';
+import { CloseIncident, IncidentUpdateForm } from '@/components/incident-report';
 import { IncidentChart } from '@/components/incident-chart';
 import { checkNow, togglePause } from '@/components/monitor-actions';
 import { ServiceStatusDot } from '@/components/service-status';
@@ -39,6 +40,7 @@ export default function Show({ incident, service, parent, affected, timeline, re
     const cause = incident.cause ?? t('incidents.unknown');
 
     const isOpen = incident.resolved_at === null;
+    const isDegraded = incident.reported_as === 'degraded';
     const started = new Date(incident.started_at).getTime();
     const ended = incident.resolved_at ? new Date(incident.resolved_at).getTime() : Infinity;
     // A failed check belongs to the outage wherever it falls: the check that opens an incident is stamped just
@@ -64,8 +66,13 @@ export default function Show({ incident, service, parent, affected, timeline, re
             <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0">
                     <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
-                        <StatusDot status={isOpen ? 'down' : 'paused'} className="size-3" still={!isOpen} />
-                        <span className="truncate">{cause}</span>
+                        <StatusDot
+                            status={isOpen ? (incident.reported_as ?? 'down') : 'paused'}
+                            className="size-3"
+                            still={!isOpen}
+                        />
+                        {/* A person's own words are worth reading in full. */}
+                        <span className={cn(incident.reported_as ? 'break-words' : 'truncate')}>{cause}</span>
                     </h1>
                     <p className="mt-1 flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
                         {monitor && (
@@ -130,6 +137,7 @@ export default function Show({ incident, service, parent, affected, timeline, re
                             </Button>
                         </>
                     )}
+                    {isAdmin && incident.can_close && <CloseIncident incidentId={incident.id} />}
                     {incident.service && (
                         <Button variant="outline" size="sm" asChild>
                             <Link href={`/services/${incident.service.id}`}>{t('incidents.show.service')}</Link>
@@ -156,7 +164,8 @@ export default function Show({ incident, service, parent, affected, timeline, re
                 <Fact
                     label={t('incidents.show.status')}
                     value={isOpen ? t('incidents.ongoing') : t('incidents.show.resolved')}
-                    className={isOpen ? 'text-status-down' : undefined}
+                    detail={incident.reported_as ? t(`incidents.reportedAs.${incident.reported_as}`) : undefined}
+                    className={cn(isOpen && (isDegraded ? 'text-status-degraded' : 'text-status-down'))}
                 />
                 <Fact
                     label={t('incidents.show.started')}
@@ -165,7 +174,11 @@ export default function Show({ incident, service, parent, affected, timeline, re
                 />
                 <Fact
                     label={t('incidents.show.ended')}
-                    value={incident.resolved_at ? formatDateTime(incident.resolved_at) : t('incidents.show.stillDown')}
+                    value={
+                        incident.resolved_at
+                            ? formatDateTime(incident.resolved_at)
+                            : t(isDegraded ? 'incidents.show.stillDegraded' : 'incidents.show.stillDown')
+                    }
                 />
                 <Fact
                     label={t('incidents.show.duration')}
@@ -215,7 +228,9 @@ export default function Show({ incident, service, parent, affected, timeline, re
                 </section>
             )}
 
-            <Timeline incident={incident} steps={timeline} />
+            <Timeline incident={incident} steps={timeline} canWrite={isAdmin} />
+
+            {isAdmin && isOpen && incident.service && <IncidentUpdateForm incidentId={incident.id} />}
 
             {monitor && (
                 <section className="mt-3 rounded-xl border bg-card">
@@ -239,8 +254,17 @@ export default function Show({ incident, service, parent, affected, timeline, re
 
 Show.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
 
-function Timeline({ incident, steps }: { incident: IncidentSummary; steps: TimelineStep[] }) {
+function Timeline({
+    incident,
+    steps,
+    canWrite,
+}: {
+    incident: IncidentSummary;
+    steps: TimelineStep[];
+    canWrite: boolean;
+}) {
     const isOpen = incident.resolved_at === null;
+    const isDegraded = incident.reported_as === 'degraded';
     const hasAlerts = steps.some((step) => step.kind === 'alert');
 
     return (
@@ -251,18 +275,26 @@ function Timeline({ incident, steps }: { incident: IncidentSummary; steps: Timel
             <ol className="px-5 py-4">
                 {steps.map((step, index) => (
                     <Step
-                        // Steps are only ever added, so their place in the list identifies them.
-                        key={index}
+                        // Of the other steps none ever leaves, so their place in the list identifies them.
+                        key={step.kind === 'update' ? step.id : index}
                         step={step}
                         incident={incident}
                         isLast={!isOpen && index === steps.length - 1}
+                        canWrite={canWrite}
                     />
                 ))}
                 {isOpen && (
                     <Row
-                        marker={<span className="size-2.5 rounded-full border-2 border-status-down" />}
-                        title={t('incidents.show.timeline.ongoing')}
-                        detail={t('incidents.show.timeline.ongoingFor', {
+                        marker={
+                            <span
+                                className={cn(
+                                    'size-2.5 rounded-full border-2',
+                                    isDegraded ? 'border-status-degraded' : 'border-status-down',
+                                )}
+                            />
+                        }
+                        title={t(`incidents.show.timeline.${isDegraded ? 'ongoingDegraded' : 'ongoing'}`)}
+                        detail={t(`incidents.show.timeline.${isDegraded ? 'ongoingDegradedFor' : 'ongoingFor'}`, {
                             duration: formatSpan(incident.started_at, new Date().toISOString()),
                         })}
                         isLast
@@ -286,7 +318,17 @@ const alertKeys = {
     last_reminder: 'lastReminder',
 } as const;
 
-function Step({ step, incident, isLast }: { step: TimelineStep; incident: IncidentSummary; isLast: boolean }) {
+function Step({
+    step,
+    incident,
+    isLast,
+    canWrite,
+}: {
+    step: TimelineStep;
+    incident: IncidentSummary;
+    isLast: boolean;
+    canWrite: boolean;
+}) {
     switch (step.kind) {
         case 'failed_check':
             return (
@@ -307,6 +349,60 @@ function Step({ step, incident, isLast }: { step: TimelineStep; incident: Incide
                     at={step.at}
                     isLast={isLast}
                     className="font-semibold text-status-down"
+                />
+            );
+        case 'reported':
+            return (
+                <Row
+                    marker={
+                        <span
+                            className={cn(
+                                'size-2.5 rounded-full',
+                                step.status === 'degraded' ? 'bg-status-degraded' : 'bg-status-down',
+                            )}
+                        />
+                    }
+                    title={t(`incidents.show.timeline.reported.${step.status}`, {
+                        name: step.by ?? t('incidents.show.timeline.someone'),
+                    })}
+                    at={step.at}
+                    isLast={isLast}
+                    className={cn(
+                        'font-semibold',
+                        step.status === 'degraded' ? 'text-status-degraded' : 'text-status-down',
+                    )}
+                />
+            );
+        case 'update':
+            return (
+                <Row
+                    marker={<MessageSquare className="size-4 text-muted-foreground" aria-hidden="true" />}
+                    title={
+                        <span className="flex flex-wrap items-center gap-2">
+                            {step.author ?? t('incidents.show.timeline.someone')}
+                            <span className="rounded-full border px-1.5 text-[11px] leading-5 font-normal text-muted-foreground">
+                                {t(`incidents.updates.${step.public ? 'isPublic' : 'isInternal'}`)}
+                            </span>
+                            {canWrite && (
+                                <button
+                                    type="button"
+                                    aria-label={t('incidents.updates.delete')}
+                                    title={t('incidents.updates.delete')}
+                                    onClick={() =>
+                                        router.delete(`/incidents/${incident.id}/updates/${step.id}`, {
+                                            preserveScroll: true,
+                                        })
+                                    }
+                                    className="rounded-sm text-subtle outline-none hover:text-destructive focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                >
+                                    <Trash2 className="size-3.5" />
+                                </button>
+                            )}
+                        </span>
+                    }
+                    detail={<span className="whitespace-pre-line">{step.body}</span>}
+                    at={step.at}
+                    isLast={isLast}
                 />
             );
         case 'alert': {
@@ -378,9 +474,12 @@ function Step({ step, incident, isLast }: { step: TimelineStep; incident: Incide
                 <Row
                     marker={<span className="size-2.5 rounded-full bg-status-up" />}
                     title={t('incidents.show.timeline.recovered')}
-                    detail={t('incidents.show.timeline.recoveredAfter', {
-                        duration: formatSpan(incident.started_at, step.at),
-                    })}
+                    detail={t(
+                        `incidents.show.timeline.${incident.reported_as === 'degraded' ? 'degradedFor' : 'recoveredAfter'}`,
+                        {
+                            duration: formatSpan(incident.started_at, step.at),
+                        },
+                    )}
                     at={step.at}
                     isLast={isLast}
                     className="font-semibold text-status-up"
@@ -399,7 +498,7 @@ function Row({
 }: {
     marker: ReactNode;
     title: ReactNode;
-    detail?: string | null;
+    detail?: ReactNode;
     at?: string;
     isLast: boolean;
     className?: string;
