@@ -1,13 +1,13 @@
 use std::collections::HashMap;
 
 use laravel::cache;
-use laravel::model::{BelongsToMany, Faker, HasMany, IntoCreate, Joined, create, factory, join_row, model};
+use laravel::model::{BelongsTo, BelongsToMany, Faker, HasMany, IntoCreate, Joined, create, factory, join_row, model};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Announcement, Monitor};
+use crate::models::{Announcement, Monitor, Service, ServiceRole};
 
 const CUSTOM_DOMAINS_KEY: &str = "status-page-custom-domains";
 
@@ -33,6 +33,36 @@ pub struct StatusPage {
     pub monitors: BelongsToMany<Monitor, PagePlacement>,
     #[has_many]
     pub announcements: HasMany<Announcement>,
+    #[has_many]
+    pub services: HasMany<PageService>,
+}
+
+/// A service that a status page shows to visitors.
+#[model]
+pub struct PageService {
+    pub id: Uuid,
+    pub status_page_id: Uuid,
+    pub service_id: Uuid,
+    /// What visitors read instead of the service's own name.
+    pub public_name: Option<String>,
+    pub position: i32,
+
+    #[belongs_to]
+    pub service: BelongsTo<Service>,
+    #[has_many]
+    pub roles: HasMany<PageServiceRole>,
+}
+
+/// A role that visitors may see under its service. Without one of these a role stays hidden.
+#[model]
+pub struct PageServiceRole {
+    pub id: Uuid,
+    pub page_service_id: Uuid,
+    pub service_role_id: Uuid,
+    pub public_name: Option<String>,
+
+    #[belongs_to]
+    pub service_role: BelongsTo<ServiceRole>,
 }
 
 /// Where a monitor sits on a status page.
@@ -68,8 +98,9 @@ impl StatusPage {
             .await
     }
 
+    /// The number goes up when what is cached changes shape, so an upgrade never reads what the old version left.
     pub fn cache_key(&self) -> String {
-        format!("status-page:{}", self.id)
+        format!("status-page:2:{}", self.id)
     }
 
     /// Every custom domain, with the slug of its page while that page is published. Each request

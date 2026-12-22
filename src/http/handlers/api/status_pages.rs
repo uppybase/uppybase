@@ -4,10 +4,11 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::actions::logs::{self, Event};
+use crate::actions::page_services::{self, Placement};
 use crate::actions::status_pages as status_page_actions;
 use crate::http::handlers::status_pages::StatusPageForm;
 use crate::http::handlers::{public_status_pages, status_page_badges};
-use crate::models::{PageTheme, StatusPage};
+use crate::models::{PageService, PageTheme, StatusPage};
 
 #[derive(Serialize)]
 pub struct StatusPageResource {
@@ -26,12 +27,14 @@ pub struct StatusPageResource {
     badge_url: String,
     /// In the order they were placed on the page.
     monitor_ids: Vec<Uuid>,
+    /// In the order the page lists them.
+    services: Vec<Placement>,
     created_at: Timestamp,
     updated_at: Timestamp,
 }
 
 impl StatusPageResource {
-    /// Expects the page's monitors to be loaded.
+    /// Expects the page's monitors and services to be loaded.
     pub fn new(page: StatusPage) -> laravel::Result<Self> {
         let mut monitors: Vec<_> = page.monitors.iter().collect();
         monitors.sort_by(|a, b| (a.join.position, &a.name, a.id).cmp(&(b.join.position, &b.name, b.id)));
@@ -39,6 +42,7 @@ impl StatusPageResource {
         Ok(Self {
             url: route!(public_status_pages::show, &page.slug)?,
             badge_url: route!(status_page_badges::show, &page.slug)?,
+            services: page_services::placements(&page),
             monitor_ids: monitors.iter().map(|monitor| monitor.id).collect(),
             id: page.id,
             name: page.name,
@@ -55,7 +59,8 @@ impl StatusPageResource {
     }
 
     async fn load(mut page: StatusPage) -> laravel::Result<Self> {
-        page.load(StatusPage::monitors).await?;
+        page.load((StatusPage::monitors, StatusPage::services.with(PageService::roles)))
+            .await?;
 
         Self::new(page)
     }
@@ -63,7 +68,7 @@ impl StatusPageResource {
 
 pub async fn index() -> laravel::Result<Json<Vec<StatusPageResource>>> {
     let pages = StatusPage::query()
-        .with(StatusPage::monitors)
+        .with((StatusPage::monitors, StatusPage::services.with(PageService::roles)))
         .order_by(StatusPage::name.asc())
         .order_by(StatusPage::id.asc())
         .get()

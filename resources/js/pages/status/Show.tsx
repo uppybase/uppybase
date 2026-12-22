@@ -4,6 +4,8 @@ import { CircleAlert, CircleCheck, CircleHelp, TriangleAlert, Wrench, type Lucid
 
 import { announcementLevels } from '@/components/announcements';
 import { Logo } from '@/components/logo';
+import { ServiceDaysBar } from '@/components/service-days-bar';
+import { ServiceStatusDot } from '@/components/service-status';
 import { StatusDot, displayStatus, type DisplayStatus } from '@/components/status-dot';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { UptimeBar } from '@/components/uptime-bar';
@@ -14,7 +16,7 @@ import { useIsPhone } from '@/hooks/use-is-phone';
 import { t } from '@/lib/i18n';
 import { formatSchedule, formatWindow } from '@/lib/maintenance';
 import { cn } from '@/lib/utils';
-import type { OverallStatus, PageTheme, PublicStatus } from '@/types';
+import type { OverallStatus, PageTheme, PublicService, PublicServiceStatus, PublicStatus } from '@/types';
 import type { PublicMaintenance } from '@/types/maintenance';
 
 interface Props {
@@ -60,7 +62,10 @@ export default function Show({ page, status }: Props) {
 
     const banner = banners[status.overall];
     const Icon = banner.icon;
-    const affected = status.monitors.filter((monitor) => displayStatus(monitor) === 'down').map(({ name }) => name);
+    const affected = [
+        ...status.services.filter((service) => service.status === 'down' || service.status === 'degraded'),
+        ...status.monitors.filter((monitor) => displayStatus(monitor) === 'down'),
+    ].map(({ name }) => name);
 
     return (
         <div className="mx-auto min-h-screen max-w-3xl px-4 py-10 sm:px-6 sm:py-16">
@@ -135,14 +140,22 @@ export default function Show({ page, status }: Props) {
                 </ul>
             )}
 
-            {status.monitors.length === 0 ? (
+            {status.services.length > 0 && (
+                <ul className="mt-6 divide-y rounded-xl border bg-card">
+                    {status.services.map((service, index) => (
+                        <PublicServiceRow key={`${index}-${service.name}`} service={service} />
+                    ))}
+                </ul>
+            )}
+
+            {status.monitors.length === 0 && status.services.length === 0 ? (
                 <section className="mt-6 rounded-xl border bg-card">
                     <p className="px-5 py-10 text-center text-sm text-muted-foreground">{t('status.empty')}</p>
                 </section>
             ) : (
                 groupRuns(status.monitors).map(({ group, monitors }, index) => {
-                    // A page without groups shows no heading at all...
-                    const heading = group ?? (index > 0 ? t('status.ungrouped') : null);
+                    // A page with only monitors, and none in a group, shows no heading at all...
+                    const heading = group ?? (index > 0 || status.services.length > 0 ? t('status.ungrouped') : null);
 
                     return (
                         <section key={group ?? ''} className="mt-6">
@@ -169,11 +182,11 @@ export default function Show({ page, status }: Props) {
                     <ul className="mt-3 divide-y rounded-xl border bg-card text-sm">
                         {status.incidents.map((incident) => (
                             <li
-                                key={`${incident.monitor}-${incident.started_at}`}
+                                key={`${incident.name}-${incident.started_at}`}
                                 className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3"
                             >
                                 <StatusDot status={incident.resolved_at ? 'up' : 'down'} still />
-                                <span className="font-medium">{incident.monitor}</span>
+                                <span className="font-medium">{incident.name}</span>
                                 <time dateTime={incident.started_at} className="font-mono text-muted-foreground">
                                     {formatDateMinute(incident.started_at)}
                                 </time>
@@ -233,21 +246,21 @@ function groupRuns(monitors: PublicMonitor[]): { group: string | null; monitors:
 const FEWEST_DAYS = 30;
 
 /**
- * The days since the monitor's first check, and never fewer than a month of them. A phone has no room for
- * ninety bars, and the days before the first check hold nothing; the uptime figure is the same either way.
+ * The days since the first one with something to show, and never fewer than a month of them. A phone has no room
+ * for ninety bars, and the days before that hold nothing; the uptime figure is the same either way.
  */
-function sinceFirstCheck(buckets: PublicMonitor['buckets']): PublicMonitor['buckets'] {
-    const first = buckets.findIndex((bucket) => bucket.checks > 0);
-    const from = Math.min(first === -1 ? buckets.length : first, buckets.length - FEWEST_DAYS);
+function sinceFirst<Day>(days: Day[], hasData: (day: Day) => boolean): Day[] {
+    const first = days.findIndex(hasData);
+    const from = Math.min(first === -1 ? days.length : first, days.length - FEWEST_DAYS);
 
-    return buckets.slice(Math.max(0, from));
+    return days.slice(Math.max(0, from));
 }
 
 function PublicMonitorRow({ monitor }: { monitor: PublicMonitor }) {
     const state = displayStatus(monitor) as PublicState;
     const uptime = formatUptime(monitor.uptime);
     const isPhone = useIsPhone();
-    const buckets = isPhone ? sinceFirstCheck(monitor.buckets) : monitor.buckets;
+    const buckets = isPhone ? sinceFirst(monitor.buckets, (bucket) => bucket.checks > 0) : monitor.buckets;
 
     return (
         <li className="px-5 py-4">
@@ -268,6 +281,55 @@ function PublicMonitorRow({ monitor }: { monitor: PublicMonitor }) {
     );
 }
 
+const serviceTones: Record<PublicServiceStatus, string> = { ...tones, degraded: 'text-status-degraded' };
+
+function serviceLabel(status: PublicServiceStatus): string {
+    if (status === 'maintenance') {
+        return t('maintenance.public.monitor');
+    }
+
+    return status === 'degraded' ? t('status.service.degraded') : t(`status.monitor.${status}`);
+}
+
+function PublicServiceRow({ service }: { service: PublicService }) {
+    const uptime = formatUptime(service.uptime);
+    const isPhone = useIsPhone();
+    const days = isPhone ? sinceFirst(service.days, (day) => day.measured_seconds > 0) : service.days;
+
+    return (
+        <li className="px-5 py-4">
+            <div className="flex items-center gap-3">
+                <ServiceStatusDot status={service.status} />
+                <span className="truncate font-medium">{service.name}</span>
+                <span className={cn('ml-auto text-sm font-medium', serviceTones[service.status])}>
+                    {serviceLabel(service.status)}
+                </span>
+            </div>
+            <ServiceDaysBar
+                days={days}
+                label={t('status.service.bar', { count: days.length, uptime })}
+                className="mt-3"
+            />
+            <div className="mt-2 flex justify-between font-mono text-xs text-subtle">
+                <span>{t('status.daysAgo', { count: days.length })}</span>
+                <span className="text-muted-foreground">{t('status.uptime', { uptime })}</span>
+                <span>{t('status.today')}</span>
+            </div>
+            {service.parts.length > 0 && (
+                <ul className="mt-3 grid gap-x-6 gap-y-2 border-t pt-3 sm:grid-cols-2">
+                    {service.parts.map((part, index) => (
+                        <li key={`${index}-${part.name}`} className="flex items-center gap-2 text-sm">
+                            <ServiceStatusDot status={part.status} className="size-2" />
+                            <span className="truncate">{part.name}</span>
+                            <span className="ml-auto text-xs text-muted-foreground">{serviceLabel(part.status)}</span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </li>
+    );
+}
+
 function ScheduledMaintenance({ windows }: { windows: PublicMaintenance[] }) {
     return (
         <section className="mt-10">
@@ -277,7 +339,7 @@ function ScheduledMaintenance({ windows }: { windows: PublicMaintenance[] }) {
                     <li key={`${window.title}-${window.starts_at}`} className="grid gap-1 px-5 py-3">
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <StatusDot status="maintenance" still />
-                            <span className="font-medium">{window.title}</span>
+                            <span className="font-medium">{window.title ?? t('maintenance.public.monitor')}</span>
                             {window.active && (
                                 <span className="rounded-full border border-status-maintenance/40 px-1.5 text-[11px] text-status-maintenance">
                                     {t('maintenance.public.inProgress')}
@@ -294,7 +356,7 @@ function ScheduledMaintenance({ windows }: { windows: PublicMaintenance[] }) {
                         )}
                         {window.description && <p className="text-muted-foreground">{window.description}</p>}
                         <p className="text-xs text-subtle">
-                            {t('maintenance.public.affects', { monitors: window.monitors.join(', ') })}
+                            {t('maintenance.public.affects', { monitors: window.affects.join(', ') })}
                         </p>
                     </li>
                 ))}

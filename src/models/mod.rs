@@ -48,6 +48,6 @@ pub use service::{
     Impact, Requirement, RoleKind, Service, ServiceDependency, ServiceFactory, ServiceRole, ServiceRoleFactory,
     ServiceRoleMember, ServiceStatus,
 };
-pub use status_page::{PagePlacement, PageTheme, StatusPage, StatusPageFactory};
+pub use status_page::{PagePlacement, PageService, PageServiceRole, PageTheme, StatusPage, StatusPageFactory};
 pub use tag::{Tag, TagColor, TagFactory};
 pub use user::{Clock, Role, StartPage, User, UserFactory};

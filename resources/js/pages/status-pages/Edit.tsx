@@ -19,17 +19,24 @@ import { Button } from '@/components/ui/button';
 import { AppLayout } from '@/layouts/app-layout';
 import { FormPage } from '@/layouts/form-page';
 import { t } from '@/lib/i18n';
-import type { Announcement, MonitorOption, StatusBadges as Badges, StatusPageFormData } from '@/types';
+import type {
+    Announcement,
+    MonitorOption,
+    PageServiceOption,
+    StatusBadges as Badges,
+    StatusPageFormData,
+} from '@/types';
 
 interface Props {
     page: StatusPageFormData & { id: string };
     monitors: MonitorOption[];
+    services: PageServiceOption[];
     app_host: string;
     announcements: Announcement[];
     badges: Badges;
 }
 
-export default function Edit({ page, monitors, app_host, announcements, badges }: Props) {
+export default function Edit({ page, monitors, services, app_host, announcements, badges }: Props) {
     return (
         <FormPage title={t('statusPages.edit_.title')} back={{ href: '/status-pages', label: t('statusPages.back') }}>
             <div className="grid gap-6">
@@ -37,6 +44,7 @@ export default function Edit({ page, monitors, app_host, announcements, badges }
                     key={page.id}
                     page={page}
                     monitors={monitors}
+                    services={services}
                     appHost={app_host}
                     submitLabel={t('statusPages.edit_.submit')}
                 />

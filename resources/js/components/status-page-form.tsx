@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 
 import { Field } from '@/components/field';
 import { MonitorChecklist } from '@/components/monitor-checklist';
+import { PageServicesField } from '@/components/page-services-field';
 import { Section } from '@/components/section';
 import { Segmented } from '@/components/segmented';
 import { TextAreaField } from '@/components/text-area-field';
@@ -13,18 +14,19 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
-import type { MonitorOption, PageTheme, StatusPageFormData } from '@/types';
+import type { MonitorOption, PageServiceOption, PageTheme, StatusPageFormData } from '@/types';
 
 const themes = ['auto', 'light', 'dark'] as const;
 
 interface Props {
     page: StatusPageFormData;
     monitors: MonitorOption[];
+    services: PageServiceOption[];
     appHost: string;
     submitLabel: string;
 }
 
-export function StatusPageForm({ page, monitors, appHost, submitLabel }: Props) {
+export function StatusPageForm({ page, monitors, services, appHost, submitLabel }: Props) {
     const form = useForm<StatusPageFormData>({
         ...page,
         description: page.description ?? '',
@@ -109,6 +111,17 @@ export function StatusPageForm({ page, monitors, appHost, submitLabel }: Props) 
                     </div>
                 </div>
             </Section>
+
+            {services.length > 0 && (
+                <Section title={t('statusPages.services.title')} description={t('statusPages.services.hint')}>
+                    <PageServicesField
+                        services={services}
+                        selected={data.services}
+                        errors={errors as Partial<Record<string, string>>}
+                        onChange={(selected) => form.setData('services', selected)}
+                    />
+                </Section>
+            )}
 
             <Section title={t('statusPages.form.monitors')} description={t('statusPages.form.monitorsHint')}>
                 {monitors.length === 0 ? (

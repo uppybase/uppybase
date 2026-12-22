@@ -494,6 +494,16 @@ pub fn states<'a>(
     service: &'a Service,
     maintenance: &Maintenance,
 ) -> (Vec<(&'a ServiceRole, RoleState)>, ServiceStatus) {
+    states_by(service, &|monitor| {
+        monitor.display_status(maintenance.covers(monitor.id))
+    })
+}
+
+/// The same, with the state of each monitor given.
+pub fn states_by<'a>(
+    service: &'a Service,
+    status_of: &impl Fn(&Monitor) -> DisplayStatus,
+) -> (Vec<(&'a ServiceRole, RoleState)>, ServiceStatus) {
     let mut roles: Vec<&ServiceRole> = service.roles.iter().collect();
     roles.sort_by_key(|role| (role.position, role.id));
 
@@ -504,7 +514,7 @@ pub fn states<'a>(
                 .members
                 .iter()
                 .map(|member| Member {
-                    status: member.monitor.display_status(maintenance.covers(member.monitor_id)),
+                    status: status_of(&member.monitor),
                     is_primary: member.is_primary,
                 })
                 .collect();
@@ -655,7 +665,7 @@ pub async fn overview(maintenance: &Maintenance) -> laravel::Result<Overview> {
     // By name, so the same service is named as the cause on every read.
     links.sort_by_cached_key(|link| name_of(link.depends_on));
     let readings = readings(&own, &links);
-    let uptimes = uptime::of_services(&services, UPTIME_DAYS).await?;
+    let uptimes = uptime::of_services(&services.iter().collect::<Vec<_>>(), UPTIME_DAYS).await?;
 
     Ok(Overview {
         services,

@@ -1,0 +1,278 @@
+//! Services on a status page. Visitors get a service's public name, its state and its uptime, and the same for the
+//! roles someone chose to show. Nothing else about the inside of a service may leave this module.
+
+use std::collections::HashMap;
+
+use laravel::db;
+use laravel::model::create;
+use laravel::prelude::*;
+use laravel::str::Uuid;
+use serde::{Deserialize, Serialize};
+
+use crate::actions::maintenance::Maintenance;
+use crate::actions::services::{self, Link, RoleState};
+use crate::actions::uptime::{self, Outage, ServiceDay};
+use crate::models::{
+    DisplayStatus, MaintenanceWindow, Monitor, PageService, PageServiceRole, Service, ServiceRole, ServiceStatus,
+    StatusPage,
+};
+
+/// A service on a page, as people and API clients choose it and read it back.
+#[derive(Clone, Debug, Serialize)]
+pub struct Placement {
+    pub id: Uuid,
+    /// What visitors read instead of the service's own name.
+    pub public_name: Option<String>,
+    /// The roles visitors see. The others stay hidden.
+    pub roles: Vec<RolePlacement>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RolePlacement {
+    pub id: Uuid,
+    pub public_name: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PublicService {
+    pub name: String,
+    /// Never at risk: visitors notice nothing of that.
+    pub status: ServiceStatus,
+    pub uptime: Option<f64>,
+    pub days: Vec<ServiceDay>,
+    pub parts: Vec<PublicPart>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PublicPart {
+    pub name: String,
+    pub status: ServiceStatus,
+}
+
+/// Puts exactly these services on the page, in this order. Services and roles that no longer exist are dropped, as
+/// they may have been deleted while the form was open.
+pub async fn place(page: &StatusPage, placements: Vec<Placement>) -> laravel::Result<()> {
+    let services = services::all().await?;
+
+    db::transaction(async |_| {
+        page.services().delete().await?;
+
+        let mut placed: Vec<Uuid> = Vec::new();
+
+        for placement in &placements {
+            let Some(service) = services.iter().find(|service| service.id == placement.id) else {
+                continue;
+            };
+            if placed.contains(&service.id) {
+                continue;
+            }
+
+            let row = create!(PageService {
+                status_page_id: page.id,
+                service_id: service.id,
+                public_name: filled(placement.public_name.as_deref()),
+                position: i32::try_from(placed.len())?,
+            })
+            .await?;
+            placed.push(service.id);
+
+            for role in service.roles.iter() {
+                if let Some(shown) = placement.roles.iter().find(|shown| shown.id == role.id) {
+                    create!(PageServiceRole {
+                        page_service_id: row.id,
+                        service_role_id: role.id,
+                        public_name: filled(shown.public_name.as_deref()),
+                    })
+                    .await?;
+                }
+            }
+        }
+
+        Ok(())
+    })
+    .await
+}
+
+fn filled(name: Option<&str>) -> Option<String> {
+    name.map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned)
+}
+
+/// The services on a page whose `services` are loaded with their roles, in order.
+pub fn placements(page: &StatusPage) -> Vec<Placement> {
+    let mut rows: Vec<&PageService> = page.services.iter().collect();
+    rows.sort_by_key(|row| (row.position, row.id));
+
+    rows.into_iter()
+        .map(|row| {
+            let mut roles: Vec<&PageServiceRole> = row.roles.iter().collect();
+            roles.sort_by_key(|role| role.id);
+
+            Placement {
+                id: row.service_id,
+                public_name: row.public_name.clone(),
+                roles: roles
+                    .into_iter()
+                    .map(|role| RolePlacement {
+                        id: role.service_role_id,
+                        public_name: role.public_name.clone(),
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+/// The services of one page, with everything needed to tell how visitors should read them.
+pub struct PageServices {
+    placements: Vec<Placement>,
+    services: Vec<Service>,
+    links: Vec<Link>,
+}
+
+impl PageServices {
+    pub async fn of(page: &StatusPage) -> laravel::Result<Self> {
+        let mut page = StatusPage::find_or_fail(page.id).await?;
+        page.load(StatusPage::services.with(PageService::roles)).await?;
+        let placements = placements(&page);
+
+        if placements.is_empty() {
+            return Ok(Self {
+                placements,
+                services: Vec::new(),
+                links: Vec::new(),
+            });
+        }
+
+        // All of them, as a service can be down because of one that is not on the page...
+        Ok(Self {
+            placements,
+            services: services::all().await?,
+            links: services::links().await?,
+        })
+    }
+
+    pub fn statuses(&self, maintenance: &Maintenance) -> Vec<ServiceStatus> {
+        let readings = self.readings(&now(maintenance));
+
+        self.placed()
+            .map(|(_, service)| status_of(&readings, service.id))
+            .collect()
+    }
+
+    pub async fn public(&self, maintenance: &Maintenance, days: i64) -> laravel::Result<Vec<PublicService>> {
+        let status_now = now(maintenance);
+        let readings = self.readings(&status_now);
+        let placed: Vec<&Service> = self.placed().map(|(_, service)| service).collect();
+        let uptimes = uptime::of_services(&placed, days).await?;
+        let mut history = uptime::daily_service_history(&placed, days).await?;
+
+        Ok(self
+            .placed()
+            .map(|(placement, service)| PublicService {
+                name: public_name(placement, service),
+                status: status_of(&readings, service.id),
+                uptime: uptimes.get(&service.id).copied(),
+                days: history.remove(&service.id).unwrap_or_default(),
+                parts: services::states_by(service, &status_now)
+                    .0
+                    .into_iter()
+                    .filter_map(|(role, state)| {
+                        let shown = placement.roles.iter().find(|shown| shown.id == role.id)?;
+
+                        Some(PublicPart {
+                            name: shown.public_name.clone().unwrap_or_else(|| role.name.clone()),
+                            status: to_visitors(state.status),
+                        })
+                    })
+                    .collect(),
+            })
+            .collect())
+    }
+
+    /// When each service on the page was down since then, by its public name.
+    pub async fn outages(&self, since: i64) -> laravel::Result<Vec<(String, Outage)>> {
+        let ids = self.placed().map(|(_, service)| service.id).collect();
+        let mut outages = uptime::service_outages(ids, since).await?;
+
+        Ok(self
+            .placed()
+            .flat_map(|(placement, service)| {
+                let name = public_name(placement, service);
+
+                outages
+                    .remove(&service.id)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(move |outage| (name.clone(), outage))
+            })
+            .collect())
+    }
+
+    /// The services on the page that visitors will notice this work on, by their public name. Work on a part that
+    /// has others to take over is left out.
+    pub fn touched_by(&self, window: &MaintenanceWindow) -> Vec<String> {
+        let readings = self.readings(&|monitor: &Monitor| match window.covers(monitor.id) {
+            true => DisplayStatus::Maintenance,
+            false => DisplayStatus::Up,
+        });
+
+        self.placed()
+            .filter(|(_, service)| status_of(&readings, service.id) != ServiceStatus::Up)
+            .map(|(placement, service)| public_name(placement, service))
+            .collect()
+    }
+
+    fn placed(&self) -> impl Iterator<Item = (&Placement, &Service)> {
+        self.placements.iter().filter_map(|placement| {
+            let service = self.services.iter().find(|service| service.id == placement.id)?;
+
+            Some((placement, service))
+        })
+    }
+
+    fn readings(&self, status: &impl Fn(&Monitor) -> DisplayStatus) -> HashMap<Uuid, services::Reading> {
+        let own = self
+            .services
+            .iter()
+            .map(|service| (service.id, own_status(&services::states_by(service, status).0)))
+            .collect();
+
+        services::readings(&own, &self.links)
+    }
+}
+
+fn now(maintenance: &Maintenance) -> impl Fn(&Monitor) -> DisplayStatus {
+    |monitor| monitor.display_status(maintenance.covers(monitor.id))
+}
+
+fn public_name(placement: &Placement, service: &Service) -> String {
+    placement.public_name.clone().unwrap_or_else(|| service.name.clone())
+}
+
+fn status_of(readings: &HashMap<Uuid, services::Reading>, id: Uuid) -> ServiceStatus {
+    readings
+        .get(&id)
+        .map_or(ServiceStatus::Pending, |reading| reading.status)
+}
+
+/// Slow answers and lost margin are for the team to watch. To visitors the part works.
+fn to_visitors(status: ServiceStatus) -> ServiceStatus {
+    match status {
+        ServiceStatus::Degraded | ServiceStatus::AtRisk => ServiceStatus::Up,
+        status => status,
+    }
+}
+
+/// What a service's own roles say to a visitor. A part that is paused or was never checked says nothing about the
+/// others, so it only counts when nothing else does.
+fn own_status(roles: &[(&ServiceRole, RoleState)]) -> ServiceStatus {
+    let told = |status| !matches!(status, ServiceStatus::Paused | ServiceStatus::Pending);
+    let has_told = roles.iter().any(|(_, state)| told(state.status));
+
+    services::status(
+        roles
+            .iter()
+            .filter(|(_, state)| !has_told || told(state.status))
+            .map(|(role, state)| (role.impact, to_visitors(state.status))),
+    )
+}

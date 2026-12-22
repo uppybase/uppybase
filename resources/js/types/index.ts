@@ -1,5 +1,6 @@
 import type { Clock } from '@/lib/format';
 import type { PublicMaintenance } from '@/types/maintenance';
+import type { ServiceStatus } from '@/types/services';
 
 export type Role = 'admin' | 'viewer';
 
@@ -307,6 +308,7 @@ export interface StatusPageSummary {
     slug: string;
     published: boolean;
     monitors_count: number;
+    services_count: number;
     custom_domain: string | null;
     overall: OverallStatus;
 }
@@ -319,10 +321,30 @@ export interface StatusPageFormData {
     published: boolean;
     /** In the order the page lists them. */
     monitor_ids: string[];
+    /** In the order the page lists them, before the monitors. */
+    services: PageService[];
     custom_domain: string | null;
     logo_url: string | null;
     theme: PageTheme;
     footer_text: string | null;
+}
+
+/** A service on a status page, with the roles visitors may see. A blank public name shows the internal one. */
+export interface PageService {
+    id: string;
+    public_name: string | null;
+    roles: PagePart[];
+}
+
+export interface PagePart {
+    id: string;
+    public_name: string | null;
+}
+
+export interface PageServiceOption {
+    id: string;
+    name: string;
+    roles: { id: string; name: string }[];
 }
 
 /** `auto` follows each visitor's own preference. */
@@ -355,9 +377,30 @@ export interface MonitorOption {
 
 export type OverallStatus = 'operational' | 'partial_outage' | 'major_outage' | 'maintenance' | 'unknown';
 
+/** One UTC day of a service. */
+export interface ServiceDay {
+    /** Unix seconds at which the day starts. */
+    starts_at: number;
+    /** Zero before the service was first measured. */
+    measured_seconds: number;
+    down_seconds: number;
+}
+
+/** How visitors read a service: never as at risk. */
+export type PublicServiceStatus = Exclude<ServiceStatus, 'at_risk'>;
+
+export interface PublicService {
+    name: string;
+    status: PublicServiceStatus;
+    uptime: number | null;
+    days: ServiceDay[];
+    parts: { name: string; status: PublicServiceStatus }[];
+}
+
 export interface PublicStatus {
     overall: OverallStatus;
     announcements: { title: string; body: string | null; level: AnnouncementLevel; posted_at: string }[];
+    services: PublicService[];
     monitors: {
         name: string;
         group: string | null;
@@ -367,7 +410,7 @@ export interface PublicStatus {
         uptime: number | null;
         buckets: Bucket[];
     }[];
-    incidents: { monitor: string; started_at: string; resolved_at: string | null }[];
+    incidents: { name: string; started_at: string; resolved_at: string | null }[];
     maintenance: PublicMaintenance[];
     generated_at: string;
 }

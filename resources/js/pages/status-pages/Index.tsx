@@ -68,6 +68,16 @@ export default function Index({ pages }: { pages: StatusPageSummary[] }) {
                                             https://{page.custom_domain}
                                         </span>
                                     )}
+                                    {page.services_count > 0 && (
+                                        <span className="text-subtle">
+                                            {t(
+                                                page.services_count === 1
+                                                    ? 'statusPages.service'
+                                                    : 'statusPages.serviceCount',
+                                                { count: page.services_count },
+                                            )}
+                                        </span>
+                                    )}
                                     <span className="text-subtle">
                                         {t(page.monitors_count === 1 ? 'statusPages.monitor' : 'statusPages.monitors', {
                                             count: page.monitors_count,
