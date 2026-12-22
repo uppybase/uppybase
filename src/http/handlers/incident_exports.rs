@@ -21,7 +21,7 @@ pub async fn show(Query(filters): Query<IndexQuery>) -> laravel::Result<Response
 }
 
 fn csv(incidents: &[Incident]) -> String {
-    let mut body = String::from("monitor,target,cause,started_at,resolved_at,duration_seconds\r\n");
+    let mut body = String::from("monitor,target,cause,started_at,resolved_at,duration_seconds,service\r\n");
 
     for incident in incidents {
         let duration = incident
@@ -35,6 +35,11 @@ fn csv(incidents: &[Incident]) -> String {
             incident.started_at.to_string(),
             incident.resolved_at.map(|at| at.to_string()).unwrap_or_default(),
             duration.unwrap_or_default(),
+            incident
+                .service
+                .as_ref()
+                .map(|service| service.name.clone())
+                .unwrap_or_default(),
         ];
 
         body.push_str(&fields.map(|field| cell(&field)).join(","));

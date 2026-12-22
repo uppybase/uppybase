@@ -102,6 +102,8 @@ events! {
     GroupDeleted => "group.deleted", Change, Warning;
     GroupPaused => "group.paused", Change, Info;
     GroupResumed => "group.resumed", Change, Info;
+    ServiceDown => "service.down", Check, Error;
+    ServiceRecovered => "service.recovered", Check, Info;
     ServiceCreated => "service.created", Change, Info;
     ServiceUpdated => "service.updated", Change, Info;
     ServiceDeleted => "service.deleted", Change, Warning;

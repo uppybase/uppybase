@@ -13,19 +13,24 @@ import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
+import { formatDay, formatUptime } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import type { LogEntry } from '@/types';
 import type { ServiceNeighbour, ServiceSummary } from '@/types/services';
 
 interface OpenIncident {
     id: string;
-    monitor: string;
+    /** The monitor that is down, or null when a service is. */
+    monitor: string | null;
+    /** This service, or the one that drags it along. */
+    service: string | null;
+    cause: string | null;
     started_at: string;
 }
 
 interface Props {
     service: ServiceSummary;
-    /** The incidents still open on the service's monitors. */
+    /** What is going on here: its own incident, those that drag it along, and loose ones of its monitors. */
     incidents: OpenIncident[];
     /** `null` for viewers, who cannot read the log. */
     activity: LogEntry[] | null;
@@ -39,6 +44,8 @@ export default function Show({ service, incidents, activity }: Props) {
     const total = service.roles.reduce((sum, role) => sum + role.total, 0);
     const healthyRoles = service.roles.filter((role) => role.status === 'up' || role.status === 'pending').length;
     const isAdmin = useIsAdmin();
+    // Before 30 days are measured, the figure is about less than it says.
+    const isNew = Date.now() - new Date(service.measured_since).getTime() < 30 * 24 * 60 * 60 * 1000;
     const url = `/services/${service.id}`;
     const withoutMargin = service.roles.filter(hasNoMargin);
 
@@ -100,7 +107,12 @@ export default function Show({ service, incidents, activity }: Props) {
                 )}
             </p>
 
-            <dl className="mt-6 grid gap-3 sm:grid-cols-3">
+            <dl className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Stat
+                    label={t('services.stats.uptime')}
+                    value={formatUptime(service.uptime)}
+                    detail={isNew && t('services.stats.since', { date: formatDay(service.measured_since) })}
+                />
                 <Stat
                     label={t('services.stats.working')}
                     value={t('services.stats.workingValue', { working, total })}
@@ -140,8 +152,11 @@ export default function Show({ service, incidents, activity }: Props) {
                         {incidents.map((incident) => (
                             <li key={incident.id} className="flex flex-wrap items-baseline gap-x-3 px-5 py-3 text-sm">
                                 <Link href={`/incidents/${incident.id}`} className="font-medium hover:underline">
-                                    {incident.monitor}
+                                    {incident.monitor ?? incident.service}
                                 </Link>
+                                {incident.cause && (
+                                    <span className="min-w-0 truncate text-muted-foreground">{incident.cause}</span>
+                                )}
                                 <Time
                                     value={incident.started_at}
                                     format="relative"

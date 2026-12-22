@@ -7,7 +7,7 @@ use laravel::time::Timestamp;
 use crate::actions::logs::{self, Event};
 use crate::actions::probes::Outcome;
 use crate::actions::tags::{self, TagChoice};
-use crate::actions::{domains, engine, environments, groups, maintenance, rollups};
+use crate::actions::{domains, engine, environments, groups, maintenance, rollups, service_incidents, services};
 use crate::automations::events::{self, EventType};
 use crate::automations::flows;
 use crate::events::{CertificateExpiring, CertificateRenewed, MonitorStatusChanged};
@@ -316,7 +316,8 @@ pub async fn dispatch_due() -> laravel::Result<()> {
         }
     }
 
-    Ok(())
+    // Pauses, maintenance and edits move a service without a check, so those are caught up with here...
+    Box::pin(service_incidents::sync()).await
 }
 
 pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<Monitor> {
@@ -371,7 +372,14 @@ pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<M
         .map(|seconds| now.plus(seconds.seconds()));
 
     // The change and the events that tell of it are written together, so flows never miss one or act on one that was rolled back...
+    // Two monitors of one service that change at once must each see the other, so the first to get here goes first...
+    let moves_service = (has_changed || is_degraded != monitor.degraded) && services::has_monitor(monitor.id).await?;
+
     db::transaction(async |_| {
+        if moves_service {
+            service_incidents::lock().await?;
+        }
+
         let mut update = monitor
             .update()
             .consecutive_failures(failures)
@@ -418,6 +426,10 @@ pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<M
             }
             .dispatch()
             .await?;
+        }
+
+        if moves_service {
+            Box::pin(service_incidents::reconcile()).await?;
         }
 
         Ok(())

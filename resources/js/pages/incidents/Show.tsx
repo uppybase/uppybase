@@ -7,6 +7,7 @@ import { channelIcons } from '@/components/channel-icon';
 import { CheckList } from '@/components/check-list';
 import { IncidentChart } from '@/components/incident-chart';
 import { checkNow, togglePause } from '@/components/monitor-actions';
+import { ServiceStatusDot } from '@/components/service-status';
 import { StatusDot } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
@@ -21,14 +22,18 @@ interface Props {
     incident: IncidentSummary;
     /** The service the monitor sits in, if any. */
     service: { id: string; name: string } | null;
+    /** The service incident this one is part of. */
+    parent: { id: string; service: string } | null;
+    /** The other services a service incident dragged along, with the worst it did to them. */
+    affected: { id: string; name: string; status: 'down' | 'degraded' }[];
     /** What happened, from the first failed check to the recovery, oldest first. */
     timeline: TimelineStep[];
     /** The monitor's checks from shortly before the incident to shortly after it, newest first. */
     results: CheckResult[];
 }
 
-export default function Show({ incident, service, timeline, results }: Props) {
-    useLive(['incident', 'timeline', 'results']);
+export default function Show({ incident, service, parent, affected, timeline, results }: Props) {
+    useLive(['incident', 'parent', 'affected', 'timeline', 'results']);
     const isAdmin = useIsAdmin();
     const { monitor } = incident;
     const cause = incident.cause ?? t('incidents.unknown');
@@ -47,7 +52,7 @@ export default function Show({ incident, service, timeline, results }: Props) {
 
     return (
         <>
-            <Head title={`${monitor?.name ?? cause} · ${t('incidents.title')}`} />
+            <Head title={`${monitor?.name ?? incident.service?.name ?? cause} · ${t('incidents.title')}`} />
 
             <Link
                 href="/incidents"
@@ -69,6 +74,15 @@ export default function Show({ incident, service, timeline, results }: Props) {
                                 className="truncate font-medium text-foreground hover:underline"
                             >
                                 {monitor.name}
+                            </Link>
+                        )}
+                        {incident.service && (
+                            <Link
+                                href={`/services/${incident.service.id}`}
+                                className="inline-flex min-w-0 items-center gap-1 font-medium text-foreground hover:underline"
+                            >
+                                <Boxes className="size-3.5 shrink-0" />
+                                <span className="truncate">{incident.service.name}</span>
                             </Link>
                         )}
                         {service && (
@@ -116,6 +130,11 @@ export default function Show({ incident, service, timeline, results }: Props) {
                             </Button>
                         </>
                     )}
+                    {incident.service && (
+                        <Button variant="outline" size="sm" asChild>
+                            <Link href={`/services/${incident.service.id}`}>{t('incidents.show.service')}</Link>
+                        </Button>
+                    )}
                     {monitor && (
                         <Button variant="outline" size="sm" asChild>
                             <Link href={`/monitors/${monitor.id}`}>{t('incidents.show.monitor')}</Link>
@@ -123,6 +142,15 @@ export default function Show({ incident, service, timeline, results }: Props) {
                     )}
                 </div>
             </div>
+
+            {parent && (
+                <p className="mt-4 rounded-xl border bg-card px-5 py-3 text-sm text-muted-foreground">
+                    {t('incidents.show.partOf')}{' '}
+                    <Link href={`/incidents/${parent.id}`} className="font-medium text-foreground hover:underline">
+                        {parent.service}
+                    </Link>
+                </p>
+            )}
 
             <dl className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <Fact
@@ -142,7 +170,7 @@ export default function Show({ incident, service, timeline, results }: Props) {
                 <Fact
                     label={t('incidents.show.duration')}
                     value={formatSpan(incident.started_at, incident.resolved_at ?? new Date().toISOString())}
-                    detail={`${formatCount(failed)} ${t('incidents.show.failed').toLowerCase()}`}
+                    detail={monitor ? `${formatCount(failed)} ${t('incidents.show.failed').toLowerCase()}` : undefined}
                 />
             </dl>
 
@@ -163,22 +191,48 @@ export default function Show({ incident, service, timeline, results }: Props) {
                 </section>
             )}
 
+            {affected.length > 0 && (
+                <section aria-labelledby="affected" className="mt-3 rounded-xl border bg-card">
+                    <h2 id="affected" className="border-b px-5 py-3 text-sm font-semibold">
+                        {t('incidents.show.affected')}
+                    </h2>
+                    <ul className="divide-y">
+                        {affected.map((other) => (
+                            <li key={other.id} className="flex items-center gap-3 px-5 py-3 text-sm">
+                                <ServiceStatusDot status={other.status} />
+                                <Link
+                                    href={`/services/${other.id}`}
+                                    className="min-w-0 truncate font-medium hover:underline"
+                                >
+                                    {other.name}
+                                </Link>
+                                <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                                    {t(`incidents.show.affectedAs.${other.status}`)}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            )}
+
             <Timeline incident={incident} steps={timeline} />
 
-            <section className="mt-3 rounded-xl border bg-card">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b px-5 py-3">
-                    <h2 className="text-sm font-semibold">{t('incidents.show.checks')}</h2>
-                    <span className="text-xs text-subtle">{t('incidents.show.checksHint')}</span>
-                </div>
-                {results.length === 0 ? (
-                    <p className="px-5 py-10 text-center text-sm text-muted-foreground">
-                        {t('incidents.show.noChecks')}
-                    </p>
-                ) : (
-                    // The checks outside the incident give its before and after, so they sit back a little.
-                    <CheckList results={results} rowClassName={(result) => cn(!isDuring(result) && 'opacity-60')} />
-                )}
-            </section>
+            {monitor && (
+                <section className="mt-3 rounded-xl border bg-card">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b px-5 py-3">
+                        <h2 className="text-sm font-semibold">{t('incidents.show.checks')}</h2>
+                        <span className="text-xs text-subtle">{t('incidents.show.checksHint')}</span>
+                    </div>
+                    {results.length === 0 ? (
+                        <p className="px-5 py-10 text-center text-sm text-muted-foreground">
+                            {t('incidents.show.noChecks')}
+                        </p>
+                    ) : (
+                        // The checks outside the incident give its before and after, so they sit back a little.
+                        <CheckList results={results} rowClassName={(result) => cn(!isDuring(result) && 'opacity-60')} />
+                    )}
+                </section>
+            )}
         </>
     );
 }
@@ -216,7 +270,9 @@ function Timeline({ incident, steps }: { incident: IncidentSummary; steps: Timel
                 )}
             </ol>
             {!hasAlerts && (
-                <p className="border-t px-5 py-3 text-xs text-subtle">{t('incidents.show.timeline.noAlerts')}</p>
+                <p className="border-t px-5 py-3 text-xs text-subtle">
+                    {t(`incidents.show.timeline.${incident.service ? 'alertsPerMonitor' : 'noAlerts'}`)}
+                </p>
             )}
         </section>
     );
@@ -283,6 +339,40 @@ function Step({ step, incident, isLast }: { step: TimelineStep; incident: Incide
                 />
             );
         }
+        case 'monitor':
+            return (
+                <Row
+                    marker={
+                        <span
+                            className={cn(
+                                'size-2.5 rounded-full border-2',
+                                step.recovered ? 'border-status-up' : 'border-status-down',
+                            )}
+                        />
+                    }
+                    title={
+                        <Link href={`/incidents/${step.incident_id}`} className="hover:underline">
+                            {t(`incidents.show.timeline.${step.recovered ? 'monitorUp' : 'monitorDown'}`, {
+                                name: step.name,
+                            })}
+                        </Link>
+                    }
+                    detail={step.cause}
+                    at={step.at}
+                    isLast={isLast}
+                />
+            );
+        case 'affected':
+            return (
+                <Row
+                    marker={<Boxes className="size-4 text-muted-foreground" aria-hidden="true" />}
+                    title={t(`incidents.show.timeline.${step.ended ? 'released' : 'affected'}.${step.status}`, {
+                        name: step.service.name,
+                    })}
+                    at={step.at}
+                    isLast={isLast}
+                />
+            );
         case 'recovered':
             return (
                 <Row
@@ -308,7 +398,7 @@ function Row({
     className,
 }: {
     marker: ReactNode;
-    title: string;
+    title: ReactNode;
     detail?: string | null;
     at?: string;
     isLast: boolean;

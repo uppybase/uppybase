@@ -9,8 +9,9 @@ pub enum Subject {
 
 impl Subject {
     pub const MONITOR: &'static str = "monitor";
+    pub const SERVICE: &'static str = "service";
 
-    /// The subject of an event, or `None` when it was deleted since or is of a kind this version does not know.
+    /// The subject of an event, or `None` when it was deleted since or is of a kind flows do not handle.
     pub async fn of(event: &RecordedEvent) -> laravel::Result<Option<Subject>> {
         let Some(id) = event.subject_id else {
             return Ok(None);

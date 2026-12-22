@@ -6,7 +6,7 @@ use laravel::time::Timestamp;
 use laravel::time::ToSpan;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Incident, Monitor};
+use crate::models::{AffectedService, Incident, Monitor, Service, ServiceStatus};
 
 const DAY: i64 = 24 * 60 * 60;
 
@@ -213,6 +213,76 @@ pub async fn downtime_of(monitor: &Monitor, buckets: &[Bucket]) -> laravel::Resu
         .await?
         .remove(&monitor.id)
         .unwrap_or(0))
+}
+
+/// The share of the last `days` days that each service was not down, from 0 to 1. A service is down during its own
+/// incidents and while an incident elsewhere takes it down; time covered by both counts once. It is measured from
+/// when its incidents were first recorded.
+pub async fn of_services(services: &[Service], days: i64) -> laravel::Result<HashMap<Uuid, f64>> {
+    if services.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let now = laravel::now().timestamp().as_second();
+    let since = now - days * DAY;
+    let since_at = Timestamp::from_second(since)?;
+    let ids: Vec<Uuid> = services.iter().map(|service| service.id).collect();
+
+    let incidents = Incident::query()
+        .filter(
+            Incident::service_id.is_in(ids.clone())
+                & (Incident::resolved_at.is_null() | Incident::resolved_at.gt(since_at)),
+        )
+        .get()
+        .await?;
+    let affected = AffectedService::query()
+        .filter(
+            AffectedService::service_id.is_in(ids)
+                & AffectedService::status.eq(ServiceStatus::Down)
+                & (AffectedService::ended_at.is_null() | AffectedService::ended_at.gt(since_at)),
+        )
+        .get()
+        .await?;
+
+    let mut stretches: HashMap<Uuid, Vec<(i64, i64)>> = HashMap::new();
+    let ends = |at: Option<Timestamp>| at.map_or(now, |at| at.as_second());
+
+    for incident in &incidents {
+        if let Some(id) = incident.service_id {
+            let stretch = (incident.started_at.as_second(), ends(incident.resolved_at));
+            stretches.entry(id).or_default().push(stretch);
+        }
+    }
+    for row in &affected {
+        let stretch = (row.started_at.as_second(), ends(row.ended_at));
+        stretches.entry(row.service_id).or_default().push(stretch);
+    }
+
+    Ok(services
+        .iter()
+        .map(|service| {
+            let since = since.max(service.measured_since.as_second());
+            let observed = (now - since).max(1);
+            let down = covered(stretches.remove(&service.id).unwrap_or_default(), since);
+
+            (service.id, 1.0 - down.min(observed) as f64 / observed as f64)
+        })
+        .collect())
+}
+
+/// How many seconds from `since` on fall within any of these stretches, given as start and end.
+pub fn covered(mut stretches: Vec<(i64, i64)>, since: i64) -> i64 {
+    stretches.sort_unstable();
+
+    let mut seconds = 0;
+    let mut reached = since;
+
+    for (started_at, ended_at) in stretches {
+        seconds += (ended_at - started_at.max(reached)).max(0);
+        reached = reached.max(ended_at);
+    }
+
+    seconds
 }
 
 /// When the buckets of a history begin, as a Unix time. Every monitor's buckets cover the same stretch.
