@@ -348,7 +348,8 @@ async fn completing_keeps_this_server_retired_and_says_where_the_installation_we
     let server_move = current().await?;
     assert_eq!(server_move.status, MoveStatus::Completed);
     assert_eq!(server_move.new_address.as_deref(), Some("https://new.example.com"));
-    assert!(server_move.code.is_none());
+    // Kept until the move is closed: what still reaches this server is passed on signed with it.
+    assert!(server_move.code.is_some());
     assert_eq!(installation::role().await?, InstallationRole::Retired);
     assert_eq!(
         app::models::Installation::current().await?.moved_to.as_deref(),

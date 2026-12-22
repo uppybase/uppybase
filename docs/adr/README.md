@@ -42,3 +42,4 @@ A line marked **To confirm** holds a reason that was reconstructed from the code
 | [0020](0020-an-installation-is-active-on-standby-or-retired.md) | An installation is active, on standby or retired | Accepted |
 | [0021](0021-a-move-pairs-two-servers-with-a-one-time-code.md) | A move pairs two servers with a one-time code | Accepted |
 | [0022](0022-a-server-that-copies-keeps-the-move-in-files.md) | A server that copies another keeps the state of the move in files | Accepted |
+| [0023](0023-a-server-that-was-left-passes-on-what-still-reaches-it.md) | A server that was left passes on what still reaches it | Accepted |

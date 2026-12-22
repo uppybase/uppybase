@@ -78,10 +78,30 @@ pub struct Link {
     code: String,
     /// Whether this server keeps its own `APP_KEY`, and so has the stored secrets sent apart.
     pub keeps_own_key: bool,
+    /// When this server took the work over. From then on the link only serves what the other
+    /// server passes on, until the move is closed.
+    #[serde(default)]
+    pub took_over_at: Option<i64>,
+    /// The address this server gave as its own when it took over.
+    #[serde(default)]
+    pub announced_as: Option<String>,
+    /// Whether the other server heard that the takeover worked.
+    #[serde(default)]
+    pub confirmed: bool,
 }
 
 impl Link {
+    /// The server this one copies from and has not taken over from yet.
     pub async fn current() -> laravel::Result<Option<Self>> {
+        Ok(Self::stored().await?.filter(|link| link.took_over_at.is_none()))
+    }
+
+    /// The server this one took over from, for as long as the move is not closed.
+    pub async fn arrived() -> laravel::Result<Option<Self>> {
+        Ok(Self::stored().await?.filter(|link| link.took_over_at.is_some()))
+    }
+
+    async fn stored() -> laravel::Result<Option<Self>> {
         if storage::missing(LINK).await? {
             return Ok(None);
         }
@@ -114,19 +134,24 @@ impl Link {
             from,
             code: code.trim().to_owned(),
             keeps_own_key,
+            took_over_at: None,
+            announced_as: None,
+            confirmed: false,
         })
     }
 
     async fn save(&self) -> laravel::Result<()> {
+        // A link read back from its file holds the code encrypted already.
+        let code = crypt::decrypt_string(&self.code).unwrap_or_else(|_| self.code.clone());
         let stored = Self {
-            code: crypt::encrypt_string(&self.code)?,
+            code: crypt::encrypt_string(&code)?,
             ..self.clone()
         };
 
         storage::put(LINK, serde_json::to_string(&stored)?).await
     }
 
-    fn keys(&self) -> laravel::Result<Keys> {
+    pub(crate) fn keys(&self) -> laravel::Result<Keys> {
         let code = crypt::decrypt_string(&self.code).unwrap_or_else(|_| self.code.clone());
 
         Keys::from_code(&code).ok_or_else(|| Failure::NotACode.into())
@@ -327,17 +352,47 @@ pub async fn take_over(link: &Link, address: Option<String>, mut progress: Progr
         return Err(error);
     }
 
-    let body = serde_json::json!({ "address": address }).to_string();
-    // This server works already. A confirmation that got lost leaves the other one retired, which is safe.
-    if ask(link, "completion", &body).await.is_ok() {
-        Link::forget().await?;
+    if storage::exists(DUMP).await? {
+        storage::delete(DUMP).await?;
     }
+
+    // The link stays until the move is closed: the other server passes on what still reaches it.
+    let arrived = Link {
+        took_over_at: Some(laravel::now().timestamp().as_second()),
+        announced_as: address,
+        ..link.clone()
+    };
+    arrived.save().await?;
+    // This server works already. A confirmation that got lost leaves the other one retired, which is safe.
+    confirm(&arrived).await?;
 
     logs::record(Event::MoveTakenOver)
         .by_system()
         .with("from", &link.from)
         .await?;
     progress.reach(Step::Done).await
+}
+
+/// Tells the other server that the takeover worked, if it has not heard yet. Until it has, it
+/// passes nothing on.
+pub async fn confirm(link: &Link) -> laravel::Result<bool> {
+    if link.confirmed {
+        return Ok(true);
+    }
+
+    let body = serde_json::json!({ "address": link.announced_as }).to_string();
+    let confirmed = ask(link, "completion", &body).await.is_ok();
+
+    if confirmed {
+        Link {
+            confirmed,
+            ..link.clone()
+        }
+        .save()
+        .await?;
+    }
+
+    Ok(confirmed)
 }
 
 /// How one monitor fares when it is checked from this server.
@@ -553,7 +608,7 @@ async fn seal_again(secrets: &Value) -> laravel::Result<()> {
 }
 
 // A short question to the other server, and its answer, opened.
-async fn ask(link: &Link, route: &str, body: &str) -> laravel::Result<Vec<u8>> {
+pub(crate) async fn ask(link: &Link, route: &str, body: &str) -> laravel::Result<Vec<u8>> {
     let keys = link.keys()?;
     let response = signed(link, &keys, route, body)
         .timeout(1.minute())

@@ -59,6 +59,8 @@ pub mod profile;
 pub mod public_status_pages;
 pub mod recovery_codes;
 pub mod security;
+pub mod server_move_arrivals;
+pub mod server_move_closures;
 pub mod server_move_copies;
 pub mod server_move_rehearsals;
 pub mod server_move_takeovers;

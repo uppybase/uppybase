@@ -2,7 +2,7 @@ mod custom_domains;
 mod handle_inertia_requests;
 
 use laravel::auth::Auth;
-use laravel::http::{Next, StatusCode, middleware};
+use laravel::http::{Method, Next, StatusCode, middleware};
 use laravel::prelude::*;
 
 pub use custom_domains::{host_of, serve_custom_domains};
@@ -10,6 +10,7 @@ pub use handle_inertia_requests::HandleInertiaRequests;
 
 use crate::actions::installation;
 use crate::actions::logs::Actor;
+use crate::actions::relay::{self, Passed};
 use crate::models::{ApiKey, User};
 
 /// Lets only admins through. It runs after authentication, so a missing user is already handled.
@@ -75,4 +76,65 @@ pub async fn wait_out_a_copy(request: Request, next: Next) -> laravel::Result<Re
             .with_headers([("Retry-After", "5")])
             .into_response(),
     )
+}
+
+/// On a server that was left by a move, sends on what still reaches it while DNS changes: heartbeats
+/// and status pages go to the server that does the work now, and the REST API says where it went.
+/// It runs after the custom domains, so a page on its own domain is passed on too.
+#[middleware]
+pub async fn pass_on_after_a_move(request: Request, next: Next) -> laravel::Result<Response> {
+    let path = request.path().to_owned();
+    let is_read = matches!(*request.method(), Method::GET | Method::HEAD);
+    let is_heartbeat = path.starts_with("/api/push/");
+    let is_api = path.starts_with("/api/v1/");
+    let is_page = is_read && path.starts_with("/status/");
+
+    if !(is_heartbeat || is_api || is_page) {
+        return Ok(next.run(request).await);
+    }
+    let Some(destination) = relay::destination().await? else {
+        return Ok(next.run(request).await);
+    };
+
+    if is_heartbeat {
+        let token = path.trim_start_matches("/api/push/");
+
+        return Ok(match relay::pass_on_heartbeat(&destination, token).await {
+            Passed::Recorded => Json(serde_json::json!({ "ok": true })).into_response(),
+            Passed::Unknown => Err(laravel::abort(404))?,
+            Passed::Lost => moved_and_unreachable(),
+        });
+    }
+
+    if is_api {
+        return Ok(Json(serde_json::json!({
+            "message": "This installation moved to another server and its DNS has not followed yet. Try again later.",
+        }))
+        .with_status(StatusCode::SERVICE_UNAVAILABLE)
+        .with_headers([("Retry-After", "300")])
+        .into_response());
+    }
+
+    let Ok(page) = relay::page(&destination, &request).await else {
+        return Ok(moved_and_unreachable());
+    };
+    let status = StatusCode::from_u16(page.status).unwrap_or(StatusCode::BAD_GATEWAY);
+    let mut headers = vec![("Content-Type", page.content_type), ("Vary", "X-Inertia".to_owned())];
+    if page.is_inertia {
+        headers.push(("X-Inertia", "true".to_owned()));
+    }
+    // The new server asks for a full reload when its assets differ; that reload must come back here.
+    if status == StatusCode::CONFLICT {
+        headers.push(("X-Inertia-Location", request.full_url()));
+    }
+
+    Ok(page.body.with_status(status).with_headers(headers).into_response())
+}
+
+// A 503 and not a quiet success: a script that sends heartbeats must notice that this one got nowhere.
+fn moved_and_unreachable() -> Response {
+    "This installation moved to another server, which did not answer. Try again in a moment.\n"
+        .with_status(StatusCode::SERVICE_UNAVAILABLE)
+        .with_headers([("Retry-After", "30")])
+        .into_response()
 }

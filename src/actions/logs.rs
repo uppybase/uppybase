@@ -187,6 +187,7 @@ events! {
     MoveCodeRevoked => "move.code_revoked", System, Error;
     MoveCopied => "move.copied", System, Warning;
     MoveTakenOver => "move.taken_over", System, Warning;
+    MoveClosed => "move.closed", System, Info;
     MailSettingsUpdated => "mail.settings_updated", System, Info;
     MailSettingsRemoved => "mail.settings_removed", System, Warning;
     MailTested => "mail.tested", System, Info;

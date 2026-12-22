@@ -24,7 +24,7 @@ An admin of the active server prepares a move under **Settings > Move server**, 
 
 ## Consequences
 
-- A pairing code is as sensitive as a backup and the `.env` together, for as long as it is valid. The interface says so, shows it once and stores it in the open only on the server that made it, where the database holds everything already.
+- A pairing code is as sensitive as a backup and the `.env` together, for as long as it is valid. The interface says so and shows it once; both servers store it encrypted with their `APP_KEY`.
 - After a move through the browser the two servers have different keys. A backup of the old server restores on the new one only with the old key; the recovery key of the new server is the one to keep from then on.
 - A new encrypted column must be added to `moves::SECRET_COLUMNS`, or the browser route would carry it as something the new server cannot read. The test points that out.
 - `APP_URL` is not carried: the new server answers only for its own `APP_URL` ([0007](0007-custom-domains-behind-the-proxy.md)) and must be reachable under another name until DNS is switched. Setting it to the old address afterwards is a step by hand.

@@ -44,8 +44,12 @@ const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/uppybase/uppybase/
 
 interface Props {
     server_move: ServerMove | null;
+    /** Until when this server passes on what still reaches it, after a move away from it. */
+    passes_on_until: string | null;
     /** Set on the server a move goes to: the address it copies from. */
     copies_from: string | null;
+    /** Set once this server took the work over, until the move is closed. */
+    took_over_from: string | null;
     /** The last copy or takeover on this server, if it ever ran one. */
     progress: Run | null;
     role: Installation['role'];
@@ -56,13 +60,17 @@ interface Props {
 
 export default function Move(props: Props) {
     // A server that copies from another shows what it can do with that copy, and nothing about leaving.
-    return props.copies_from ? <Destination from={props.copies_from} last={props.progress} /> : <Origin {...props} />;
+    if (props.copies_from) {
+        return <Destination from={props.copies_from} last={props.progress} />;
+    }
+
+    return props.took_over_from ? <Arrived from={props.took_over_from} /> : <Origin {...props} />;
 }
 
 Move.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
 
-function Origin({ server_move, role, address, confirms_with_code }: Props) {
-    useLive(['server_move', 'role', 'copies_from'], 3000);
+function Origin({ server_move, passes_on_until, role, address, confirms_with_code }: Props) {
+    useLive(['server_move', 'passes_on_until', 'role', 'copies_from'], 3000);
 
     // The code exists only in the answer that made it, so it lives here until the page is left.
     const [code, setCode] = useState<string | null>(null);
@@ -101,6 +109,9 @@ function Origin({ server_move, role, address, confirms_with_code }: Props) {
             )}
 
             {server_move && isUnderway(server_move) && <Progress serverMove={server_move} />}
+            {server_move?.status === 'completed' && role === 'retired' && (
+                <PassingOn until={passes_on_until} address={server_move.new_address} />
+            )}
             {isOpen && <Cancel handedOver={server_move.status === 'handed_over'} />}
         </SettingsLayout>
     );
@@ -224,6 +235,181 @@ function Destination({ from, last }: { from: string; last: Run | null }) {
             </Section>
             <Rehearsal />
             <Cancel handedOver={false} />
+        </SettingsLayout>
+    );
+}
+
+/** What a server that was left still does for the one that took over, and the way to end it. */
+function PassingOn({ until, address }: { until: string | null; address: string | null }) {
+    if (!until) {
+        return (
+            <Section title={t('move.passingOn.closedTitle')} description={t('move.passingOn.closedDescription')}>
+                {null}
+            </Section>
+        );
+    }
+
+    return (
+        <Section
+            title={t('move.passingOn.title')}
+            description={t('move.passingOn.description', { address: address ?? '?' })}
+        >
+            <p className="text-sm text-muted-foreground">
+                <Time value={until} format="minute">
+                    {(time) => t('move.passingOn.until', { time })}
+                </Time>
+            </p>
+            <Close description={t('move.close.origin')} />
+        </Section>
+    );
+}
+
+function Close({ description }: { description: string }) {
+    return (
+        <div>
+            <AlertDialog>
+                <AlertDialogTrigger asChild>
+                    <Button variant="outline" size="sm">
+                        {t('move.close.button')}
+                    </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{t('move.close.title')}</AlertDialogTitle>
+                        <AlertDialogDescription>{description}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{t('move.close.keep')}</AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={() => router.post('/settings/move/closure', {}, { preserveScroll: true })}
+                        >
+                            {t('move.close.submit')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+        </div>
+    );
+}
+
+interface Arrival {
+    name: string;
+    is_status_page: boolean;
+    answers: 'here' | 'there' | 'nobody';
+    addresses: string[];
+    ttl_seconds: number | null;
+}
+
+function ttl(seconds: number): string {
+    if (seconds < 120) {
+        return t('move.arrived.dns.seconds', { count: seconds });
+    }
+    if (seconds < 7200) {
+        return t('move.arrived.dns.minutes', { count: Math.round(seconds / 60) });
+    }
+
+    return t('move.arrived.dns.hours', { count: Math.round(seconds / 3600) });
+}
+
+/** The server that took over: where the names of the installation point, and the way to close the move. */
+function Arrived({ from }: { from: string }) {
+    const host = URL.canParse(from) ? new URL(from).host : from;
+    const [names, setNames] = useState<Arrival[] | null>(null);
+    const [checking, setChecking] = useState(false);
+    const [failed, setFailed] = useState(false);
+    const allHere = names !== null && names.every((name) => name.answers === 'here');
+
+    async function check() {
+        setChecking(true);
+        setFailed(false);
+
+        try {
+            const response = await fetch('/settings/move/arrivals', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json', 'X-XSRF-TOKEN': xsrfToken() },
+            });
+
+            if (response.ok) {
+                setNames(((await response.json()) as { names: Arrival[] }).names);
+            } else {
+                setFailed(true);
+            }
+        } catch {
+            setFailed(true);
+        } finally {
+            setChecking(false);
+        }
+    }
+
+    return (
+        <SettingsLayout title={t('move.title')} description={t('move.description')}>
+            <Section
+                title={t('move.arrived.title', { from: host })}
+                description={t('move.arrived.description', { from: host })}
+            >
+                {null}
+            </Section>
+            <Section title={t('move.arrived.dns.title')} description={t('move.arrived.dns.description')}>
+                {names && (
+                    <ul className="grid gap-2" aria-live="polite">
+                        {names.map((name) => (
+                            <li key={name.name} className="flex gap-2 rounded-lg border p-3 text-sm">
+                                {name.answers === 'here' ? (
+                                    <CircleCheck className="mt-0.5 size-4 shrink-0 text-status-up" />
+                                ) : name.answers === 'there' ? (
+                                    <TriangleAlert className="mt-0.5 size-4 shrink-0 text-status-degraded" />
+                                ) : (
+                                    <CircleX className="mt-0.5 size-4 shrink-0 text-status-down" />
+                                )}
+                                <div className="grid min-w-0 gap-0.5">
+                                    <p className="font-medium break-words">
+                                        {name.name}{' '}
+                                        <span className="font-normal text-subtle">
+                                            {t(
+                                                name.is_status_page
+                                                    ? 'move.arrived.dns.statusPage'
+                                                    : 'move.arrived.dns.installation',
+                                            )}
+                                        </span>
+                                    </p>
+                                    <p>{t(`move.arrived.dns.${name.answers}`)}</p>
+                                    <p className="text-xs break-words text-subtle">
+                                        {name.addresses.length > 0
+                                            ? t('move.arrived.dns.addresses', {
+                                                  addresses: name.addresses.join(', '),
+                                              })
+                                            : t('move.arrived.dns.unresolved')}
+                                        {name.ttl_seconds !== null &&
+                                            ` · ${t('move.arrived.dns.ttl', { time: ttl(name.ttl_seconds) })}`}
+                                    </p>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                {allHere && <p className="text-sm">{t('move.arrived.dns.allHere')}</p>}
+                <p className="text-sm text-muted-foreground">
+                    {t('move.arrived.dns.appUrl', { name: host, address: from })}
+                </p>
+                {failed && (
+                    <p role="alert" className="text-sm text-status-down">
+                        {t('move.arrived.dns.failed')}
+                    </p>
+                )}
+                <div>
+                    <Button variant="outline" onClick={() => void check()} disabled={checking}>
+                        {t(
+                            checking
+                                ? 'move.arrived.dns.checking'
+                                : names
+                                  ? 'move.arrived.dns.again'
+                                  : 'move.arrived.dns.check',
+                        )}
+                    </Button>
+                </div>
+            </Section>
+            <Close description={t('move.close.arrived')} />
         </SettingsLayout>
     );
 }

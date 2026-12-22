@@ -1,0 +1,429 @@
+use app::actions::takeover::{self, Kind, Link, Progress};
+use app::actions::{installation, moves, relay};
+use app::models::{CheckResult, InstallationRole, LogEntry, Monitor, MonitorStatus, StatusPage, User};
+use app::support::move_channel::{self, Keys};
+use laravel::http::client::{self, HttpFake};
+use laravel::model::create;
+use laravel::process::{self, ProcessFake};
+use laravel::storage;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use serde_json::{Value, json};
+
+/// The other server of the move, at an address that needs no DNS.
+const OTHER: &str = "http://192.0.2.10:8000";
+
+fn postgres_tools() -> ProcessFake {
+    process::fake()
+        .with("pg_dump --version", "pg_dump (PostgreSQL) 99.1\n")
+        .with("pg_dump *", "PGDMP everything\n")
+        .with("pg_restore --version", "pg_restore (PostgreSQL) 99.1\n")
+        .with("pg_restore *", "")
+}
+
+async fn signed(app: &Application, route: &str, code: &str, body: Vec<u8>) -> TestResponse {
+    let path = format!("/api/move/{route}");
+    let keys = Keys::from_code(code).expect("the test signs with a real code");
+    let moment = laravel::now().timestamp().as_second();
+    let nonce = laravel::str::Uuid::new_v4().to_string();
+    let signature = keys.sign("POST", &path, moment, &nonce, &body);
+
+    app.post(&path)
+        .header("x-move-time", moment.to_string())
+        .header("x-move-nonce", nonce)
+        .header("x-move-signature", signature)
+        .body(body)
+        .await
+}
+
+fn opened(response: &TestResponse, code: &str) -> Value {
+    let answer = Keys::from_code(code)
+        .unwrap()
+        .open(response.bytes())
+        .expect("the answer opens with the code");
+
+    serde_json::from_slice(&answer).expect("the answer is JSON")
+}
+
+/// Makes this server the one that was left: its move is done and the other server works at [`OTHER`].
+async fn left(app: &Application) -> laravel::Result<String> {
+    let admin = User::factory().create().await?;
+    let (_, code) = moves::prepare(&admin).await?.expect("a move can be prepared");
+
+    signed(app, "manifest", &code, b"{}".to_vec()).await.assert_ok();
+    signed(app, "handover", &code, b"{}".to_vec()).await.assert_ok();
+    signed(
+        app,
+        "completion",
+        &code,
+        json!({ "address": OTHER }).to_string().into_bytes(),
+    )
+    .await
+    .assert_ok();
+    assert_eq!(installation::role().await?, InstallationRole::Retired);
+
+    Ok(code)
+}
+
+/// Makes this server the one that took over from [`OTHER`].
+async fn arrived() -> laravel::Result<String> {
+    let code = move_channel::new_code();
+    let keys = Keys::from_code(&code).unwrap();
+    let sealed = |answer: Value| client::response().body(keys.seal(answer.to_string().as_bytes()));
+    let _other = client::fake()
+        .with(
+            "192.0.2.10:8000/api/move/manifest",
+            sealed(json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "postgres": 14,
+                "database_bytes": 4096,
+                "address": OTHER,
+                "settings": {},
+                "domains": [],
+                "caller": "203.0.113.9",
+            })),
+        )
+        .with(
+            "192.0.2.10:8000/api/move/handover",
+            client::response().body(keys.seal(b"PGDMP the last")),
+        )
+        .with(
+            "192.0.2.10:8000/api/move/completion",
+            sealed(json!({ "status": "completed" })),
+        );
+
+    let (link, _) = takeover::connect(OTHER, &code, false).await?;
+    takeover::take_over(
+        &link,
+        Some("https://new.example.com".into()),
+        Progress::begin(Kind::Takeover).await?,
+    )
+    .await?;
+
+    Ok(code)
+}
+
+fn asked(http: &HttpFake, part: &str) -> usize {
+    http.sent()
+        .iter()
+        .filter(|request| request.url().contains(part))
+        .count()
+}
+
+#[laravel::test]
+async fn a_heartbeat_that_reaches_the_old_server_is_passed_on_sealed(app: Application) -> laravel::Result<()> {
+    let _tools = postgres_tools();
+    let monitor = Monitor::factory().push().create().await?;
+    let token = monitor.push_token.clone().unwrap();
+    let code = left(&app).await?;
+    let keys = Keys::from_code(&code).unwrap();
+    let http = client::fake().with(
+        "192.0.2.10:8000/api/move/heartbeat",
+        client::response().body(keys.seal(br#"{"found":true}"#)),
+    );
+
+    app.get(format!("/api/push/{token}")).await.assert_ok();
+
+    let sent = http.sent();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].header("x-move-signature").is_some());
+    // The token is in neither the address nor readable in the body.
+    assert!(!sent[0].url().contains(&token));
+    assert!(!String::from_utf8_lossy(sent[0].body()).contains(&token));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&keys.open(sent[0].body()).unwrap())?["token"],
+        token.as_str()
+    );
+    // Nothing is recorded here: this server no longer does the work.
+    assert_eq!(CheckResult::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_heartbeat_that_cannot_be_passed_on_fails_where_its_sender_sees_it(app: Application) -> laravel::Result<()> {
+    let _tools = postgres_tools();
+    let monitor = Monitor::factory().push().create().await?;
+    let token = monitor.push_token.clone().unwrap();
+    let code = left(&app).await?;
+    let keys = Keys::from_code(&code).unwrap();
+
+    {
+        let _down = client::fake().with("192.0.2.10:8000/*", client::failed_connection());
+        app.post(format!("/api/push/{token}")).await.assert_status(503);
+    }
+    {
+        // An answer that was not sealed with the pairing code is no answer.
+        let _stranger = client::fake().with("192.0.2.10:8000/*", r#"{"found":true}"#);
+        app.post(format!("/api/push/{token}")).await.assert_status(503);
+    }
+    {
+        let _unknown = client::fake().with(
+            "192.0.2.10:8000/*",
+            client::response().body(keys.seal(br#"{"found":false}"#)),
+        );
+        app.post(format!("/api/push/{token}")).await.assert_not_found();
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn status_pages_come_from_the_new_server_and_are_kept_for_a_moment(app: Application) -> laravel::Result<()> {
+    let _tools = postgres_tools();
+    let page = create!(StatusPage::factory() {
+        published: true,
+        custom_domain: Some("status.acme.test".to_owned()),
+    })
+    .await?;
+    StatusPage::forget_custom_domains().await?;
+    left(&app).await?;
+    let http = client::fake().with(
+        "192.0.2.10:8000/status/*",
+        client::response()
+            .header("content-type", "text/html; charset=utf-8")
+            .body("<html>as the new server shows it</html>"),
+    );
+    let path = format!("/status/{}", page.slug);
+
+    for _ in 0..2 {
+        let response = app.get(&path).await;
+        response.assert_ok();
+        assert_eq!(response.bytes().as_ref(), b"<html>as the new server shows it</html>");
+    }
+    assert_eq!(asked(&http, &path), 1);
+
+    // On its own domain the page is the same one, asked for under the address the new server knows.
+    app.get("/").header("host", "status.acme.test").await.assert_ok();
+    assert_eq!(asked(&http, "192.0.2.10:8000/status/"), 1);
+
+    app.get(format!("{path}/badge.svg")).await.assert_ok();
+    assert_eq!(asked(&http, "badge.svg"), 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_status_page_the_new_server_cannot_give_says_so(app: Application) -> laravel::Result<()> {
+    let _tools = postgres_tools();
+    let page = create!(StatusPage::factory() { published: true }).await?;
+    left(&app).await?;
+    let _down = client::fake().with("192.0.2.10:8000/*", client::failed_connection());
+
+    app.get(format!("/status/{}", page.slug)).await.assert_status(503);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_rest_api_of_a_server_that_was_left_says_the_installation_moved(app: Application) -> laravel::Result<()> {
+    let _tools = postgres_tools();
+    left(&app).await?;
+    let http = client::fake();
+
+    let response = app.get("/api/v1/monitors").await;
+    response.assert_status(503);
+
+    assert!(String::from_utf8_lossy(response.bytes()).contains("moved to another server"));
+    http.assert_nothing_sent();
+    // The interface stays, so the way back can be found.
+    app.get("/login").await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_server_retired_by_hand_passes_nothing_on(app: Application) -> laravel::Result<()> {
+    let monitor = Monitor::factory().push().create().await?;
+    let token = monitor.push_token.clone().unwrap();
+    installation::retire(None).await?;
+    let http = client::fake();
+
+    assert!(relay::destination().await?.is_none());
+    app.post(format!("/api/push/{token}")).await.assert_ok();
+    http.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_new_server_records_a_heartbeat_only_from_the_server_it_took_over_from(
+    app: Application,
+) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let _tools = postgres_tools();
+    let monitor = Monitor::factory().push().create().await?;
+    let token = monitor.push_token.clone().unwrap();
+    let code = arrived().await?;
+    let keys = Keys::from_code(&code).unwrap();
+    let heartbeat = |token: &str| keys.seal(json!({ "token": token }).to_string().as_bytes());
+
+    // Signed with another code, and not signed at all.
+    signed(&app, "heartbeat", &move_channel::new_code(), heartbeat(&token))
+        .await
+        .assert_not_found();
+    app.post("/api/move/heartbeat")
+        .body(heartbeat(&token))
+        .await
+        .assert_not_found();
+    assert_eq!(CheckResult::query().count().await?, 0);
+
+    let response = signed(&app, "heartbeat", &code, heartbeat(&token)).await;
+    response.assert_ok();
+    assert_eq!(opened(&response, &code)["found"], true);
+    assert_eq!(Monitor::find_or_fail(monitor.id).await?.status, MonitorStatus::Up);
+
+    let response = signed(&app, "heartbeat", &code, heartbeat("no-such-token")).await;
+    response.assert_ok();
+    assert_eq!(opened(&response, &code)["found"], false);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn each_server_says_which_one_it_is_to_whoever_holds_the_code(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let _tools = postgres_tools();
+
+    // Without a finished move there is nothing to say.
+    signed(&app, "arrival", &move_channel::new_code(), b"{}".to_vec())
+        .await
+        .assert_not_found();
+
+    let code = arrived().await?;
+    let response = signed(&app, "arrival", &code, b"{}".to_vec()).await;
+    response.assert_ok();
+    assert_eq!(opened(&response, &code)["role"], "active");
+    // The servers find each other on any name, so the name is not checked for these.
+    let path = "/api/move/arrival";
+    let keys = Keys::from_code(&code).unwrap();
+    let moment = laravel::now().timestamp().as_second();
+    app.post(path)
+        .header("host", "status.old-name.test")
+        .header("x-move-time", moment.to_string())
+        .header("x-move-nonce", "another-name")
+        .header(
+            "x-move-signature",
+            keys.sign("POST", path, moment, "another-name", b"{}"),
+        )
+        .body("{}")
+        .await
+        .assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_names_of_the_installation_show_which_server_answers(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let _tools = postgres_tools();
+    let code = arrived().await?;
+    let admin = User::factory().create().await?;
+    let viewer = User::factory().viewer().create().await?;
+    let keys = Keys::from_code(&code).unwrap();
+    let _other = client::fake().with(
+        "192.0.2.10:8000/api/move/arrival",
+        client::response().body(keys.seal(br#"{"role":"retired"}"#)),
+    );
+
+    app.post("/settings/move/arrivals")
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+    app.post("/settings/move/arrivals")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_json_path("names.0.name", "192.0.2.10")
+        .assert_json_path("names.0.is_status_page", false)
+        .assert_json_path("names.0.answers", "there");
+
+    // Once the move is closed there is no other server left to ask about.
+    relay::close_here().await?;
+    app.post("/settings/move/arrivals")
+        .acting_as(&admin)
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn closing_the_move_on_the_old_server_ends_the_passing_on(app: Application) -> laravel::Result<()> {
+    let _tools = postgres_tools();
+    let admin = User::factory().create().await?;
+    let monitor = Monitor::factory().push().create().await?;
+    let token = monitor.push_token.clone().unwrap();
+    left(&app).await?;
+    let http = client::fake().with("192.0.2.10:8000/*", client::failed_connection());
+
+    app.get("/settings/move")
+        .acting_as(&admin)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("settings/Move")
+        .equals("server_move.status", "completed")
+        .equals("took_over_from", json!(null));
+    assert!(relay::destination().await?.is_some());
+
+    app.post("/settings/move/closure")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_to("/settings/move");
+
+    // The other server was told, and not being able to reach it did not stop the closing.
+    assert_eq!(asked(&http, "/api/move/closure"), 1);
+    assert!(relay::destination().await?.is_none());
+    assert!(
+        LogEntry::query()
+            .filter(LogEntry::event.eq("move.closed"))
+            .exists()
+            .await?
+    );
+    app.post(format!("/api/push/{token}")).await.assert_ok();
+    assert_eq!(asked(&http, "/api/move/heartbeat"), 0);
+    app.post("/settings/move/closure")
+        .acting_as(&admin)
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_other_server_closing_the_move_closes_it_here_too(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let _tools = postgres_tools();
+    let code = arrived().await?;
+    assert!(Link::arrived().await?.is_some());
+
+    signed(&app, "closure", &code, b"{}".to_vec()).await.assert_ok();
+
+    assert!(Link::arrived().await?.is_none());
+    signed(&app, "arrival", &code, b"{}".to_vec()).await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn passing_on_ends_by_itself_after_thirty_days(app: Application) -> laravel::Result<()> {
+    let _tools = postgres_tools();
+    left(&app).await?;
+    let http = client::fake();
+
+    app.travel(29.days());
+    assert!(relay::destination().await?.is_some());
+
+    app.travel(2.days());
+    assert!(relay::destination().await?.is_none());
+    http.assert_nothing_sent();
+    assert!(
+        LogEntry::query()
+            .filter(LogEntry::event.eq("move.closed"))
+            .exists()
+            .await?
+    );
+
+    Ok(())
+}

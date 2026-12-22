@@ -157,38 +157,42 @@ pub async fn authenticate(request: &Request) -> laravel::Result<(ServerMove, Key
         laravel::abort!(404);
     };
 
-    let moment = request
-        .header("x-move-time")
-        .and_then(|moment| moment.parse::<i64>().ok());
-    let nonce = request.header("x-move-nonce").unwrap_or_default();
-    let signature = request.header("x-move-signature").unwrap_or_default();
-    let body = request.content().map(|body| body.as_ref()).unwrap_or_default();
-
-    let signed = moment.is_some_and(|moment| {
-        keys.verifies(
-            request.method().as_str(),
-            request.path(),
-            moment,
-            nonce,
-            body,
-            signature,
-        )
-    });
-
-    if !signed {
+    let Some(moment) = signed_at(&keys, request) else {
         reject(&mut server_move, request).await?;
         laravel::abort!(404);
-    }
+    };
 
-    let age = (laravel::now().timestamp().as_second() - moment.unwrap_or_default()).abs();
-    // Checked after the signature, so only a server that knows the code can fill the list of seen requests.
-    if age > FRESHNESS_SECONDS
-        || !cache::add(&format!("move:seen:{nonce}"), true, (2 * FRESHNESS_SECONDS).seconds()).await?
-    {
+    if !is_fresh(moment, request).await? {
         laravel::abort!(404);
     }
 
     Ok((server_move, keys))
+}
+
+/// When a request says it was signed, if its signature holds for these keys.
+pub(crate) fn signed_at(keys: &Keys, request: &Request) -> Option<i64> {
+    let moment = request.header("x-move-time")?.parse::<i64>().ok()?;
+    let body = request.content().map(|body| body.as_ref()).unwrap_or_default();
+
+    keys.verifies(
+        request.method().as_str(),
+        request.path(),
+        moment,
+        request.header("x-move-nonce").unwrap_or_default(),
+        body,
+        request.header("x-move-signature").unwrap_or_default(),
+    )
+    .then_some(moment)
+}
+
+/// Whether a signed request is recent and was not seen before. Asked after the signature, so only
+/// a server that knows the code can fill the list of seen requests.
+pub(crate) async fn is_fresh(moment: i64, request: &Request) -> laravel::Result<bool> {
+    let age = (laravel::now().timestamp().as_second() - moment).abs();
+    let nonce = request.header("x-move-nonce").unwrap_or_default();
+
+    Ok(age <= FRESHNESS_SECONDS
+        && cache::add(&format!("move:seen:{nonce}"), true, (2 * FRESHNESS_SECONDS).seconds()).await?)
 }
 
 /// What the other server needs to know before it copies anything.
@@ -333,11 +337,13 @@ pub async fn complete(mut server_move: ServerMove, new_address: Option<String>) 
         laravel::abort!(409);
     }
 
+    // The code stays: this server signs what it passes on with it until the move is closed.
     update!(server_move {
-        new_address: new_address.clone()
+        status: MoveStatus::Completed,
+        new_address: new_address.clone(),
+        ended_at: Some(laravel::now().timestamp()),
     })
     .await?;
-    end(&mut server_move, MoveStatus::Completed).await?;
     installation::remember_destination(new_address.clone()).await?;
 
     logs::record(Event::MoveCompleted)

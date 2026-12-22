@@ -645,6 +645,7 @@
         "backup_refused": "The backup was not started",
         "move_cancelled": "The move is cancelled",
         "move_cancelled_here": "The move is cancelled here, but the other server could not be told",
+        "move_closed": "The move is closed",
         "backup_settings_updated": "Backup settings saved",
         "user_updated": "{name} updated",
         "user_deleted": "{name} removed",
@@ -1382,6 +1383,46 @@
     },
     "move": {
         "title": "Move server",
+        "passingOn": {
+            "title": "Still passing on",
+            "description": "While DNS changes, heartbeats and status pages that still reach this server are sent on to {address}. The REST API answers that the installation moved.",
+            "until": "This stops by itself on {time}.",
+            "closedTitle": "This server can be switched off",
+            "closedDescription": "The move is closed and nothing is passed on any more. The data here stays as it was when the other server took over."
+        },
+        "close": {
+            "button": "Close the move",
+            "title": "Close the move?",
+            "origin": "This server stops passing on heartbeats and status pages. Do this once your DNS points to the new server everywhere; anything that still reaches this server afterwards gets what it has, which is old.",
+            "arrived": "The old server stops passing on heartbeats and status pages, and both servers forget the pairing code. Do this once every name below points to this server.",
+            "keep": "Not yet",
+            "submit": "Close the move"
+        },
+        "arrived": {
+            "title": "This server took over from {from}",
+            "description": "It checks and alerts. Until your DNS points here, {from} passes on the heartbeats and status pages that still reach it.",
+            "dns": {
+                "title": "Where your names point",
+                "description": "Point each name at this server. Asking again shows who answers now.",
+                "check": "Check the names",
+                "again": "Check again",
+                "checking": "Checking",
+                "failed": "The names could not be checked. Try again.",
+                "installation": "The installation",
+                "statusPage": "Status page",
+                "here": "Points to this server",
+                "there": "Still points to the old server",
+                "nobody": "Neither server answers here",
+                "addresses": "Resolves to {addresses}",
+                "unresolved": "Does not resolve",
+                "ttl": "A change shows within {time}",
+                "seconds": "{count} seconds",
+                "minutes": "{count} minutes",
+                "hours": "{count} hours",
+                "allHere": "Every name points to this server. The old server can be switched off; close the move first.",
+                "appUrl": "Once {name} points here, set APP_URL to {address} in this server's .env and restart it, so it answers on that address."
+            }
+        },
         "description": "Move this installation to another server, with everything it holds, without sending an alert twice.",
         "start": {
             "title": "Move to a new server",
@@ -2295,7 +2336,8 @@
                 "expired": "The move ran out of time and was called off",
                 "code_revoked": "Withdrew the pairing code after wrong attempts",
                 "copied": "Copied the installation from another server; this one stands by",
-                "taken_over": "Took the work over from the server the installation moved from"
+                "taken_over": "Took the work over from the server the installation moved from",
+                "closed": "Closed the move; the two servers no longer pass anything on"
             },
             "mail": {
                 "settings_updated": "Changed the mail settings",

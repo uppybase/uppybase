@@ -22,7 +22,10 @@ pub async fn serve_custom_domains(request: Request, next: Next) -> laravel::Resu
     let config = laravel::config();
     let app_host = host_of(&config.app.url);
 
-    if host == app_host || request.path().starts_with("/api/push/") {
+    // The servers of a move find each other on whatever name reaches them, and prove who they are by signing.
+    let asks_no_host = request.path().starts_with("/api/push/") || request.path().starts_with("/api/move/");
+
+    if host == app_host || asks_no_host {
         return Ok(next.run(request).await);
     }
 

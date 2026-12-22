@@ -25,6 +25,8 @@ pub fn routes(route: &mut Router) {
     route.get("/v1/openapi.json", openapi::show);
 
     route.get("/move/progress", takeover_progress::show);
+    // As often as heartbeats come in, so not held to the limit of the routes below.
+    route.post("/move/heartbeat", move_link::heartbeat::store);
 
     // Signed with the pairing code of a move, which is all the proof these ask for.
     route
@@ -38,6 +40,8 @@ pub fn routes(route: &mut Router) {
             route.post("/handover", move_link::handover::store);
             route.post("/completion", move_link::completion::store);
             route.post("/cancellation", move_link::cancellation::store);
+            route.post("/arrival", move_link::arrival::store);
+            route.post("/closure", move_link::closure::store);
         });
     route.fallback(async || laravel::abort(404));
 

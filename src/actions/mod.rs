@@ -23,6 +23,7 @@ pub mod notification_channels;
 pub mod onboarding;
 pub mod page_services;
 pub mod probes;
+pub mod relay;
 pub mod retention;
 pub mod rollups;
 pub mod service_incidents;

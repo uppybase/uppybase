@@ -5,7 +5,7 @@ use laravel::validation::invalid;
 use serde_json::json;
 
 use crate::actions::takeover::{self, Link, Progress};
-use crate::actions::{installation, moves};
+use crate::actions::{installation, moves, relay};
 use crate::http::toast;
 use crate::models::User;
 
@@ -19,12 +19,24 @@ pub struct Confirmation {
 }
 
 pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
+    let server_move = moves::latest().await?;
+    // Asked first, because asking is also what ends the passing on when its time is up.
+    let passes_on = relay::destination().await?.is_some();
+    let passes_on_until = server_move
+        .as_ref()
+        .filter(|_| passes_on)
+        .and_then(relay::passes_on_until);
+
     Ok(inertia::render(
         "settings/Move",
         props! {
-            server_move => moves::latest().await?,
+            server_move => server_move,
+            // Until when this server passes on what still reaches it, after a move away from it.
+            passes_on_until => passes_on_until,
             // Set on the server a move goes to: where it copies from.
             copies_from => Link::current().await?.map(|link| link.from),
+            // Set once this server took the work over, until the move is closed.
+            took_over_from => Link::arrived().await?.map(|link| link.from),
             progress => Progress::current().await?,
             role => installation::role().await?,
             address => laravel::config().app.url.trim_end_matches('/'),
