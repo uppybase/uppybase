@@ -1,0 +1,294 @@
+//! Keeps the record of services in step with how they read: one incident at the service where the trouble is, the
+//! services it drags along, and an event for every change.
+
+use std::collections::HashMap;
+
+use laravel::db;
+use laravel::model::{create, update};
+use laravel::prelude::*;
+use laravel::str::Uuid;
+
+use crate::actions::logs::{self, Event};
+use crate::actions::maintenance;
+use crate::actions::services::{self, Link, RoleState};
+use crate::automations::events::{self, RoleSnapshot, ServiceEvent, ServiceSnapshot};
+use crate::models::{AffectedService, Impact, Incident, Service, ServiceRole, ServiceStatus};
+
+/// A service that goes down again this soon after recovering continues its incident instead of opening another.
+const REOPEN_MINUTES: i64 = 5;
+/// Any number no other advisory lock uses.
+const LOCK: i64 = 7_311_001;
+
+/// Records what changed since the last time, for changes that no check reports.
+pub async fn sync() -> laravel::Result<()> {
+    if !Service::query().exists().await? {
+        return Ok(());
+    }
+
+    db::transaction(async |_| {
+        lock().await?;
+        Box::pin(reconcile()).await
+    })
+    .await
+}
+
+/// Makes everyone else wait until this transaction ends. Take it before writing incidents: whoever holds it writes to
+/// those of other monitors too, and would wait forever for one that waits here.
+pub async fn lock() -> laravel::Result<()> {
+    let lock = LOCK;
+    db::query!("SELECT pg_advisory_xact_lock({lock})::text")
+        .select()
+        .await?;
+
+    Ok(())
+}
+
+/// Compares how every service reads with what was recorded, and records the difference. Needs the lock.
+pub async fn reconcile() -> laravel::Result<()> {
+    let maintenance = maintenance::current().await?;
+    let services = services::all().await?;
+    let mut own = HashMap::new();
+
+    for service in &services {
+        let (roles, status) = services::states(service, &maintenance);
+        own.insert(service.id, status);
+
+        // Boxed, like the other steps here: this runs deep inside the scheduler's task, and in place a debug build
+        // overflows the stack of its thread...
+        Box::pin(track(service, status, &roles)).await?;
+    }
+
+    let open: HashMap<Uuid, Incident> = Incident::query()
+        .filter(Incident::service_id.is_not_null() & Incident::resolved_at.is_null())
+        .get()
+        .await?
+        .into_iter()
+        .filter_map(|incident| Some((incident.service_id?, incident)))
+        .filter(|(service_id, _)| own.get(service_id) == Some(&ServiceStatus::Down))
+        .collect();
+
+    for service in &services {
+        if let Some(incident) = open.get(&service.id) {
+            Box::pin(adopt(service, incident)).await?;
+        }
+    }
+
+    let links = services::links().await?;
+
+    Box::pin(track_affected(&services, &open, &links)).await
+}
+
+/// What a status means for the record. A pause or maintenance says nothing new about a service, so an incident stays
+/// open through it, as a monitor's does.
+fn recordable(status: ServiceStatus) -> Option<ServiceStatus> {
+    match status {
+        ServiceStatus::Paused | ServiceStatus::Maintenance => None,
+        ServiceStatus::Pending => Some(ServiceStatus::Up),
+        status => Some(status),
+    }
+}
+
+async fn track(service: &Service, status: ServiceStatus, roles: &[(&ServiceRole, RoleState)]) -> laravel::Result<()> {
+    let Some(status) = recordable(status).filter(|status| Some(*status) != service.recorded_status) else {
+        return Ok(());
+    };
+    let snapshot = || ServiceSnapshot {
+        name: service.name.clone(),
+        status,
+        roles: roles
+            .iter()
+            .map(|(role, state)| RoleSnapshot {
+                name: role.name.clone(),
+                kind: role.kind,
+                external: role.external,
+                status: state.status,
+            })
+            .collect(),
+    };
+
+    if status == ServiceStatus::Down {
+        let incident = open(service, cause(roles)).await?;
+        events::store_for_service(ServiceEvent::Down, service, snapshot(), Some(&incident)).await?;
+    } else if service.recorded_status == Some(ServiceStatus::Down) {
+        let incident = resolve(service).await?;
+        events::store_for_service(ServiceEvent::Up, service, snapshot(), incident.as_ref()).await?;
+    }
+
+    match status {
+        ServiceStatus::Degraded => {
+            events::store_for_service(ServiceEvent::Degraded, service, snapshot(), None).await?;
+        }
+        ServiceStatus::AtRisk => {
+            events::store_for_service(ServiceEvent::AtRisk, service, snapshot(), None).await?;
+        }
+        ServiceStatus::Up
+            if matches!(
+                service.recorded_status,
+                Some(ServiceStatus::Degraded | ServiceStatus::AtRisk)
+            ) =>
+        {
+            events::store_for_service(ServiceEvent::Up, service, snapshot(), None).await?;
+        }
+        _ => {}
+    }
+
+    // Past the model, as this is no edit and must not look like one in `updated_at`...
+    let id = service.id;
+    db::query!("UPDATE services SET recorded_status = {status} WHERE id = {id}")
+        .update()
+        .await?;
+
+    Ok(())
+}
+
+async fn open(service: &Service, cause: String) -> laravel::Result<Incident> {
+    let now = laravel::now();
+    let latest = Incident::query()
+        .filter(Incident::service_id.eq(service.id))
+        .order_by(Incident::started_at.desc())
+        .order_by(Incident::id.desc())
+        .first()
+        .await?;
+    let may_continue = now.minus(REOPEN_MINUTES.minutes()).timestamp();
+
+    let incident = match latest {
+        Some(mut incident) if incident.resolved_at.is_none_or(|at| at >= may_continue) => {
+            update!(incident { resolved_at: None }).await?;
+            incident
+        }
+        _ => {
+            create!(Incident {
+                service_id: service.id,
+                cause,
+                started_at: now,
+            })
+            .await?
+        }
+    };
+
+    log(Event::ServiceDown, service, &incident).await?;
+
+    Ok(incident)
+}
+
+async fn resolve(service: &Service) -> laravel::Result<Option<Incident>> {
+    let open = Incident::query()
+        .filter(Incident::service_id.eq(service.id) & Incident::resolved_at.is_null())
+        .first()
+        .await?;
+    let Some(mut incident) = open else {
+        return Ok(None);
+    };
+
+    update!(incident {
+        resolved_at: laravel::now()
+    })
+    .await?;
+    log(Event::ServiceRecovered, service, &incident).await?;
+
+    Ok(Some(incident))
+}
+
+async fn log(event: Event, service: &Service, incident: &Incident) -> laravel::Result<()> {
+    logs::record(event)
+        .by_system()
+        .on(service)
+        .with("incident_id", incident.id)
+        .with("cause", &incident.cause)
+        .await?;
+
+    Ok(())
+}
+
+/// Names the roles that took the service down, such as "Database and Front door down".
+fn cause(roles: &[(&ServiceRole, RoleState)]) -> String {
+    let names: Vec<&str> = roles
+        .iter()
+        .filter(|(role, state)| role.impact == Impact::Critical && state.status == ServiceStatus::Down)
+        .map(|(role, _)| role.name.as_str())
+        .collect();
+
+    // A role's name can be singular or plural, so there is no verb...
+    match names.as_slice() {
+        [] => "The service is down".to_owned(),
+        [name] => format!("{name} down"),
+        [first @ .., last] => format!("{} and {last} down", first.join(", ")),
+    }
+}
+
+/// Makes the open incidents of the service's monitors part of the service's. One that was part of an earlier service
+/// incident stays there, so that one keeps its story.
+async fn adopt(service: &Service, incident: &Incident) -> laravel::Result<()> {
+    let ids: Vec<Uuid> = service
+        .roles
+        .iter()
+        .flat_map(|role| role.members.iter().map(|member| member.monitor_id))
+        .collect();
+
+    update!(Incident::query().filter(
+        Incident::monitor_id.is_in(ids) & Incident::resolved_at.is_null() & Incident::parent_incident_id.is_null()
+    ) {
+        parent_incident_id: Some(incident.id)
+    })
+    .await?;
+
+    Ok(())
+}
+
+/// What each open incident does to the services that need the one it is at, looked at on its own: trouble a service
+/// has itself does not hide that it was dragged along.
+async fn track_affected(services: &[Service], open: &HashMap<Uuid, Incident>, links: &[Link]) -> laravel::Result<()> {
+    let mut wanted: Vec<(Uuid, Uuid, ServiceStatus)> = Vec::new();
+
+    for (cause, incident) in open {
+        let alone = services
+            .iter()
+            .map(|service| match service.id == *cause {
+                true => (service.id, ServiceStatus::Down),
+                false => (service.id, ServiceStatus::Up),
+            })
+            .collect();
+
+        wanted.extend(
+            services::readings(&alone, links)
+                .into_iter()
+                .filter(|(_, reading)| reading.cause == Some(*cause))
+                .map(|(service_id, reading)| (incident.id, service_id, reading.status)),
+        );
+    }
+
+    let current = AffectedService::query()
+        .filter(AffectedService::ended_at.is_null())
+        .get()
+        .await?;
+
+    for mut row in current {
+        let position = wanted.iter().position(|(incident_id, service_id, status)| {
+            Some(*incident_id) == row.incident_id && *service_id == row.service_id && *status == row.status
+        });
+
+        match position {
+            Some(position) => {
+                wanted.swap_remove(position);
+            }
+            None => {
+                update!(row {
+                    ended_at: laravel::now()
+                })
+                .await?;
+            }
+        }
+    }
+
+    for (incident_id, service_id, status) in wanted {
+        create!(AffectedService {
+            incident_id: Some(incident_id),
+            service_id,
+            status,
+            started_at: laravel::now(),
+        })
+        .await?;
+    }
+
+    Ok(())
+}

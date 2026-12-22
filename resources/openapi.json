@@ -685,8 +685,8 @@
             "get": {
                 "tags": ["Incidents"],
                 "operationId": "listIncidents",
-                "summary": "List incidents of all monitors",
-                "description": "Newest first, one page at a time.",
+                "summary": "List incidents of all monitors and services",
+                "description": "Newest first, one page at a time. The incidents of monitors that are part of a service incident are listed too.",
                 "parameters": [
                     {
                         "$ref": "#/components/parameters/Open"
@@ -3156,17 +3156,56 @@
             },
             "Incident": {
                 "type": "object",
-                "required": ["id", "monitor_id", "cause", "started_at", "resolved_at"],
+                "description": "One stretch of downtime, of a monitor or of a service.",
+                "required": [
+                    "id",
+                    "monitor_id",
+                    "service_id",
+                    "parent_incident_id",
+                    "cause",
+                    "started_at",
+                    "resolved_at"
+                ],
                 "properties": {
                     "id": {
                         "$ref": "#/components/schemas/Id"
                     },
                     "monitor_id": {
-                        "$ref": "#/components/schemas/Id"
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Id"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The monitor that was down. `null` when the incident is a service's."
+                    },
+                    "service_id": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Id"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The service that was down through its own roles. `null` when the incident is a monitor's."
+                    },
+                    "parent_incident_id": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Id"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The service incident that a monitor's incident is part of, if any."
                     },
                     "cause": {
                         "type": ["string", "null"],
-                        "description": "The message of the check that marked the monitor down."
+                        "description": "The message of the check that marked the monitor down, or the roles that took the service down."
                     },
                     "started_at": {
                         "$ref": "#/components/schemas/Timestamp"
@@ -3180,7 +3219,7 @@
                                 "type": "null"
                             }
                         ],
-                        "description": "`null` while the monitor is still down."
+                        "description": "`null` while the monitor or service is still down."
                     }
                 }
             },
@@ -4193,6 +4232,8 @@
                     "cause",
                     "depends_on",
                     "used_by",
+                    "uptime",
+                    "measured_since",
                     "paused",
                     "environments",
                     "roles",
@@ -4235,6 +4276,16 @@
                         "type": "array",
                         "description": "The services that need this one.",
                         "items": { "$ref": "#/components/schemas/ServiceNeighbour" }
+                    },
+                    "uptime": {
+                        "type": ["number", "null"],
+                        "minimum": 0,
+                        "maximum": 1,
+                        "description": "The share of the last 30 days that the service was not down, by its own roles or because of a service it depends on."
+                    },
+                    "measured_since": {
+                        "$ref": "#/components/schemas/Timestamp",
+                        "description": "Since when its uptime is measured. Time before this is left out."
                     },
                     "paused": {
                         "type": "boolean",

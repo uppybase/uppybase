@@ -13,6 +13,11 @@ pub struct Service {
     pub id: Uuid,
     pub name: String,
     pub group_id: Option<Uuid>,
+    /// Since when its incidents are recorded, which is where its uptime starts.
+    pub measured_since: Timestamp,
+    /// How it stood when that was last recorded. What people see is worked out when it is read.
+    #[serde(skip)]
+    pub recorded_status: Option<ServiceStatus>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -174,7 +179,7 @@ impl Requirement {
 }
 
 /// How a service or one of its roles reads, ordered from least to most alarming.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum ServiceStatus {
     Pending,
@@ -195,6 +200,7 @@ impl ServiceFactory {
     fn definition(_fake: &mut Faker) -> impl IntoCreate<Service> {
         create!(Service {
             name: laravel::str::random(12).to_lowercase(),
+            measured_since: laravel::now(),
         })
     }
 }

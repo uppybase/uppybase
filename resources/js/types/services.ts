@@ -57,6 +57,10 @@ export interface ServiceSummary {
     cause: { id: string; name: string } | null;
     depends_on: ServiceNeighbour[];
     used_by: ServiceNeighbour[];
+    /** The share of the last 30 days that it was not down, from 0 to 1. */
+    uptime: number | null;
+    /** Since when its uptime is measured. */
+    measured_since: string;
     paused: boolean;
     environments: string[];
     roles: ServiceRole[];

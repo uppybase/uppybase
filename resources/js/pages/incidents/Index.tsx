@@ -1,7 +1,7 @@
 import { Time } from '@/components/time';
 import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router } from '@inertiajs/react';
-import { CalendarRange, CircleCheck, Activity, Download } from 'lucide-react';
+import { Activity, Boxes, CalendarRange, CircleCheck, Download } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { FilterMenu, inPlace } from '@/components/monitor-filters';
@@ -15,8 +15,11 @@ import type { IncidentSummary } from '@/types';
 
 type Period = '7d' | '30d' | '90d';
 
+/** A service incident also names the monitors that went down with it. */
+type ListedIncident = IncidentSummary & { monitors: string[] };
+
 interface Props {
-    incidents: IncidentSummary[];
+    incidents: ListedIncident[];
     /** Whether only unresolved incidents are listed. */
     open: boolean;
     openCount: number;
@@ -159,11 +162,17 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                                         href={`/incidents/${incident.id}`}
                                         className="truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline"
                                     >
-                                        {incident.monitor?.name ?? incident.cause ?? t('incidents.unknown')}
+                                        {incident.monitor?.name ?? incident.service?.name ?? t('incidents.unknown')}
                                     </Link>
+                                    {incident.service && <ServiceMark />}
                                 </div>
-                                <span className="truncate text-muted-foreground">
-                                    {incident.cause ?? t('incidents.unknown')}
+                                <span className="grid min-w-0 text-muted-foreground">
+                                    <span className="truncate">{incident.cause ?? t('incidents.unknown')}</span>
+                                    {incident.monitors.length > 0 && (
+                                        <span className="truncate text-xs text-subtle">
+                                            {t('incidents.includes', { monitors: incident.monitors.join(', ') })}
+                                        </span>
+                                    )}
                                 </span>
                                 <Time value={incident.started_at} className="font-mono text-xs text-muted-foreground" />
                                 <span className="font-mono text-xs md:text-right">
@@ -200,6 +209,15 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                 </div>
             )}
         </>
+    );
+}
+
+/** Tells a service apart from a monitor by the same name. */
+function ServiceMark() {
+    return (
+        <span className="inline-flex shrink-0 items-center gap-1 text-xs text-subtle">
+            <Boxes className="size-3.5" aria-hidden="true" /> {t('incidents.service')}
+        </span>
     );
 }
 

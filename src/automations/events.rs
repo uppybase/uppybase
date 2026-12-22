@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::automations::scope;
 use crate::automations::subject::Subject;
 use crate::jobs::MatchFlows;
-use crate::models::{Incident, Monitor, ProbeKind, RecordedEvent};
+use crate::models::{Incident, Monitor, ProbeKind, RecordedEvent, RoleKind, Service, ServiceStatus};
 
 /// The events flows can start on. More kinds of event may be recorded than are listed here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -44,6 +44,26 @@ impl EventType {
     }
 }
 
+/// What can happen to a service. These are kept as history; no flow starts on them yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceEvent {
+    Down,
+    Up,
+    Degraded,
+    AtRisk,
+}
+
+impl ServiceEvent {
+    pub fn name(self) -> &'static str {
+        match self {
+            ServiceEvent::Down => "service.down",
+            ServiceEvent::Up => "service.up",
+            ServiceEvent::Degraded => "service.degraded",
+            ServiceEvent::AtRisk => "service.at_risk",
+        }
+    }
+}
+
 /// What an event keeps of the moment it happened, so its messages read the same after the monitor changes.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Payload {
@@ -53,6 +73,23 @@ pub struct Payload {
     pub incident: Option<IncidentSnapshot>,
     #[serde(default)]
     pub certificate: Option<CertificateSnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<ServiceSnapshot>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ServiceSnapshot {
+    pub name: String,
+    pub status: ServiceStatus,
+    pub roles: Vec<RoleSnapshot>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RoleSnapshot {
+    pub name: String,
+    pub kind: RoleKind,
+    pub external: bool,
+    pub status: ServiceStatus,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -67,6 +104,16 @@ pub struct IncidentSnapshot {
     pub cause: Option<String>,
     pub started_at: Timestamp,
     pub resolved_at: Option<Timestamp>,
+}
+
+impl From<&Incident> for IncidentSnapshot {
+    fn from(incident: &Incident) -> Self {
+        Self {
+            cause: incident.cause.clone(),
+            started_at: incident.started_at,
+            resolved_at: incident.resolved_at,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -102,15 +149,12 @@ pub async fn store(event: EventType, monitor: &Monitor, incident: Option<&Incide
             kind: monitor.probe.kind(),
             target: monitor.probe.target(),
         }),
-        incident: incident.map(|incident| IncidentSnapshot {
-            cause: incident.cause.clone(),
-            started_at: incident.started_at,
-            resolved_at: incident.resolved_at,
-        }),
+        incident: incident.map(IncidentSnapshot::from),
         certificate: monitor
             .certificate_expires_at
             .filter(|_| matches!(event, EventType::CertificateExpiring | EventType::CertificateRenewed))
             .map(|expires_at| CertificateSnapshot { expires_at }),
+        service: None,
     };
 
     create!(RecordedEvent {
@@ -119,6 +163,31 @@ pub async fn store(event: EventType, monitor: &Monitor, incident: Option<&Incide
         subject_type: Subject::MONITOR,
         subject_id: Some(monitor.id),
         monitor_id: Some(monitor.id),
+        incident_id: incident.map(|incident| incident.id),
+        payload: serde_json::to_value(payload)?,
+        occurred_at: laravel::now(),
+    })
+    .await
+}
+
+/// Stores what happened to a service, inside the transaction that writes the change itself.
+pub async fn store_for_service(
+    event: ServiceEvent,
+    service: &Service,
+    snapshot: ServiceSnapshot,
+    incident: Option<&Incident>,
+) -> laravel::Result<RecordedEvent> {
+    let payload = Payload {
+        incident: incident.map(IncidentSnapshot::from),
+        service: Some(snapshot),
+        ..Payload::default()
+    };
+
+    create!(RecordedEvent {
+        team_id: scope::team_id(),
+        kind: event.name(),
+        subject_type: Subject::SERVICE,
+        subject_id: Some(service.id),
         incident_id: incident.map(|incident| incident.id),
         payload: serde_json::to_value(payload)?,
         occurred_at: laravel::now(),
@@ -151,6 +220,7 @@ pub async fn sample(event: EventType, monitor: &Monitor) -> laravel::Result<Reco
         }),
         incident,
         certificate: certificate.map(|expires_at| CertificateSnapshot { expires_at }),
+        service: None,
     };
 
     create!(RecordedEvent {

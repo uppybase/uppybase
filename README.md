@@ -46,8 +46,10 @@ A service bundles the monitors that keep one thing running, so you see whether t
 - **Critical or supporting**: a critical role that is down takes the service down, a supporting one only makes it **degraded**.
 - **Dependencies between services**: say that the webshop needs the database. When the database goes down, the webshop reads as down *because of* the database, also through several steps, so you see where to look.
 - **One place to act**: see which role is in trouble, check every monitor again, pause the service or plan maintenance for it.
+- **One incident per outage**: a service that goes down gets one incident, with a timeline of the monitors that failed and the other services it dragged along.
+- **Uptime per service**, counted from those incidents and from outages elsewhere that took it down.
 
-A service shows a status. Incidents, uptime and alerts are still per monitor.
+Alerts are still per monitor.
 
 ### Alerts
 

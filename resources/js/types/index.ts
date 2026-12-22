@@ -198,9 +198,10 @@ export interface Incident {
     resolved_at: string | null;
 }
 
-/** An incident together with the monitor it happened on, if it is about one monitor. */
+/** An incident together with the monitor or the service it happened to; the other one is null. */
 export interface IncidentSummary extends Incident {
     monitor: Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target' | 'paused'> | null;
+    service: { id: string; name: string } | null;
 }
 
 /** One step in the story of an incident, oldest first. */
@@ -218,7 +219,24 @@ export type TimelineStep =
           /** Why the channel could not be reached; only admins get it. */
           error: string | null;
       }
-    | { kind: 'recovered'; at: string };
+    | { kind: 'recovered'; at: string }
+    /** Only in a service incident: one of its monitors went down or came back. */
+    | {
+          kind: 'monitor';
+          at: string;
+          incident_id: string;
+          name: string;
+          recovered: boolean;
+          cause: string | null;
+      }
+    /** Only in a service incident: another service was dragged along, or no longer is. */
+    | {
+          kind: 'affected';
+          at: string;
+          service: { id: string; name: string };
+          status: 'down' | 'degraded';
+          ended: boolean;
+      };
 
 export interface MonitorSettings {
     timeout_seconds: number;

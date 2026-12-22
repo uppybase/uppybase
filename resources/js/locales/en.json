@@ -1103,6 +1103,8 @@
             "more": "{count} more monitors are out."
         },
         "stats": {
+            "uptime": "Uptime, 30 days",
+            "since": "since {date}",
             "working": "Monitors working",
             "workingValue": "{working} of {total}",
             "incidents": "Open incidents",
@@ -1602,16 +1604,18 @@
     "incidents": {
         "title": "Incidents",
         "description": "Every stretch of downtime, newest first.",
+        "service": "Service",
+        "includes": "With {monitors}",
         "all": "All",
         "open": "Open",
         "filter": "Show",
         "empty": {
             "title": "No incidents",
-            "description": "Downtime shows up here from the moment a monitor goes down.",
+            "description": "Downtime shows up here from the moment a monitor or a service goes down.",
             "open": "Nothing is down right now."
         },
         "columns": {
-            "monitor": "Monitor",
+            "monitor": "Monitor or service",
             "cause": "Cause",
             "started": "Started",
             "duration": "Duration"
@@ -1649,6 +1653,13 @@
                 "failed": "Failed"
             },
             "monitor": "View monitor",
+            "service": "View service",
+            "partOf": "Part of the incident at",
+            "affected": "Also affected",
+            "affectedAs": {
+                "down": "Down because of this",
+                "degraded": "Degraded because of this"
+            },
             "stillDown": "Still down",
             "timeline": {
                 "title": "Timeline",
@@ -1660,6 +1671,17 @@
                 "ongoing": "Still down",
                 "ongoingFor": "Down for {duration} so far",
                 "noAlerts": "No alerts were recorded for this incident.",
+                "alertsPerMonitor": "Alerts are sent per monitor. Open a monitor's incident to see them.",
+                "monitorDown": "{name} went down",
+                "monitorUp": "{name} recovered",
+                "affected": {
+                    "down": "{name} went down because of this",
+                    "degraded": "{name} became degraded because of this"
+                },
+                "released": {
+                    "down": "{name} is no longer down because of this",
+                    "degraded": "{name} is no longer degraded because of this"
+                },
                 "queued": {
                     "alert": "Alert to {channel} is being sent",
                     "reminder": "Reminder to {channel} is being sent",
@@ -1911,6 +1933,8 @@
                 "resumed": "Resumed group {subject}"
             },
             "service": {
+                "down": "{subject} went down",
+                "recovered": "{subject} recovered",
                 "created": "Created service {subject}",
                 "updated": "Changed service {subject}",
                 "deleted": "Deleted service {subject}",

@@ -8,10 +8,13 @@ use serde::Serialize;
 
 use crate::actions::groups;
 use crate::actions::maintenance::Maintenance;
+use crate::actions::uptime;
 use crate::models::{
     DisplayStatus, Impact, Monitor, Requirement, RoleKind, Service, ServiceDependency, ServiceRole, ServiceRoleMember,
     ServiceStatus,
 };
+
+const UPTIME_DAYS: i64 = 30;
 
 /// Everything a person or API client chooses about a service.
 pub struct ServiceSettings {
@@ -53,6 +56,7 @@ pub async fn create(settings: ServiceSettings) -> laravel::Result<Service> {
     let service = create!(Service {
         name: settings.name.trim(),
         group_id: groups::resolve(settings.group.as_deref()).await?,
+        measured_since: laravel::now(),
     })
     .await?;
 
@@ -153,6 +157,13 @@ pub async fn by_monitor() -> laravel::Result<HashMap<Uuid, ServiceRef>> {
                 .map(move |member| (member.monitor_id, service.clone()))
         })
         .collect())
+}
+
+pub async fn has_monitor(monitor_id: Uuid) -> laravel::Result<bool> {
+    ServiceRoleMember::query()
+        .filter(ServiceRoleMember::monitor_id.eq(monitor_id))
+        .exists()
+        .await
 }
 
 /// The ids of the monitors that play a role in the service, each once.
@@ -384,7 +395,7 @@ async fn depend(service: &Service, dependencies: Vec<DependencySettings>) -> lar
     Ok(())
 }
 
-async fn links() -> laravel::Result<Vec<Link>> {
+pub async fn links() -> laravel::Result<Vec<Link>> {
     let dependencies = ServiceDependency::all().await?;
 
     Ok(dependencies
@@ -625,6 +636,7 @@ pub struct Overview {
     pub services: Vec<Service>,
     links: Vec<Link>,
     readings: HashMap<Uuid, Reading>,
+    uptimes: HashMap<Uuid, f64>,
 }
 
 pub async fn overview(maintenance: &Maintenance) -> laravel::Result<Overview> {
@@ -643,15 +655,22 @@ pub async fn overview(maintenance: &Maintenance) -> laravel::Result<Overview> {
     // By name, so the same service is named as the cause on every read.
     links.sort_by_cached_key(|link| name_of(link.depends_on));
     let readings = readings(&own, &links);
+    let uptimes = uptime::of_services(&services, UPTIME_DAYS).await?;
 
     Ok(Overview {
         services,
         links,
         readings,
+        uptimes,
     })
 }
 
 impl Overview {
+    /// The share of the last 30 days that the service was not down, from 0 to 1.
+    pub fn uptime(&self, id: Uuid) -> Option<f64> {
+        self.uptimes.get(&id).copied()
+    }
+
     pub fn service(&self, id: Uuid) -> Option<&Service> {
         self.services.iter().find(|service| service.id == id)
     }
