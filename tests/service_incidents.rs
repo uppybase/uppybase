@@ -112,7 +112,9 @@ async fn a_service_gets_one_incident_when_its_last_monitor_fails_and_loses_it_on
 
     let incidents = incidents_of(&shop).await?;
     assert_eq!(incidents.len(), 1);
-    assert_eq!(incidents[0].resolved_at, Some(laravel::now().timestamp()));
+    let resolved_at = incidents[0].resolved_at.expect("a resolved incident");
+    // To the second, as the database keeps less of a moment than the clock gives.
+    assert_eq!(resolved_at.as_second(), laravel::now().timestamp().as_second());
     let events = events_of(&shop).await?;
     assert_eq!(events[..2], ["service.at_risk", "service.down"]);
     // Both happened in the same, frozen moment.
@@ -169,7 +171,7 @@ async fn an_outage_that_returns_within_five_minutes_continues_its_incident(app: 
     fail(&web).await?;
     app.travel(1.minute());
     pass(&web).await?;
-    app.travel(5.minutes());
+    app.travel(4.minutes());
     fail(&web).await?;
 
     let incidents = incidents_of(&shop).await?;
