@@ -18,6 +18,8 @@ Until the move is closed, the two servers keep the pairing code and the old one 
 
 The new server keeps `link.json` ([0022](0022-a-server-that-copies-keeps-the-move-in-files.md)) after taking over, marked as arrived, and accepts a passed-on heartbeat only with a valid signature.
 
+**Where things are passed on to** is an address the person moving gives at the takeover, `APP_URL` of the new server unless they say otherwise. It cannot be the name of the installation, which still points to the old server. Before the old server stops, it calls that address (`/api/move/reach`, then `/api/move/arrival` there) and the takeover only goes on when the server that waits to take over answers. Without this check, an address that leads back to the old server had it answer its own heartbeats with 200 and record them where nobody looks. For the same reason a server that was left never accepts a passed-on heartbeat, and a page request that was passed on once is not passed on again. The new server answers on the address it took over on until the move is closed, also after `APP_URL` changed to the installation's name. A person whose new server cannot be reached from the old one at all can take over without passing on.
+
 Routes under `/api/move/` are answered on any host name, like heartbeats already were ([0007](0007-custom-domains-behind-the-proxy.md)): the servers find each other on whatever name reaches them and prove who they are by signing. That is also how the new server shows where each name of the installation points: it asks at that name who answers (`/api/move/arrival`), and only a server holding the pairing code can say.
 
 Passing on ends when an admin closes the move on either server, which tells the other one, or by itself after 30 days. Closing removes the pairing code on both.
@@ -26,6 +28,7 @@ Passing on ends when an admin closes the move on either server, which tells the 
 
 - A move no longer causes false alarms for heartbeat monitors while DNS changes, as long as the old server keeps running and can reach the new one.
 - The pairing code now lives longer than the move itself: up to 30 days after the takeover, encrypted with `APP_KEY` on both servers. After the takeover it no longer opens the routes that hand out the dump, the key or the secrets; it only signs what is passed on.
+- The new server needs an address of its own that the old server can reach, for as long as things are passed on. A move to a server that only the installation's name leads to passes nothing on.
 - The old server must stay switched on until DNS has changed. The page of the new server shows per name who answers, and says when the old one can go.
 - A page that is passed on holds the links the new server builds from its own `APP_URL`, which is why `APP_URL` is set to the old address once DNS points there.
 - A third middleware runs on every request for a heartbeat, a status page or the API. On a server that is not retired it costs one read of the role.

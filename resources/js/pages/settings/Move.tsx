@@ -61,7 +61,7 @@ interface Props {
 export default function Move(props: Props) {
     // A server that copies from another shows what it can do with that copy, and nothing about leaving.
     if (props.copies_from) {
-        return <Destination from={props.copies_from} last={props.progress} />;
+        return <Destination from={props.copies_from} last={props.progress} address={props.address} />;
     }
 
     return props.took_over_from ? <Arrived from={props.took_over_from} /> : <Origin {...props} />;
@@ -117,7 +117,7 @@ function Origin({ server_move, passes_on_until, role, address, confirms_with_cod
     );
 }
 
-function Destination({ from, last }: { from: string; last: Run | null }) {
+function Destination({ from, last, address }: { from: string; last: Run | null; address: string }) {
     const host = URL.canParse(from) ? new URL(from).host : from;
     // Set while this page follows a run. The page's own props are not asked again meanwhile,
     // because the tables behind them are being replaced.
@@ -133,11 +133,11 @@ function Destination({ from, last }: { from: string; last: Run | null }) {
         }
     }, [tookOverNow]);
 
-    async function start(what: 'copy' | 'takeover') {
+    async function copyAgain() {
         setFailed(false);
 
         try {
-            const response = await fetch(`/settings/move/${what}`, {
+            const response = await fetch('/settings/move/copy', {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: { Accept: 'application/json', 'X-XSRF-TOKEN': xsrfToken() },
@@ -205,30 +205,8 @@ function Destination({ from, last }: { from: string; last: Run | null }) {
                     </p>
                 )}
                 <div className="flex flex-wrap gap-2">
-                    <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                            <Button>
-                                <Truck /> {t('move.destination.takeOver')}
-                            </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                            <AlertDialogHeader>
-                                <AlertDialogTitle>
-                                    {t('move.destination.takeOverTitle', { from: host })}
-                                </AlertDialogTitle>
-                                <AlertDialogDescription>
-                                    {t('move.destination.takeOverDescription', { from: host })}
-                                </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                                <AlertDialogCancel>{t('move.destination.keep')}</AlertDialogCancel>
-                                <AlertDialogAction onClick={() => void start('takeover')}>
-                                    {t('move.destination.takeOverSubmit')}
-                                </AlertDialogAction>
-                            </AlertDialogFooter>
-                        </AlertDialogContent>
-                    </AlertDialog>
-                    <Button variant="outline" onClick={() => void start('copy')}>
+                    <TakeOver host={host} address={address} onStarted={() => setWatching(true)} />
+                    <Button variant="outline" onClick={() => void copyAgain()}>
                         {t('move.destination.copyAgain')}
                     </Button>
                 </div>
@@ -236,6 +214,109 @@ function Destination({ from, last }: { from: string; last: Run | null }) {
             <Rehearsal />
             <Cancel handedOver={false} />
         </SettingsLayout>
+    );
+}
+
+/**
+ * Asks where the old server reaches this one before anything stops: that address is where it sends
+ * what still arrives there, and one that leads back to the old server would lose heartbeats.
+ */
+function TakeOver({ host, address, onStarted }: { host: string; address: string; onStarted: () => void }) {
+    const [open, setOpen] = useState(false);
+    const [reachedAt, setReachedAt] = useState(address);
+    const [error, setError] = useState<string>();
+    const [notReached, setNotReached] = useState(false);
+    const [processing, setProcessing] = useState(false);
+
+    async function start(withoutPassingOn: boolean) {
+        setProcessing(true);
+        setError(undefined);
+
+        try {
+            const response = await fetch('/settings/move/takeover', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-XSRF-TOKEN': xsrfToken(),
+                },
+                body: JSON.stringify({ address: reachedAt, without_passing_on: withoutPassingOn }),
+            });
+
+            // 409: a run is underway already, started from another tab or the terminal. Follow that one.
+            if (response.ok || response.status === 409) {
+                setOpen(false);
+                onStarted();
+            } else if (response.status === 422) {
+                const invalid = ((await response.json()) as { errors?: Record<string, string[]> }).errors ?? {};
+                setError(invalid.address?.[0] ?? t('move.destination.failed'));
+                setNotReached(true);
+            } else {
+                setError(t('move.destination.failed'));
+            }
+        } catch {
+            setError(t('move.destination.failed'));
+        } finally {
+            setProcessing(false);
+        }
+    }
+
+    function submit(event: FormEvent) {
+        event.preventDefault();
+        void start(false);
+    }
+
+    return (
+        <Dialog open={open} onOpenChange={setOpen}>
+            <DialogTrigger asChild>
+                <Button>
+                    <Truck /> {t('move.destination.takeOver')}
+                </Button>
+            </DialogTrigger>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>{t('move.destination.takeOverTitle', { from: host })}</DialogTitle>
+                    <DialogDescription>{t('move.destination.takeOverDescription', { from: host })}</DialogDescription>
+                </DialogHeader>
+                <form onSubmit={submit} className="grid gap-5">
+                    <Field
+                        name="address"
+                        type="url"
+                        label={t('move.destination.address')}
+                        hint={t('move.destination.addressHint', { from: host })}
+                        value={reachedAt}
+                        error={error}
+                        onChange={(event) => setReachedAt(event.target.value)}
+                        className="font-mono"
+                        required
+                    />
+                    {notReached && (
+                        <p className="text-sm text-muted-foreground">
+                            {t('move.destination.withoutPassingOnHint', { from: host })}{' '}
+                            <button
+                                type="button"
+                                className="underline underline-offset-4 hover:text-foreground"
+                                disabled={processing}
+                                onClick={() => void start(true)}
+                            >
+                                {t('move.destination.withoutPassingOn')}
+                            </button>
+                        </p>
+                    )}
+                    <DialogFooter>
+                        <DialogClose asChild>
+                            <Button type="button" variant="ghost">
+                                {t('move.destination.keep')}
+                            </Button>
+                        </DialogClose>
+                        <Button type="submit" disabled={processing}>
+                            {t('move.destination.takeOverSubmit')}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
     );
 }
 

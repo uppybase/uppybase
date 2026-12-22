@@ -39,7 +39,7 @@ async fn a_published_page_is_public_and_hides_internals(app: Application) -> lar
         .missing("status.incidents.0.cause");
     response
         .assert_dont_see("Internal")
-        .assert_dont_see("503")
+        .assert_dont_see("Unexpected status")
         .assert_dont_see("example.com");
 
     Ok(())

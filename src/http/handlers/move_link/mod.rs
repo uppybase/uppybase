@@ -11,4 +11,5 @@ pub mod handover;
 pub mod heartbeat;
 pub mod key;
 pub mod manifest;
+pub mod reach;
 pub mod secrets;

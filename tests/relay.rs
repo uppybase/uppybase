@@ -427,3 +427,144 @@ async fn passing_on_ends_by_itself_after_thirty_days(app: Application) -> larave
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_old_server_tries_the_address_it_will_pass_things_on_to(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let (_, code) = moves::prepare(&admin).await?.expect("a move can be prepared");
+    let keys = Keys::from_code(&code).unwrap();
+    let says = |role: &str| client::response().body(keys.seal(json!({ "role": role }).to_string().as_bytes()));
+    let _http = client::fake()
+        .with("192.0.2.10:8000/api/move/arrival", says("standby"))
+        // An address that leads back to this server: it works, so it is not the one that waits.
+        .with("192.0.2.20:8000/api/move/arrival", says("active"))
+        .with("192.0.2.30:8000/api/move/arrival", 404);
+    signed(&app, "manifest", &code, b"{}".to_vec()).await.assert_ok();
+
+    for (address, reached) in [
+        (OTHER, true),
+        ("http://192.0.2.20:8000", false),
+        ("http://192.0.2.30:8000", false),
+        ("192.0.2.10:8000", false),
+    ] {
+        let body = json!({ "address": address }).to_string().into_bytes();
+        let response = signed(&app, "reach", &code, body).await;
+
+        response.assert_ok();
+        assert_eq!(opened(&response, &code)["reached"], reached, "{address}");
+    }
+
+    signed(&app, "reach", &move_channel::new_code(), b"{}".to_vec())
+        .await
+        .assert_not_found();
+
+    Ok(())
+}
+
+/// Pairs this server with [`OTHER`], which answers `reached` when asked to try an address.
+async fn paired(reached: bool) -> laravel::Result<(Link, HttpFake)> {
+    let code = move_channel::new_code();
+    let keys = Keys::from_code(&code).unwrap();
+    let sealed = |answer: Value| client::response().body(keys.seal(answer.to_string().as_bytes()));
+    let http = client::fake()
+        .with(
+            "192.0.2.10:8000/api/move/manifest",
+            sealed(json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "postgres": 14,
+                "database_bytes": 4096,
+                "address": OTHER,
+                "settings": {},
+                "domains": [],
+                "caller": "203.0.113.9",
+            })),
+        )
+        .with("192.0.2.10:8000/api/move/reach", sealed(json!({ "reached": reached })));
+    let (link, _) = takeover::connect(OTHER, &code, false).await?;
+
+    Ok((link, http))
+}
+
+#[laravel::test]
+async fn nothing_is_taken_over_while_the_old_server_cannot_reach_this_one(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let (_, http) = paired(false).await?;
+    let admin = User::factory().create().await?;
+
+    app.post("/settings/move/takeover")
+        .json(json!({ "address": "http://localhost:8000" }))
+        .acting_as(&admin)
+        .await
+        .assert_invalid(&["address"]);
+    app.post("/settings/move/takeover")
+        .json(json!({ "address": "new.example.com" }))
+        .acting_as(&admin)
+        .await
+        .assert_invalid(&["address"]);
+
+    http.assert_sent(|request| {
+        request.url().ends_with("/api/move/reach") && request.data()["address"] == "http://localhost:8000"
+    });
+    assert_eq!(asked(&http, "handover"), 0);
+    assert!(Link::current().await?.is_some());
+    assert!(takeover::Progress::current().await?.is_none());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_address_the_old_server_reaches_is_the_one_it_is_given(_app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let (link, _http) = paired(true).await?;
+
+    assert_eq!(
+        takeover::ensure_reached_at(&link, " http://203.0.113.9:8000/ ").await?,
+        "http://203.0.113.9:8000"
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_server_that_was_left_takes_nothing_that_is_passed_on(app: Application) -> laravel::Result<()> {
+    let _tools = postgres_tools();
+    let monitor = Monitor::factory().push().create().await?;
+    let code = left(&app).await?;
+    let keys = Keys::from_code(&code).unwrap();
+    let http = client::fake();
+
+    // What an address that leads back here would bring: its own heartbeat, and its own page request.
+    let heartbeat = keys.seal(json!({ "token": monitor.push_token }).to_string().as_bytes());
+    signed(&app, "heartbeat", &code, heartbeat).await.assert_not_found();
+    assert_eq!(CheckResult::query().count().await?, 0);
+
+    app.get("/status/no-such-page")
+        .header(relay::PASSED_ON, "1")
+        .await
+        .assert_not_found();
+    http.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_new_server_answers_on_the_address_it_took_over_on(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
+    let _tools = postgres_tools();
+
+    app.get("/login")
+        .header("host", "new.example.com")
+        .await
+        .assert_status(400);
+
+    arrived().await?;
+    User::factory().create().await?;
+
+    app.get("/login").header("host", "new.example.com").await.assert_ok();
+    app.get("/login")
+        .header("host", "other.example.com")
+        .await
+        .assert_status(400);
+
+    Ok(())
+}

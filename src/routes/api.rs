@@ -37,6 +37,7 @@ pub fn routes(route: &mut Router) {
             route.post("/key", move_link::key::store);
             route.post("/secrets", move_link::secrets::store);
             route.post("/dump", move_link::dump::store);
+            route.post("/reach", move_link::reach::store);
             route.post("/handover", move_link::handover::store);
             route.post("/completion", move_link::completion::store);
             route.post("/cancellation", move_link::cancellation::store);

@@ -89,7 +89,10 @@ pub async fn pass_on_after_a_move(request: Request, next: Next) -> laravel::Resu
     let is_api = path.starts_with("/api/v1/");
     let is_page = is_read && path.starts_with("/status/");
 
-    if !(is_heartbeat || is_api || is_page) {
+    // A page the other server asked for on behalf of a visitor is answered here, whatever the addresses say.
+    let is_passed_on = request.header(relay::PASSED_ON).is_some();
+
+    if !(is_heartbeat || is_api || is_page) || is_passed_on {
         return Ok(next.run(request).await);
     }
     let Some(destination) = relay::destination().await? else {

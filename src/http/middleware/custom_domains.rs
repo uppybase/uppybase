@@ -3,6 +3,7 @@ use laravel::axum::http::Uri;
 use laravel::http::{Method, Next, StatusCode, header, middleware};
 use laravel::prelude::*;
 
+use crate::actions::takeover;
 use crate::models::StatusPage;
 
 /// Public files a status page loads from its own host.
@@ -30,11 +31,21 @@ pub async fn serve_custom_domains(request: Request, next: Next) -> laravel::Resu
     }
 
     match StatusPage::custom_domains().await?.remove(&host) {
-        Some(Some(slug)) => serve_status_page(request, next, &slug).await,
-        Some(None) => Err(laravel::abort(404)),
-        None if is_subdomain(&host, &app_host) || config.app.env.is_local() => Ok(next.run(request).await),
-        None => Ok(unknown_host(&host, &config.app.url)),
+        Some(Some(slug)) => return serve_status_page(request, next, &slug).await,
+        Some(None) => return Err(laravel::abort(404)),
+        None => {}
     }
+
+    // After a move the old server still sends visitors' pages to the address this one took over on.
+    let is_known = is_subdomain(&host, &app_host)
+        || config.app.env.is_local()
+        || takeover::announced_host().await?.as_deref() == Some(host.as_str());
+
+    Ok(if is_known {
+        next.run(request).await
+    } else {
+        unknown_host(&host, &config.app.url)
+    })
 }
 
 /// Opening the app on an address other than `APP_URL` is the usual first-run mistake, so the answer says

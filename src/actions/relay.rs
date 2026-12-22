@@ -88,6 +88,9 @@ pub fn passes_on_until(server_move: &ServerMove) -> Option<laravel::time::Timest
     laravel::time::Timestamp::from_second(ended.as_second() + RELAY_DAYS * 86_400).ok()
 }
 
+/// Marks a page request that a server passes on, so it is never passed on a second time.
+pub const PASSED_ON: &str = "x-move-passed-on";
+
 /// What became of a heartbeat that was passed on.
 #[derive(Debug, PartialEq)]
 pub enum Passed {
@@ -184,7 +187,9 @@ pub async fn page(destination: &Destination, request: &Request) -> laravel::Resu
         return Ok(page);
     }
 
-    let mut asking = client::get(format!("{}{path}", destination.address)).timeout(10.seconds());
+    let mut asking = client::get(format!("{}{path}", destination.address))
+        .header(PASSED_ON, "1")
+        .timeout(10.seconds());
     for (name, value) in headers {
         asking = asking.header(name, value);
     }
@@ -207,11 +212,28 @@ pub async fn page(destination: &Destination, request: &Request) -> laravel::Resu
     Ok(page)
 }
 
-/// The keys of the server on the other side of a move that is done and not closed, whichever of
-/// the two this server is.
-async fn peer_keys() -> laravel::Result<Option<Keys>> {
-    if let Some(link) = Link::arrived().await? {
+/// Which server of a move a request may come from.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Peer {
+    /// The other server of a move that is done and not closed, whichever of the two this one is.
+    Either,
+    /// The server this one took over from. A server that was left takes nothing that is passed
+    /// on, or a wrong address would have it answer its own heartbeats.
+    Left,
+    /// The other server of a move, done or not.
+    Paired,
+}
+
+async fn peer_keys(peer: Peer) -> laravel::Result<Option<Keys>> {
+    let link = match peer {
+        Peer::Paired => Link::paired().await?,
+        Peer::Either | Peer::Left => Link::arrived().await?,
+    };
+    if let Some(link) = link {
         return Ok(link.keys().ok());
+    }
+    if peer == Peer::Left {
+        return Ok(None);
     }
 
     Ok(destination().await?.map(|destination| destination.keys))
@@ -219,8 +241,8 @@ async fn peer_keys() -> laravel::Result<Option<Keys>> {
 
 /// Proves that a request comes from the other server of this move. Anything else gets the same
 /// answer as when there is no move.
-pub async fn authenticate(request: &Request) -> laravel::Result<Keys> {
-    let Some(keys) = peer_keys().await? else {
+pub async fn authenticate(request: &Request, peer: Peer) -> laravel::Result<Keys> {
+    let Some(keys) = peer_keys(peer).await? else {
         laravel::abort!(404);
     };
     let Some(moment) = moves::signed_at(&keys, request) else {
@@ -299,6 +321,15 @@ async fn arrival(keys: &Keys, name: String, ways: Vec<String>, is_status_page: b
 }
 
 async fn who_answers(keys: &Keys, address: &str) -> Option<Answers> {
+    match role_at(keys, address).await?.as_str() {
+        "active" => Some(Answers::Here),
+        "retired" => Some(Answers::There),
+        _ => None,
+    }
+}
+
+/// The role of the server that answers at an address, if it holds the pairing code.
+async fn role_at(keys: &Keys, address: &str) -> Option<String> {
     let response = signed(address, keys, "arrival", b"{}".to_vec())
         .timeout(8.seconds())
         .await
@@ -306,11 +337,15 @@ async fn who_answers(keys: &Keys, address: &str) -> Option<Answers> {
     let opened = keys.open(response.bytes()).ok()?;
     let answer: Value = serde_json::from_slice(&opened).ok()?;
 
-    match answer["role"].as_str()? {
-        "active" => Some(Answers::Here),
-        "retired" => Some(Answers::There),
-        _ => None,
-    }
+    answer["role"].as_str().map(str::to_owned)
+}
+
+/// Whether the server that waits to take over answers at an address. This server asks before it
+/// hands its work over, because that address is where it passes things on afterwards.
+pub async fn reaches(keys: &Keys, address: &str) -> bool {
+    let is_web_address = address.starts_with("http://") || address.starts_with("https://");
+
+    is_web_address && role_at(keys, address).await.as_deref() == Some("standby")
 }
 
 async fn resolve(name: &str) -> (Vec<String>, Option<u64>) {

@@ -219,9 +219,9 @@ Both servers must run the same version of uppybase, and the new one must be able
         curl -fsSL https://raw.githubusercontent.com/uppybase/uppybase/main/install.sh | sh -s -- --move-from https://status.example.com
         ```
 
-    Either way the old server keeps working, and you sign in on the new one with your account from the old one.
+    Either way the old server keeps working, and you sign in on the new one with your account from the old one. Give the new server an address of its own for now, such as its IP address with the port or a temporary name: the name of the installation still points to the old server.
 3. **Look before you switch.** On the new server, **Settings > Move server** has **Rehearse**: it checks every monitor once from the new server, records nothing, and lists what fails there. A monitor that is up on the old server and fails here usually has a firewall that lets only the old address in. Send a test email and a test notification, and add your custom status page domains to the new proxy. **Copy again** fetches newer data whenever you like.
-4. **Take over.** On the same page, choose **Take over**. The old server stops checking, its last data is copied, and the new server starts checking and alerting. Nothing is checked in between, which is as long as that last copy takes: seconds for most installations. That time does not count as downtime. Heartbeat monitors get one full interval to report in again.
+4. **Take over.** On the same page, choose **Take over** and check the address of the new server it shows. The old server sends what still reaches it to that address, so it first tries it; when it cannot reach the new server there, nothing is taken over and you are asked for another address. The old server then stops checking, its last data is copied, and the new server starts checking and alerting. Nothing is checked in between, which is as long as that last copy takes: seconds for most installations. That time does not count as downtime. Heartbeat monitors get one full interval to report in again.
 5. **Point DNS at the new server**, for the address of the installation and for every custom status page domain. Until it has changed everywhere, the old server passes on the heartbeats and status pages that still reach it, so leave it running; its REST API answers that the installation moved. On the new server, **Settings > Move server** shows for each name which server answers there and how long a change takes to be seen. Once the installation's own name points to the new server, set `APP_URL` in its `.env` to that address and restart it (`docker compose up -d`).
 6. **Close the move** on that page when every name points to the new server. The old server stops passing things on and can be switched off. A move that nobody closes ends by itself after 30 days.
 
@@ -229,7 +229,7 @@ Until you take over, **Cancel the move** on either server ends it and nothing ha
 
 After a move through the browser the new server has its own `APP_KEY`, so backups made from then on need the recovery key of the new server. Keep the old key for as long as you keep backups of the old server.
 
-The same steps exist as commands, for scripts or when the interface is out of reach: `move:pull --from <address>` copies (add `--own-key` to keep the key the server has), `move:finish` takes over, `move:cancel` calls it off and `move:status` says where things stand, as in `docker compose exec app uppybase move:finish`. The pairing code is read from `UPPYBASE_MOVE_CODE` or asked for.
+The same steps exist as commands, for scripts or when the interface is out of reach: `move:pull --from <address>` copies (add `--own-key` to keep the key the server has), `move:finish` takes over (`--address` says where the old server reaches this one, when that is not `APP_URL`), `move:cancel` calls it off and `move:status` says where things stand, as in `docker compose exec app uppybase move:finish`. The pairing code is read from `UPPYBASE_MOVE_CODE` or asked for.
 
 #### Moving by hand
 

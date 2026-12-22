@@ -57,6 +57,10 @@ pub enum Failure {
     InUse,
     #[error("No move is underway on this server.")]
     NoMove,
+    #[error(
+        "The other server cannot reach this one at {0}. Give an address that leads to this server and not to the other one, such as its IP address with the port."
+    )]
+    NotReached(String),
 }
 
 impl From<ChannelError> for Failure {
@@ -99,6 +103,11 @@ impl Link {
     /// The server this one took over from, for as long as the move is not closed.
     pub async fn arrived() -> laravel::Result<Option<Self>> {
         Ok(Self::stored().await?.filter(|link| link.took_over_at.is_some()))
+    }
+
+    /// The other server of a move, taken over from or not.
+    pub(crate) async fn paired() -> laravel::Result<Option<Self>> {
+        Self::stored().await
     }
 
     async fn stored() -> laravel::Result<Option<Self>> {
@@ -328,6 +337,34 @@ pub async fn copy(link: &Link, mut progress: Progress) -> laravel::Result<()> {
             Err(error)
         }
     }
+}
+
+/// Has the other server call this one at `address`, where it will send what still reaches it
+/// after the takeover. Asked before anything stops: an address that leads back to the other server
+/// would have it keep heartbeats to itself.
+pub async fn ensure_reached_at(link: &Link, address: &str) -> laravel::Result<String> {
+    let address = address.trim().trim_end_matches('/').to_owned();
+    if !(address.starts_with("http://") || address.starts_with("https://")) {
+        return Err(Failure::BadAddress.into());
+    }
+
+    let body = serde_json::json!({ "address": address }).to_string();
+    let answer: Value = serde_json::from_slice(&ask(link, "reach", &body).await?)?;
+
+    if answer["reached"] != true {
+        return Err(Failure::NotReached(address).into());
+    }
+
+    Ok(address)
+}
+
+/// The host this server said it is reached on when it took over, which the other server still
+/// uses after `APP_URL` here has changed to the installation's own name.
+pub async fn announced_host() -> laravel::Result<Option<String>> {
+    Ok(Link::arrived()
+        .await?
+        .and_then(|link| link.announced_as)
+        .map(|address| crate::http::middleware::host_of(&address)))
 }
 
 /// Lets the other server stop, takes its last data and starts the work here. When that fails

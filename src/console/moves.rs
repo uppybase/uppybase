@@ -84,9 +84,12 @@ async fn pull(
 /// Take the work over: the other server stops, its last data comes here and this server starts.
 #[command("move:finish")]
 async fn finish(
-    /// Where this server is reached, shown on the old one to people who still open it.
+    /// Where the old server reaches this one, to pass on what still arrives there. `APP_URL` when left out.
     #[arg(long)]
     address: Option<String>,
+    /// Take over although the old server cannot reach this one. It then passes nothing on.
+    #[arg(long)]
+    without_passing_on: bool,
     /// Take over without asking for confirmation.
     #[arg(long)]
     force: bool,
@@ -111,11 +114,26 @@ async fn finish(
         return Ok(1);
     }
 
-    let address = address.unwrap_or_else(|| laravel::config().app.url.trim_end_matches('/').to_owned());
+    let address = address.unwrap_or_else(|| laravel::config().app.url.clone());
+    let address = if without_passing_on {
+        None
+    } else {
+        match takeover::ensure_reached_at(&link, &address).await {
+            Ok(address) => Some(address),
+            Err(error) => {
+                console.note(
+                    "Nothing changed",
+                    "Run this again with --address and an address that leads to this server, or with --without-passing-on.",
+                );
+
+                return explain(console, error);
+            }
+        }
+    };
 
     let progress = Progress::begin(Kind::Takeover).await?;
 
-    if let Err(error) = takeover::take_over(&link, Some(address), progress).await {
+    if let Err(error) = takeover::take_over(&link, address, progress).await {
         console.note(
             "Rolled back",
             "The other server was told to start working again. Check its \"Move server\" page.",

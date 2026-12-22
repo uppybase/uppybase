@@ -123,7 +123,12 @@ fi
 if [ ! -f .env ]; then
     PORT="${UPPYBASE_PORT:-$(ask 'Port for the web interface' 8000)}"
     case "$PORT" in '' | *[!0-9]*) fail "Port must be a number, got '$PORT'." ;; esac
-    URL="${UPPYBASE_URL:-$(ask 'Public URL' "http://localhost:$PORT")}"
+    if [ -n "$MOVE_FROM" ]; then
+        # The name of the installation still points to the old server, which must reach this one some other way.
+        URL="${UPPYBASE_URL:-$(ask 'Address of this server for now, such as http://203.0.113.5:8000 (not the name that still points to the old server)' "http://localhost:$PORT")}"
+    else
+        URL="${UPPYBASE_URL:-$(ask 'Public URL' "http://localhost:$PORT")}"
+    fi
     URL="${URL%/}"
 
     umask 077
