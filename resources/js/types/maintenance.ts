@@ -82,11 +82,13 @@ export interface MonitorMaintenance {
 
 /** What visitors of a status page learn about planned work: no ids, and only the page's own monitors. */
 export interface PublicMaintenance {
-    title: string;
+    /** Null when the work is only inside a service, as it may name what the page hides. */
+    title: string | null;
     description: string | null;
     starts_at: string;
     ends_at: string;
     recurrence: Recurrence | null;
     active: boolean;
-    monitors: string[];
+    /** The monitors and services it touches. */
+    affects: string[];
 }

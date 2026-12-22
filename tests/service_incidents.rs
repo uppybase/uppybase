@@ -1,4 +1,5 @@
 use app::actions::probes::Outcome;
+use app::actions::uptime::Outage;
 use app::actions::{maintenance, monitors, service_incidents, services, uptime};
 use app::automations::events::Payload;
 use app::models::{
@@ -8,6 +9,7 @@ use app::models::{
 use laravel::model::{create, update};
 use laravel::queue;
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 
 /// A monitor that goes down on its first failure, so a test needs one check per change.
 async fn monitor(name: &str) -> laravel::Result<Monitor> {
@@ -75,7 +77,7 @@ async fn events_of(service: &Service) -> laravel::Result<Vec<String>> {
 }
 
 async fn uptime_of(service: &Service) -> laravel::Result<f64> {
-    Ok(uptime::of_services(std::slice::from_ref(service), 30).await?[&service.id])
+    Ok(uptime::of_services(&[service], 30).await?[&service.id])
 }
 
 #[laravel::test]
@@ -435,9 +437,24 @@ async fn a_service_is_measured_from_when_its_incidents_were_first_recorded(app: 
 }
 
 #[test]
-fn time_covered_twice_counts_once() {
-    assert_eq!(uptime::covered(vec![], 0), 0);
-    assert_eq!(uptime::covered(vec![(10, 20), (15, 30)], 0), 20);
-    assert_eq!(uptime::covered(vec![(10, 40), (15, 20), (50, 60)], 0), 40);
-    assert_eq!(uptime::covered(vec![(10, 20), (30, 40)], 35), 5);
+fn outages_that_touch_are_one() {
+    let at = |second| Timestamp::from_second(second).expect("a moment");
+    let outage = |started_at, ended_at: Option<i64>| Outage {
+        started_at: at(started_at),
+        ended_at: ended_at.map(at),
+    };
+
+    assert_eq!(uptime::merged(vec![]), []);
+    assert_eq!(
+        uptime::merged(vec![outage(50, Some(60)), outage(10, Some(40)), outage(15, Some(20))]),
+        [outage(10, Some(40)), outage(50, Some(60))]
+    );
+    assert_eq!(
+        uptime::merged(vec![outage(10, Some(20)), outage(20, Some(30))]),
+        [outage(10, Some(30))]
+    );
+    assert_eq!(
+        uptime::merged(vec![outage(10, None), outage(20, Some(30))]),
+        [outage(10, None)]
+    );
 }

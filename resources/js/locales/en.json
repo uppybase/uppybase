@@ -770,7 +770,7 @@
     },
     "statusPages": {
         "title": "Status pages",
-        "description": "Public pages that show the state of the monitors you choose.",
+        "description": "Public pages that show the state of the services and monitors you choose.",
         "new": "New status page",
         "back": "Status pages",
         "view": "View page",
@@ -778,6 +778,18 @@
         "draft": "Draft",
         "monitor": "{count} monitor",
         "monitors": "{count} monitors",
+        "service": "{count} service",
+        "serviceCount": "{count} services",
+        "services": {
+            "title": "Services",
+            "hint": "Visitors see one line per service with its name, status and uptime. Its monitors, the cause of an outage and the services it depends on stay hidden.",
+            "publicName": "Public name",
+            "publicNameHint": "Leave empty to show visitors \"{name}\".",
+            "parts": "Visible parts",
+            "partsHint": "Visitors see the name and status of the parts you tick. The others stay hidden, also when one of them is the cause.",
+            "partName": "Public name of {name}",
+            "hidden": "Hidden"
+        },
         "empty": {
             "title": "No status pages yet",
             "description": "Create a page to share the status of your services with customers or your team."
@@ -1146,6 +1158,15 @@
             "paused": "Paused"
         },
         "uptime": "{uptime} uptime",
+        "service": {
+            "degraded": "Degraded",
+            "bar": "Uptime over the last {count} days: {uptime}"
+        },
+        "day": {
+            "noData": "Not measured",
+            "up": "No downtime",
+            "down": "Down for {duration}"
+        },
         "daysAgo": "{count} days ago",
         "today": "Today",
         "incidents": "Incidents in the last 14 days",

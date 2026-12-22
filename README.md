@@ -63,6 +63,7 @@ Alerts are still per monitor.
 <img src=".github/assets/status-page.png" alt="A public status page with the overall state and 90 days of history for each service." width="100%">
 
 - **Public pages** with the current state and 90 days of history for each monitor.
+- **Services on a page**: show "Webshop" as one line, under a public name if you like. What is inside stays hidden, except the roles you choose to show.
 - **Announcements** for an outage or planned work.
 - **Your own look**: a logo, a theme and a footer text.
 - **Your own domain**, such as `status.example.com`.

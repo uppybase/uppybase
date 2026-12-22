@@ -35,7 +35,7 @@ async fn a_published_page_is_public_and_hides_internals(app: Application) -> lar
         .missing("status.monitors.0.target")
         .missing("status.monitors.0.id")
         .has_count("status.incidents", 1)
-        .equals("status.incidents.0.monitor", "Website")
+        .equals("status.incidents.0.name", "Website")
         .missing("status.incidents.0.cause");
     response
         .assert_dont_see("Internal")

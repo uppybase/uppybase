@@ -428,7 +428,7 @@ async fn the_status_page_shows_maintenance_without_leaking_other_monitors(app: A
         .equals("status.maintenance.0.title", "Database upgrade")
         .equals("status.maintenance.0.description", "Read-only for a few minutes.")
         .equals("status.maintenance.0.active", true)
-        .equals("status.maintenance.0.monitors", json!(["API"]))
+        .equals("status.maintenance.0.affects", json!(["API"]))
         .missing("status.maintenance.0.id")
         .equals("status.maintenance.1.title", "Network work")
         .equals("status.maintenance.1.active", false);

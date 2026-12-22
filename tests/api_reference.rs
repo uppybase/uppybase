@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use app::actions::services;
 use app::models::{
     Announcement, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, MaintenanceWindow, Monitor,
-    MonitorEnvironment, MonitorGroup, NotificationChannel, Recurrence, Service, ServiceRole, ServiceRoleMember,
-    StatusPage, User,
+    MonitorEnvironment, MonitorGroup, NotificationChannel, PageService, PageServiceRole, Recurrence, Service,
+    ServiceRole, ServiceRoleMember, StatusPage, User,
 };
 use laravel::http::client;
 use laravel::model::create;
@@ -519,6 +519,18 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
     .await?;
     let page = StatusPage::factory().create().await?;
     page.monitors().attach(&monitor).await?;
+    let on_page = service_with(&push).await?;
+    let placed = create!(PageService {
+        status_page_id: page.id,
+        service_id: on_page.id,
+        position: 0
+    })
+    .await?;
+    create!(PageServiceRole {
+        page_service_id: placed.id,
+        service_role_id: on_page.roles().first_or_fail().await?.id,
+    })
+    .await?;
     let channel = NotificationChannel::factory().create().await?;
 
     let shown = app
@@ -576,6 +588,8 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
         .await
         .json();
     assert_matches(&document, "StatusPage", &shown);
+    assert_matches(&document, "PageService", &shown["services"][0]);
+    assert_matches(&document, "PageServiceRole", &shown["services"][0]["roles"][0]);
 
     let announcement = create!(Announcement::factory() { status_page: &page }).await?;
     let shown = app

@@ -220,11 +220,13 @@ export function formatInterval(seconds: number): string {
 }
 
 export function formatSpan(fromTimestamp: string, toTimestamp: string): string {
-    const seconds = Math.max(
-        0,
-        Math.round((new Date(toTimestamp).getTime() - new Date(fromTimestamp).getTime()) / 1000),
+    return formatSeconds(
+        Math.max(0, Math.round((new Date(toTimestamp).getTime() - new Date(fromTimestamp).getTime()) / 1000)),
     );
+}
 
+/** A length of time in whole seconds, such as 45s, 12m or 1h 59m. */
+export function formatSeconds(seconds: number): string {
     if (seconds < 60) {
         return `${seconds}s`;
     }

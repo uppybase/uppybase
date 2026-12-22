@@ -3355,6 +3355,7 @@
                     "published",
                     "url",
                     "monitor_ids",
+                    "services",
                     "custom_domain",
                     "logo_url",
                     "theme",
@@ -3413,6 +3414,13 @@
                             "$ref": "#/components/schemas/Id"
                         }
                     },
+                    "services": {
+                        "type": "array",
+                        "description": "The services on the page, in the order it lists them, before the monitors.",
+                        "items": {
+                            "$ref": "#/components/schemas/PageService"
+                        }
+                    },
                     "created_at": {
                         "$ref": "#/components/schemas/Timestamp"
                     },
@@ -3433,8 +3441,85 @@
                     "footer_text": null,
                     "badge_url": "https://uptime.example.com/status/acme/badge.svg",
                     "monitor_ids": ["0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d"],
+                    "services": [],
                     "created_at": "2026-01-02T10:00:00.000000Z",
                     "updated_at": "2026-01-02T10:00:00.000000Z"
+                }
+            },
+            "PageService": {
+                "type": "object",
+                "description": "A service on a status page.",
+                "required": ["id", "public_name", "roles"],
+                "properties": {
+                    "id": {
+                        "$ref": "#/components/schemas/Id",
+                        "description": "The service."
+                    },
+                    "public_name": {
+                        "type": ["string", "null"],
+                        "maxLength": 64,
+                        "description": "What visitors read instead of the service's own name. `null` shows its own name."
+                    },
+                    "roles": {
+                        "type": "array",
+                        "description": "The roles visitors see. The others are hidden.",
+                        "items": {
+                            "$ref": "#/components/schemas/PageServiceRole"
+                        }
+                    }
+                }
+            },
+            "PageServiceRole": {
+                "type": "object",
+                "required": ["id", "public_name"],
+                "properties": {
+                    "id": {
+                        "$ref": "#/components/schemas/Id",
+                        "description": "The role."
+                    },
+                    "public_name": {
+                        "type": ["string", "null"],
+                        "maxLength": 64,
+                        "description": "What visitors read instead of the role's own name. `null` shows its own name."
+                    }
+                }
+            },
+            "PageServiceInput": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                    "id": {
+                        "$ref": "#/components/schemas/Id",
+                        "description": "The service."
+                    },
+                    "public_name": {
+                        "type": ["string", "null"],
+                        "maxLength": 64,
+                        "description": "What visitors read instead of the service's own name. `null` shows its own name."
+                    },
+                    "roles": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "description": "The roles visitors may see. None when left out.",
+                        "items": {
+                            "$ref": "#/components/schemas/PageServiceRoleInput"
+                        }
+                    }
+                }
+            },
+            "PageServiceRoleInput": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                    "id": {
+                        "$ref": "#/components/schemas/Id",
+                        "description": "The role."
+                    },
+                    "public_name": {
+                        "type": ["string", "null"],
+                        "maxLength": 64,
+                        "description": "What visitors read instead of the role's own name. `null` shows its own name."
+                    }
                 }
             },
             "StatusPageInput": {
@@ -3466,6 +3551,14 @@
                             "$ref": "#/components/schemas/Id"
                         },
                         "description": "The monitors to show, in the order the page lists them, replacing the current ones. Ids of monitors that do not exist are ignored, so check the response. Empty on create when left out; kept on update when left out."
+                    },
+                    "services": {
+                        "type": ["array", "null"],
+                        "maxItems": 200,
+                        "items": {
+                            "$ref": "#/components/schemas/PageServiceInput"
+                        },
+                        "description": "The services to show, in the order the page lists them, replacing the current ones. Visitors see a service's name, status and uptime, and the roles listed here; nothing else about it. Services and roles that do not exist are ignored, so check the response. Empty on create when left out; kept on update when left out."
                     },
                     "logo_url": {
                         "type": ["string", "null"],
