@@ -1009,7 +1009,7 @@
         "unmute": "Unmute",
         "muted": "Muted",
         "mutedSince": "Muted since",
-        "mutedExplain": "Nothing is sent about this service itself. Its checks, incidents and uptime go on, and its monitors still alert. If it is in trouble when you unmute it, that is told within five minutes.",
+        "mutedExplain": "Nothing is sent about this service itself, also not to who follows a service that needs it. Its checks, incidents and uptime go on, and its monitors still alert. Trouble of its own that is still going on when you unmute it is told within five minutes, unless it began more than a week ago.",
         "actions": "Actions for {name}",
         "expand": "Show the roles of {name}",
         "collapse": "Hide the roles of {name}",
@@ -1194,7 +1194,8 @@
         },
         "report": {
             "down": "{name} is down",
-            "degraded": "{name} is degraded"
+            "degraded": "{name} is degraded",
+            "other": "Update about {name}"
         }
     },
     "apiKeys": {
@@ -1772,6 +1773,7 @@
             "action": "Report incident",
             "title": "Report an incident at {name}",
             "description": "For trouble the monitors do not see. It alerts like any other outage and changes the status on status pages.",
+            "muted": "This service is muted, so nobody is alerted until you unmute it.",
             "status": "How bad is it?",
             "statuses": {
                 "degraded": "Degraded",

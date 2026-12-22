@@ -14,8 +14,8 @@ use crate::actions::maintenance::Maintenance;
 use crate::actions::services::{self, Link, RoleState};
 use crate::actions::uptime::{self, Outage, ServiceDay};
 use crate::models::{
-    DisplayStatus, Incident, MaintenanceWindow, Monitor, PageService, PageServiceRole, ReportedStatus, Service,
-    ServiceRole, ServiceStatus, StatusPage,
+    DisplayStatus, Incident, MaintenanceWindow, Monitor, PageService, PageServiceRole, Service, ServiceRole,
+    ServiceStatus, StatusPage,
 };
 
 /// A service on a page, as people and API clients choose it and read it back.
@@ -48,7 +48,8 @@ pub struct PublicService {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PublicReport {
     pub name: String,
-    pub status: ReportedStatus,
+    /// How the service reads on the page, which can be worse or better by now than what was reported.
+    pub status: ServiceStatus,
     pub updates: Vec<PublicUpdate>,
 }
 
@@ -206,7 +207,7 @@ impl PageServices {
 
     /// The updates meant for visitors, at the services on the page. One elsewhere that takes a service down is not
     /// mentioned, as its name may not leave the team.
-    pub async fn reports(&self) -> laravel::Result<Vec<PublicReport>> {
+    pub async fn reports(&self, maintenance: &Maintenance) -> laravel::Result<Vec<PublicReport>> {
         let ids: Vec<Uuid> = self.placed().map(|(_, service)| service.id).collect();
 
         if ids.is_empty() {
@@ -220,6 +221,8 @@ impl PageServices {
             .order_by(Incident::id.desc())
             .get()
             .await?;
+
+        let readings = self.readings_now(&now(maintenance));
 
         Ok(incidents
             .iter()
@@ -240,7 +243,7 @@ impl PageServices {
 
                 (!updates.is_empty()).then(|| PublicReport {
                     name: public_name(placement, service),
-                    status: incident.reported_as.unwrap_or(ReportedStatus::Down),
+                    status: status_of(&readings, service.id),
                     updates,
                 })
             })

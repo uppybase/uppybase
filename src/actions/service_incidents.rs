@@ -9,7 +9,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 
 use crate::actions::logs::{self, Event};
-use crate::actions::maintenance;
+use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::services::{self, Link, RoleState};
 use crate::automations::events::{self, AffectedSnapshot, EventType, RoleSnapshot, ServiceSnapshot};
 use crate::models::{AffectedService, Impact, Incident, ReportedStatus, Service, ServiceRole, ServiceStatus};
@@ -59,6 +59,11 @@ pub async fn reconcile_after_closing(closed: Option<Uuid>) -> laravel::Result<()
     for service in &services {
         let (roles, status) = services::states(service, &maintenance);
         own.insert(service.id, status);
+
+        if Box::pin(is_outage_on_hold(service, &maintenance)).await? {
+            continue;
+        }
+
         let status = match recordable(status) {
             None if closed == Some(service.id) => ServiceStatus::Up,
             _ => status,
@@ -85,6 +90,24 @@ pub async fn reconcile_after_closing(closed: Option<Uuid>) -> laravel::Result<()
     }
 
     Box::pin(track_affected(&services, &open, &links)).await
+}
+
+/// Whether the checks found an outage and look away by now, for a pause or maintenance. That does not end it, also when
+/// a person reported the service as degraded and that is what it reads as meanwhile.
+async fn is_outage_on_hold(service: &Service, maintenance: &Maintenance) -> laravel::Result<bool> {
+    let (_, monitors_say) = services::states_by(service, &|monitor| {
+        monitor.display_status(maintenance.covers(monitor.id))
+    });
+
+    if service.recorded_status != Some(ServiceStatus::Down) || recordable(monitors_say).is_some() {
+        return Ok(false);
+    }
+
+    Incident::query()
+        .filter(Incident::service_id.eq(service.id) & Incident::resolved_at.is_null())
+        .filter(Incident::reported_as.is_null())
+        .exists()
+        .await
 }
 
 /// What a status means for the record. A pause or maintenance says nothing new about a service, so an incident stays

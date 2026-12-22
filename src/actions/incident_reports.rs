@@ -31,10 +31,14 @@ pub async fn open(service: &Service, report: Report) -> laravel::Result<Incident
         }
 
         let mut service = Service::find_or_fail(service.id).await?;
+        let reason = report.reason.trim();
         let incident = create!(Incident {
             service_id: service.id,
             // Messages put it in a sentence of their own...
-            cause: report.reason.trim().trim_end_matches('.'),
+            cause: match reason.trim_end_matches('.') {
+                "" => reason,
+                cause => cause,
+            },
             reported_as: report.status,
             reported_by: report.by.clone(),
             started_at: laravel::now(),

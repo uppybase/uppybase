@@ -21,7 +21,8 @@ Checks do not see everything. When payments are declined while every check passe
 ## Consequences
 
 - Whoever reads `incidents` for downtime must leave out those reported as degraded. API clients see them in the list with `reported_as`.
-- Monitors that go down while a service is reported as degraded open an incident of their own beside it.
+- Monitors that go down while a service is reported as degraded open an incident of their own beside it. A pause or maintenance leaves that one open, although the service reads as degraded meanwhile.
+- Nobody is alerted about a report at a muted service ([0018](0018-muting-a-service-silences-only-the-service.md)), also not by its monitors, as those see nothing. The form says so.
 - Reporting a service as degraded that already reads as degraded sends no alert, as nothing changes.
 - A report in a pause or maintenance counts and alerts, as someone chose to make it.
 - An incident reported by mistake can be closed but not removed. The minutes it was open count.

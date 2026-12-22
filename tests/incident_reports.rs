@@ -1,5 +1,5 @@
 use app::actions::probes::Outcome;
-use app::actions::{monitors, service_incidents, uptime};
+use app::actions::{monitors, service_incidents, status_pages, uptime};
 use app::jobs::SendAlert;
 use app::models::{
     ApiKey, Impact, Incident, IncidentMessage, Monitor, MonitorStatus, NotificationChannel, PageService,
@@ -213,6 +213,55 @@ async fn an_outage_beside_a_degraded_report_has_an_incident_and_downtime_of_its_
 }
 
 #[laravel::test]
+async fn a_pause_does_not_end_an_outage_beside_a_degraded_report(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let _queue = queue::fake().only::<SendAlert>();
+    let admin = User::factory().create().await?;
+    let web = monitor("web-1").await?;
+    let shop = service("Webshop", &web).await?;
+    report(&app, &admin, &shop, "degraded", false).await;
+    app.travel(1.minute());
+    check(&web, false).await?;
+
+    app.travel(1.minute());
+    let mut paused = Monitor::find_or_fail(web.id).await?;
+    update!(paused { paused: true }).await?;
+    service_incidents::sync().await?;
+    assert!(incidents_of(&shop).await?[1].resolved_at.is_none());
+
+    // Closing the report says nothing about what the checks found.
+    let reported = incidents_of(&shop).await?.remove(0);
+    close(&app, &admin, &reported).await;
+    let incidents = incidents_of(&shop).await?;
+    assert!(incidents[0].resolved_at.is_some());
+    assert!(incidents[1].resolved_at.is_none());
+
+    update!(paused { paused: false }).await?;
+    app.travel(1.minute());
+    check(&web, true).await?;
+    assert!(incidents_of(&shop).await?[1].resolved_at.is_some());
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_reason_of_only_dots_is_kept(app: Application) -> laravel::Result<()> {
+    let _queue = queue::fake().only::<SendAlert>();
+    let admin = User::factory().create().await?;
+    let shop = service("Webshop", &monitor("web-1").await?).await?;
+
+    app.post(format!("/services/{}/incidents", shop.id))
+        .acting_as(&admin)
+        .json(json!({ "status": "degraded", "reason": "...", "public": false }))
+        .await
+        .assert_redirect();
+
+    assert_eq!(incidents_of(&shop).await?[0].cause.as_deref(), Some("..."));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_closed_report_goes_on_while_the_monitors_say_down(app: Application) -> laravel::Result<()> {
     app.freeze_time();
     let _queue = queue::fake().only::<SendAlert>();
@@ -351,6 +400,16 @@ async fn visitors_read_only_what_is_meant_for_them(app: Application) -> laravel:
         .has_count("status.reports.0.updates", 1)
         .equals("status.reports.0.updates.0.body", "Our provider is looking into it.");
     response.assert_dont_see("secret").assert_dont_see("Payments");
+
+    // The message says the same about the service as the rest of the page.
+    check(&web, false).await?;
+    status_pages::forget_all().await?;
+    app.get("/status/acme")
+        .await
+        .assert_inertia()
+        .equals("status.services.0.status", "down")
+        .equals("status.reports.0.status", "down");
+    check(&web, true).await?;
 
     // A public message that should not have been is gone at once.
     let public = IncidentMessage::query()

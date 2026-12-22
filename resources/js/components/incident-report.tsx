@@ -38,7 +38,7 @@ export function ReportIncidentDialog({
     open,
     onOpenChange,
 }: {
-    service: { id: string; name: string };
+    service: { id: string; name: string; muted_at: string | null };
     open: boolean;
     onOpenChange: (open: boolean) => void;
 }) {
@@ -60,6 +60,7 @@ export function ReportIncidentDialog({
                 <DialogHeader>
                     <DialogTitle>{t('incidents.report.title', { name: service.name })}</DialogTitle>
                     <DialogDescription>{t('incidents.report.description')}</DialogDescription>
+                    {service.muted_at && <p className="text-sm text-status-degraded">{t('incidents.report.muted')}</p>}
                 </DialogHeader>
                 <form onSubmit={submit} className="grid gap-5">
                     <div className="grid gap-2">

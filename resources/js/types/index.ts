@@ -412,7 +412,7 @@ export interface PublicStatus {
     overall: OverallStatus;
     announcements: { title: string; body: string | null; level: AnnouncementLevel; posted_at: string }[];
     /** What the team says about open incidents at the services, the newest update first. */
-    reports: { name: string; status: ReportedStatus; updates: { body: string; posted_at: string }[] }[];
+    reports: { name: string; status: PublicServiceStatus; updates: { body: string; posted_at: string }[] }[];
     services: PublicService[];
     monitors: {
         name: string;

@@ -307,10 +307,10 @@ async fn incidents_download_as_a_spreadsheet_with_the_filters_of_the_page(app: A
         .assert_ok()
         .assert_header_contains("content-type", "text/csv")
         .assert_header_contains("content-disposition", "attachment; filename=\"uppybase-incidents-")
-        .assert_see("monitor,target,cause,started_at,resolved_at,duration_seconds,service")
+        .assert_see("monitor,target,cause,started_at,resolved_at,duration_seconds,service,reported_as")
         .assert_see("\"Website, main\",")
         .assert_see(",Timed out,")
-        .assert_see(",300,\r\n")
+        .assert_see(",300,,\r\n")
         // A cause that starts like a formula cannot run in a spreadsheet.
         .assert_see(",'=HYPERLINK(1),");
 

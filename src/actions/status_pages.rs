@@ -163,7 +163,7 @@ async fn summarize(page: &StatusPage) -> laravel::Result<PublicStatus> {
     Ok(PublicStatus {
         overall,
         announcements,
-        reports: page_services.reports().await?,
+        reports: page_services.reports(&current).await?,
         services,
         monitors,
         incidents,

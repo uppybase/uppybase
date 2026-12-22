@@ -147,7 +147,12 @@ export default function Show({ page, status }: Props) {
                             <ServiceStatusDot status={report.status} className="mt-1.5" />
                             <div className="grid min-w-0 gap-3">
                                 <p className="font-medium">
-                                    {t(`status.report.${report.status}`, { name: report.name })}
+                                    {t(
+                                        report.status === 'down' || report.status === 'degraded'
+                                            ? `status.report.${report.status}`
+                                            : 'status.report.other',
+                                        { name: report.name },
+                                    )}
                                 </p>
                                 {report.updates.map((update) => (
                                     <div key={`${update.posted_at}-${update.body}`} className="grid gap-1">

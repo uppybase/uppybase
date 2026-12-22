@@ -691,7 +691,7 @@
                 "tags": ["Services"],
                 "operationId": "muteService",
                 "summary": "Mute a service",
-                "description": "Admins only. Nothing is sent about the service itself until it is unmuted. Its checks, incidents and uptime go on, and its monitors still alert.",
+                "description": "Admins only. Nothing is sent about the service itself until it is unmuted, also not to who follows a service that needs it. Its checks, incidents and uptime go on, and its monitors still alert.",
                 "responses": {
                     "200": {
                         "description": "The muted service.",
@@ -721,7 +721,7 @@
                 "tags": ["Services"],
                 "operationId": "unmuteService",
                 "summary": "Unmute a service",
-                "description": "Admins only. A service that is in trouble at that moment is told of within five minutes.",
+                "description": "Admins only. Trouble of its own that is still going on is told within five minutes, unless it began more than a week ago.",
                 "responses": {
                     "200": {
                         "description": "The unmuted service.",
@@ -758,7 +758,7 @@
                 "tags": ["Services"],
                 "operationId": "reportIncident",
                 "summary": "Report an incident at a service",
-                "description": "Admins only. For trouble the monitors do not see. The service reads as reported until the incident is closed, which alerts like any other outage. A service that already has an open incident takes no second one.",
+                "description": "Admins only. For trouble the monitors do not see. The service reads as reported until the incident is closed, which alerts like any other outage. While the service is muted, nobody is alerted. A service that already has an open incident takes no second one.",
                 "requestBody": {
                     "required": true,
                     "content": {
