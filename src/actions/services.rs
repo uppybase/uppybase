@@ -219,6 +219,24 @@ pub async fn resume(service: &Service) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Muting a service that is muted already leaves since when.
+pub async fn mute(service: &mut Service) -> laravel::Result<()> {
+    if service.muted_at.is_none() {
+        update!(service {
+            muted_at: Some(laravel::now().timestamp())
+        })
+        .await?;
+    }
+
+    Ok(())
+}
+
+pub async fn unmute(service: &mut Service) -> laravel::Result<()> {
+    update!(service { muted_at: None }).await?;
+
+    Ok(())
+}
+
 impl ServiceSettings {
     async fn check(&self, service_id: Option<Uuid>) -> laravel::Result<()> {
         if self.name.trim().is_empty() {

@@ -109,7 +109,7 @@ pub async fn triggers_for(event: EventType, monitor: &Monitor) -> laravel::Resul
 }
 
 /// The triggers whose scope takes in the service, or one that suffers from it: whoever watches the webshop wants to
-/// hear that the database took it down, and that is only told at the database.
+/// hear that the database took it down, and that is only told at the database. Unless the webshop is muted.
 async fn triggers_for_service(
     event_type: EventType,
     service: &Service,
@@ -119,16 +119,13 @@ async fn triggers_for_service(
         .service
         .map(|service| service.affected)
         .unwrap_or_default();
-    let mut ids: Vec<Uuid> = affected.iter().map(|service| service.id).collect();
-    ids.push(service.id);
-
-    let groups: Vec<Uuid> = Service::query()
-        .filter(Service::id.is_in(ids.clone()))
-        .pluck(Service::group_id)
-        .await?
-        .into_iter()
-        .flatten()
-        .collect();
+    let affected: Vec<Uuid> = affected.iter().map(|service| service.id).collect();
+    let listened_to = Service::query()
+        .filter(Service::id.eq(service.id) | (Service::id.is_in(affected) & Service::muted_at.is_null()))
+        .get()
+        .await?;
+    let ids: Vec<Uuid> = listened_to.iter().map(|service| service.id).collect();
+    let groups: Vec<Uuid> = listened_to.iter().filter_map(|service| service.group_id).collect();
     let scopes = vec![
         FlowTrigger::scope_kind.eq("all"),
         FlowTrigger::scope_kind.eq("service") & FlowTrigger::scope_id.is_in(ids),

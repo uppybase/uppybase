@@ -91,6 +91,8 @@ pub struct ServiceSummary {
     pub measured_since: Timestamp,
     /// Whether every monitor in the service is paused.
     pub paused: bool,
+    /// Since when nothing is sent about the service itself, or `None` when it is not muted.
+    pub muted_at: Option<Timestamp>,
     /// The environments its monitors run in; more than one usually means a monitor ended up in the wrong service.
     pub environments: Vec<String>,
     pub roles: Vec<RoleSummary>,
@@ -149,6 +151,7 @@ impl ServiceSummary {
             uptime: overview.uptime(service.id),
             measured_since: service.measured_since,
             paused: monitors().next().is_some() && monitors().all(|monitor| monitor.paused),
+            muted_at: service.muted_at,
             environments: environments.into_iter().collect(),
             roles: states
                 .into_iter()

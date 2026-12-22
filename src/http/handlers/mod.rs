@@ -57,6 +57,7 @@ pub mod public_status_pages;
 pub mod recovery_codes;
 pub mod security;
 pub mod service_checks;
+pub mod service_mutes;
 pub mod service_pauses;
 pub mod services;
 pub mod sessions;

@@ -435,6 +435,12 @@ impl Scene {
         }))
     }
 
+    /// A test shows what would be sent, muted or not.
+    fn is_muted(&self) -> bool {
+        self.run.mode == RunMode::Live
+            && matches!(&self.subject, Subject::Service(service) if service.muted_at.is_some())
+    }
+
     fn occurrence<'a>(&'a self, at: &At<'_>) -> Occurrence<'a> {
         let current = self
             .subject
@@ -793,6 +799,11 @@ async fn announce(at: &At<'_>, notify: &Notify, round: u32) -> laravel::Result<O
             false => None,
         };
 
+        // What is over is not kept for later: nobody needs to hear next week that it recovered...
+        if quiet.is_none() && scene.is_muted() {
+            return leave_muted(&scene, at).await;
+        }
+
         if let Some(quiet) = quiet {
             if round >= MAX_POSTPONEMENTS {
                 return leave(
@@ -857,6 +868,17 @@ async fn announce(at: &At<'_>, notify: &Notify, round: u32) -> laravel::Result<O
     .await
 }
 
+async fn leave_muted(scene: &Scene, at: &At<'_>) -> laravel::Result<Outcome> {
+    leave(
+        &scene.run,
+        at,
+        StepStatus::Skipped,
+        "next",
+        Some(json!({ "reason": "muted" })),
+    )
+    .await
+}
+
 async fn follow_up(at: &At<'_>, notify: &NotifyAlerted) -> laravel::Result<Outcome> {
     db::transaction(async |_| {
         let Some(scene) = Scene::open(at, true).await? else {
@@ -865,6 +887,10 @@ async fn follow_up(at: &At<'_>, notify: &NotifyAlerted) -> laravel::Result<Outco
 
         if let Some(recorded) = recorded(&scene.run, &at.node.id).await? {
             return Ok(recorded);
+        }
+
+        if scene.is_muted() {
+            return leave_muted(&scene, at).await;
         }
 
         let occurrence = scene.occurrence(at);
@@ -987,7 +1013,8 @@ async fn send_reminder(scene: &Scene, at: &At<'_>, remind: &Remind, step: &str) 
     let alert = occurrence.alert(Purpose::Remind, remind.message.as_ref())?;
 
     let Some(alert) = alert.filter(|_| !is_quiet) else {
-        let output = json!({ "reason": "quiet" });
+        let reason = if scene.is_muted() { "muted" } else { "quiet" };
+        let output = json!({ "reason": reason });
         write_step(
             &scene.run,
             &at.node.id,
@@ -1052,6 +1079,13 @@ struct Quiet {
 impl Quiet {
     /// Alerts used to come from checks, which a paused monitor or one under maintenance does not get.
     async fn of(subject: &Subject, event: EventType) -> laravel::Result<Option<Quiet>> {
+        if matches!(subject, Subject::Service(service) if service.muted_at.is_some()) {
+            return Ok(Some(Quiet {
+                reason: "muted",
+                until: None,
+            }));
+        }
+
         let maintenance = maintenance::current().await?;
         let ends_at = subject
             .monitors()
@@ -1109,7 +1143,7 @@ impl Quiet {
     }
 }
 
-/// How often a postponed alert looks whether its monitor is still paused: every five minutes.
+/// How often a postponed alert looks whether its monitor is still paused, or its service still muted: every five minutes.
 const PAUSE_POLL: u32 = 5 * 60;
 const SHORTEST_POSTPONEMENT: u32 = 30;
 const LONGEST_POSTPONEMENT: u32 = 24 * 60 * 60;

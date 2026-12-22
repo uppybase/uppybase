@@ -6,7 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { RowActions } from '@/components/row-actions';
 import { DeleteServiceDialog, ServiceMenuItems } from '@/components/service-actions';
 import { RoleChip, RoleDetail } from '@/components/service-roles';
-import { ServiceStatusDot, ServiceStatusLabel } from '@/components/service-status';
+import { MutedLabel, ServiceStatusDot, ServiceStatusLabel } from '@/components/service-status';
 import { ServiceTabs } from '@/components/service-tabs';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -125,6 +125,7 @@ function ServiceRow({ service, isAdmin }: { service: ServiceSummary; isAdmin: bo
                 <Link href={url} className="font-medium hover:underline">
                     {service.name}
                 </Link>
+                {service.muted_at && <MutedLabel />}
                 <div className="flex flex-wrap items-center gap-2 max-md:hidden">
                     {service.roles.map((role) => (
                         <RoleChip key={role.id} role={role} />
