@@ -82,6 +82,7 @@ events! {
     AlertPassedToBackup => "alert.passed_to_backup", Alert, Warning;
     AlertWithheld => "alert.withheld", Alert, Warning;
     NobodyAlerted => "alert.nobody_alerted", Alert, Error;
+    SubscriberMailSent => "status_page.subscribers_mailed", Alert, Info;
     AlertLimitReached => "alerting.limit_reached", Alert, Warning;
     AutomationRunFailed => "automation.run_failed", Alert, Error;
 

@@ -20,7 +20,8 @@ import { Button } from '@/components/ui/button';
 import { AppLayout } from '@/layouts/app-layout';
 import { FormPage } from '@/layouts/form-page';
 import { t } from '@/lib/i18n';
-import type { PageSubscriber } from '@/types';
+import { formatCount } from '@/lib/format';
+import type { PageMailing, PageSubscriber } from '@/types';
 
 interface Props {
     page: { id: string; name: string; subscriptions_enabled: boolean };
@@ -28,9 +29,13 @@ interface Props {
     /** How many confirmed their address, whatever the search leaves. */
     count: number;
     search: string | null;
+    /** The latest things sent, newest first. */
+    mailings: PageMailing[];
+    /** Whether email waits that a worker should have sent by now. */
+    is_stuck: boolean;
 }
 
-export default function Subscribers({ page, subscribers, count, search }: Props) {
+export default function Subscribers({ page, subscribers, count, search, mailings, is_stuck }: Props) {
     const url = `/status-pages/${page.id}/subscribers`;
 
     return (
@@ -42,6 +47,15 @@ export default function Subscribers({ page, subscribers, count, search }: Props)
                 {!page.subscriptions_enabled && (
                     <p className="rounded-xl border bg-card px-5 py-4 text-sm text-muted-foreground">
                         {t('statusPages.subscribers.off')}
+                    </p>
+                )}
+
+                {is_stuck && (
+                    <p
+                        role="alert"
+                        className="rounded-xl border border-status-degraded/40 bg-status-degraded/10 px-5 py-4 text-sm"
+                    >
+                        {t('statusPages.subscribers.stuck', { command: 'queue:work --queue=default,subscribers' })}
                     </p>
                 )}
 
@@ -92,6 +106,41 @@ export default function Subscribers({ page, subscribers, count, search }: Props)
                         </div>
                     )}
                 </section>
+
+                {mailings.length > 0 && (
+                    <section className="grid gap-3">
+                        <h2 className="text-sm font-semibold">{t('statusPages.subscribers.mailings.title')}</h2>
+                        <ul className="divide-y rounded-xl border bg-card">
+                            {mailings.map((mailing) => (
+                                <li key={mailing.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
+                                    <div className="grid min-w-0 flex-1 gap-0.5">
+                                        <p className="truncate text-sm font-medium">{mailing.subject}</p>
+                                        <p className="text-xs text-muted-foreground">
+                                            {t(`statusPages.subscribers.mailings.kinds.${mailing.kind}`)} ·{' '}
+                                            <Time value={mailing.created_at} />
+                                        </p>
+                                    </div>
+                                    <p className="text-xs text-muted-foreground">
+                                        {t('statusPages.subscribers.mailings.sent', {
+                                            sent: formatCount(mailing.sent),
+                                            total: formatCount(mailing.recipients),
+                                        })}
+                                        {mailing.waiting > 0 &&
+                                            ` · ${t('statusPages.subscribers.mailings.waiting', { count: formatCount(mailing.waiting) })}`}
+                                        {mailing.failed > 0 && (
+                                            <span className="text-destructive">
+                                                {' · '}
+                                                {t('statusPages.subscribers.mailings.failed', {
+                                                    count: formatCount(mailing.failed),
+                                                })}
+                                            </span>
+                                        )}
+                                    </p>
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                )}
             </div>
         </FormPage>
     );

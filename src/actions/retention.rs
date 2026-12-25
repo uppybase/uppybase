@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
 
-use crate::actions::page_subscribers;
+use crate::actions::{page_mails, page_subscribers};
 use crate::config::retention::Retention;
 
 const CHUNK: i64 = 5_000;
@@ -43,6 +43,7 @@ pub async fn prune() -> laravel::Result<()> {
         .await?;
 
     page_subscribers::prune().await?;
+    page_mails::prune().await?;
 
     prune_log().await
 }

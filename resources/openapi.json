@@ -3571,6 +3571,11 @@
                         "type": "boolean",
                         "default": false,
                         "description": "Whether status pages with the service may show it while the incident is open. Without it, only the team reads it."
+                    },
+                    "notify_subscribers": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Whether the subscribers of those status pages get it by email too. Only used together with `public`."
                     }
                 }
             },
@@ -3612,6 +3617,11 @@
                         "type": "boolean",
                         "default": false,
                         "description": "Whether status pages with the service may show it while the incident is open. Without it, only the team reads it."
+                    },
+                    "notify_subscribers": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Whether the subscribers of those status pages get it by email too. Only used together with `public`."
                     }
                 }
             },
@@ -4098,6 +4108,11 @@
                     "resolved": {
                         "type": ["boolean", "null"],
                         "description": "`true` takes the announcement off the page, `false` puts it back. Kept on update when left out."
+                    },
+                    "notify_subscribers": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Whether the subscribers of the page get it by email too. Not for an announcement that is resolved."
                     }
                 }
             },

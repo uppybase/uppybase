@@ -81,7 +81,11 @@ export default function Edit({
                     </section>
                 )}
 
-                <Announcements pageId={page.id} announcements={announcements} />
+                <Announcements
+                    pageId={page.id}
+                    announcements={announcements}
+                    reach={page.published && page.subscriptions_enabled && mail_configured ? subscribers : 0}
+                />
 
                 <StatusBadges badges={badges} published={page.published} />
 

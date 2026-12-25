@@ -1,6 +1,7 @@
 use laravel::cache;
 use laravel::model::{create, update};
 
+use crate::actions::page_mails;
 use crate::models::{Announcement, AnnouncementLevel, StatusPage};
 
 /// Everything a person or API client chooses about an announcement. A `None` keeps what it already has.
@@ -9,6 +10,8 @@ pub struct AnnouncementSettings {
     pub body: Option<String>,
     pub level: Option<AnnouncementLevel>,
     pub resolved: Option<bool>,
+    /// Whether the page's subscribers get it by email too.
+    pub notify_subscribers: bool,
 }
 
 pub async fn create(page: &StatusPage, settings: AnnouncementSettings) -> laravel::Result<Announcement> {
@@ -24,6 +27,9 @@ pub async fn create(page: &StatusPage, settings: AnnouncementSettings) -> larave
     .await?;
 
     cache::forget(&page.cache_key()).await?;
+    if settings.notify_subscribers {
+        page_mails::announce(page, &announcement).await?;
+    }
 
     Ok(announcement)
 }
@@ -50,6 +56,9 @@ pub async fn update(
     .await?;
 
     cache::forget(&page.cache_key()).await?;
+    if settings.notify_subscribers {
+        page_mails::announce(page, &announcement).await?;
+    }
 
     Ok(announcement)
 }

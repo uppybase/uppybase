@@ -15,6 +15,7 @@ mod monitor;
 mod monitor_environment;
 mod monitor_group;
 mod notification_channel;
+mod page_mail;
 mod page_subscriber;
 mod recorded_event;
 mod server_move;
@@ -47,6 +48,7 @@ pub use monitor_group::{MonitorGroup, MonitorGroupFactory};
 pub use notification_channel::{
     ChannelConfig, ChannelKind, NotificationChannel, NotificationChannelFactory, RateLimit,
 };
+pub use page_mail::{PageMail, PageMailDelivery, PageMailKind, PageMailStatus};
 pub use page_subscriber::{PageSubscriber, PageSubscriberFactory};
 pub use recorded_event::RecordedEvent;
 pub use server_move::{MoveStatus, ServerMove};

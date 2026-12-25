@@ -4,6 +4,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::actions::logs::{self, Event};
+use crate::actions::page_mails;
 use crate::actions::page_subscribers as subscriber_actions;
 use crate::http::toast;
 use crate::models::{PageSubscriber, StatusPage};
@@ -40,6 +41,8 @@ pub async fn index(status_page: StatusPage, Query(query): Query<IndexQuery>) -> 
             subscribers,
             count => subscriber_actions::count(&status_page).await?,
             search => query.search,
+            mailings => page_mails::latest(&status_page).await?,
+            is_stuck => page_mails::are_stuck().await?,
         },
     ))
 }

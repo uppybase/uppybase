@@ -6,7 +6,9 @@ mod rebuild_rollups;
 use laravel::prelude::*;
 use laravel::schedule::{self, Schedule};
 
-use crate::actions::{api_keys, backups as backup_actions, installation as installation_actions, monitors, retention};
+use crate::actions::{
+    api_keys, backups as backup_actions, installation as installation_actions, monitors, page_mails, retention,
+};
 use crate::automations::limits;
 
 #[schedule::tasks]
@@ -41,6 +43,13 @@ fn schedule(schedule: &mut Schedule) {
     schedule
         .call(limits::send_due_summaries)
         .name("send-held-alert-summaries")
+        .every_minute()
+        .on_one_runner()
+        .without_overlapping_for(10.minutes());
+
+    schedule
+        .call(page_mails::dispatch_due)
+        .name("send-subscriber-mail")
         .every_minute()
         .on_one_runner()
         .without_overlapping_for(10.minutes());

@@ -911,6 +911,19 @@
             "remove": "Remove {email}",
             "removeDescription": "They get no more email from this page. They can subscribe again themselves.",
             "confirmRemove": "Remove",
+            "stuck": "Some email has been waiting for over 15 minutes. Most likely no worker looks after the queue for subscribers. Start the worker with {command}.",
+            "mailings": {
+                "title": "Latest emails",
+                "sent": "{sent} of {total} sent",
+                "waiting": "{count} waiting",
+                "failed": "{count} failed",
+                "kinds": {
+                    "announcement": "Announcement",
+                    "update": "Incident update",
+                    "outage": "Automatic: something is down",
+                    "recovery": "Automatic: everything works again"
+                }
+            },
             "empty": {
                 "title": "No subscribers yet",
                 "searched": "No address matches",
@@ -928,6 +941,11 @@
             "dns": "Add a DNS record for the domain: a CNAME pointing to {host}, or an A or AAAA record with this server's IP address.",
             "tls": "uppybase doesn't issue certificates. The reverse proxy in front of it, such as Caddy, must serve HTTPS for this domain.",
             "fallback": "{path} keeps working, also while the DNS record isn't in place yet."
+        },
+        "notify": {
+            "label": "Also email subscribers",
+            "one": "1 person gets it. An email cannot be taken back.",
+            "count": "{count} people get it. An email cannot be taken back."
         },
         "announcements": {
             "title": "Announcements",
@@ -2340,7 +2358,8 @@
                 "deleted": "Deleted status page {subject}",
                 "subscriptions_enabled": "Let visitors of {subject} subscribe by email",
                 "subscriptions_disabled": "Stopped visitors of {subject} from subscribing by email",
-                "subscriber_removed": "Removed a subscriber of {subject}"
+                "subscriber_removed": "Removed a subscriber of {subject}",
+                "subscribers_mailed": "Emailed the {count} subscribers of {subject}"
             },
             "announcement": {
                 "created": "Posted announcement {subject}",
