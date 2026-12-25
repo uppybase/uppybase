@@ -55,8 +55,10 @@ async fn nothing_of_the_admin_app_is_reachable_on_a_custom_domain(app: Applicati
         "/monitors/create",
         "/status/acme",
         "/status/other",
+        "/status/acme/feed.xml",
         "/api/v1/monitors",
         "/nope",
+        "/nope/feed.xml",
     ] {
         app.get(path)
             .header("host", DOMAIN)
@@ -354,6 +356,22 @@ async fn a_custom_domain_serves_the_badges_of_its_page(app: Application) -> lara
         .header("host", DOMAIN)
         .await
         .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_custom_domain_serves_the_feed_of_its_page(app: Application) -> laravel::Result<()> {
+    acme_page().await?;
+
+    app.get("/feed.xml")
+        .header("host", DOMAIN)
+        .await
+        .assert_ok()
+        .assert_header_missing("set-cookie")
+        .assert_see("<link>https://status.acme.test</link>")
+        .assert_dont_see("/status/acme");
+    app.post("/feed.xml").header("host", DOMAIN).await.assert_not_found();
 
     Ok(())
 }

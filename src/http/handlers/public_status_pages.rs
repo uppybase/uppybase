@@ -1,3 +1,4 @@
+use laravel::head::{self, Feed, Head};
 use laravel::inertia::{self, Page, props};
 
 use crate::actions::status_pages;
@@ -9,6 +10,8 @@ pub async fn show(status_page: StatusPage) -> laravel::Result<Page> {
     }
 
     let status = status_pages::public_status(&status_page).await?;
+
+    head::merge(Head::new().feed(Feed::rss(format!("{}/feed.xml", status_page.address())).title(&status_page.name)));
 
     Ok(inertia::render(
         "status/Show",

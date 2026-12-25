@@ -199,6 +199,8 @@ async fn status_pages_come_from_the_new_server_and_are_kept_for_a_moment(app: Ap
 
     app.get(format!("{path}/badge.svg")).await.assert_ok();
     assert_eq!(asked(&http, "badge.svg"), 1);
+    app.get(format!("{path}/feed.xml")).await.assert_ok();
+    assert_eq!(asked(&http, "feed.xml"), 1);
 
     Ok(())
 }

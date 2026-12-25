@@ -16,8 +16,8 @@ use crate::http::handlers::{
     password_reset_links, password_resets, passwords, profile, public_status_pages, recovery_codes, security,
     server_move_arrivals, server_move_closures, server_move_copies, server_move_rehearsals, server_move_takeovers,
     server_moves, service_checks, service_incidents, service_mutes, service_pauses, services, sessions, settings,
-    setup, setup_backups, setup_mail, setup_moves, status_page_badges, status_page_monitor_badges, status_pages, tags,
-    two_factor, two_factor_challenges, two_factor_confirmations, user_two_factor, users,
+    setup, setup_backups, setup_mail, setup_moves, status_page_badges, status_page_feeds, status_page_monitor_badges,
+    status_pages, tags, two_factor, two_factor_challenges, two_factor_confirmations, user_two_factor, users,
 };
 use crate::http::middleware::{identify_user, require_admin};
 
@@ -85,6 +85,10 @@ pub fn routes(route: &mut Router) {
         .without_middleware::<PreventRequestForgery>();
     route
         .get("/status/{status_page:slug}/badge.svg", status_page_badges::show)
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
+    route
+        .get("/status/{status_page:slug}/feed.xml", status_page_feeds::show)
         .without_middleware::<StartSession>()
         .without_middleware::<PreventRequestForgery>();
     route

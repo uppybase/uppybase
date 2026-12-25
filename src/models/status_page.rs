@@ -98,6 +98,18 @@ impl StatusPage {
             .await
     }
 
+    /// Where visitors find the page: its own domain when it has one. Nothing follows it, so a path can.
+    pub fn address(&self) -> String {
+        match &self.custom_domain {
+            Some(domain) => format!("https://{domain}"),
+            None => format!(
+                "{}/status/{}",
+                laravel::config().app.url.trim_end_matches('/'),
+                self.slug
+            ),
+        }
+    }
+
     /// The number goes up when what is cached changes shape, so an upgrade never reads what the old version left.
     pub fn cache_key(&self) -> String {
         format!("status-page:2:{}", self.id)

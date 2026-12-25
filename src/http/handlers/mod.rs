@@ -77,6 +77,7 @@ pub mod setup_backups;
 pub mod setup_mail;
 pub mod setup_moves;
 pub mod status_page_badges;
+pub mod status_page_feeds;
 pub mod status_page_monitor_badges;
 pub mod status_pages;
 pub mod tags;

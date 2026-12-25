@@ -1211,6 +1211,7 @@
         "empty": "No services are listed on this page yet.",
         "ungrouped": "Other services",
         "poweredBy": "Powered by",
+        "feed": "RSS feed",
         "announcement": {
             "posted": "Posted {time}"
         },

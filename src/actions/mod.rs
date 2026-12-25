@@ -21,6 +21,7 @@ pub mod monitors;
 pub mod moves;
 pub mod notification_channels;
 pub mod onboarding;
+pub mod page_feed;
 pub mod page_services;
 pub mod probes;
 pub mod relay;

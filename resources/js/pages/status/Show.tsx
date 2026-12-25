@@ -1,6 +1,6 @@
-import { Head } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import { useTimePreferences } from '@/hooks/use-time-preferences';
-import { CircleAlert, CircleCheck, CircleHelp, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react';
+import { CircleAlert, CircleCheck, CircleHelp, Rss, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react';
 
 import { announcementLevels } from '@/components/announcements';
 import { Logo } from '@/components/logo';
@@ -8,6 +8,7 @@ import { ServiceDaysBar } from '@/components/service-days-bar';
 import { ServiceStatusDot } from '@/components/service-status';
 import { StatusDot, displayStatus, type DisplayStatus } from '@/components/status-dot';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { Button } from '@/components/ui/button';
 import { UptimeBar } from '@/components/uptime-bar';
 import { useLive } from '@/hooks/use-live';
 import { useForcedTheme } from '@/hooks/use-theme';
@@ -60,6 +61,8 @@ export default function Show({ page, status }: Props) {
     useTimePreferences();
     useForcedTheme(page.theme === 'auto' ? null : page.theme);
 
+    // The page is at the root of its own domain and under /status/ everywhere else...
+    const address = usePage().url.split('?')[0].replace(/\/$/, '');
     const banner = banners[status.overall];
     const Icon = banner.icon;
     const affected = [
@@ -87,7 +90,14 @@ export default function Show({ page, status }: Props) {
                         {page.description && <p className="mt-1 text-muted-foreground">{page.description}</p>}
                     </div>
                 </div>
-                {page.theme === 'auto' && <ThemeToggle />}
+                <div className="flex shrink-0 items-center gap-2">
+                    <Button asChild variant="outline" size="sm">
+                        <a href={`${address}/feed.xml`}>
+                            <Rss /> {t('status.feed')}
+                        </a>
+                    </Button>
+                    {page.theme === 'auto' && <ThemeToggle />}
+                </div>
             </header>
 
             <div className={cn('mt-8 flex items-center gap-3 rounded-xl border px-5 py-4', banner.className)}>
