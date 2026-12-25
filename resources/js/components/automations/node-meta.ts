@@ -6,6 +6,7 @@ import {
     Hourglass,
     Layers,
     LayersPlus,
+    Mail,
     Repeat,
     Send,
     ShieldAlert,
@@ -33,6 +34,7 @@ export const nodeIcons: Record<NodeType, LucideIcon> = {
     'action.notify': Send,
     'action.notify_alerted': BellRing,
     'action.remind': Repeat,
+    'action.notify_subscribers': Mail,
 };
 
 /** Category colors come from the tag palette: they sort the cards and never signal state. */

@@ -27,6 +27,11 @@ pub struct Delivery {
     pub region: Option<MailgunRegion>,
 }
 
+/// Whether email leaves this installation. The `log` mailer only writes it to the log, so it does not count.
+pub async fn is_configured() -> laravel::Result<bool> {
+    Ok(MailSettings::current().await?.is_some() || laravel::config().mail.default != "log")
+}
+
 /// Stores the choices, which from then on win over the mail settings in `.env`.
 pub async fn save(choices: MailChoices) -> laravel::Result<MailSettings> {
     let stored = MailSettings::current().await?;

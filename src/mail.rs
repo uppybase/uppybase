@@ -4,11 +4,19 @@ use laravel::view::{data, view};
 
 use crate::actions::alerts::Alert;
 use crate::http::middleware::host_of;
-use crate::models::{MailSettings, Role};
+use crate::models::{MailSettings, PageMailKind, Role, StatusPage};
 
 /// The sender an admin chose in the mail settings, or `None` to send from `MAIL_FROM_ADDRESS`.
 pub async fn sender() -> laravel::Result<Option<Address>> {
     Ok(MailSettings::current().await?.map(|settings| settings.sender()))
+}
+
+/// The same sender under the name of a status page, which is what its visitors know.
+pub async fn page_sender(page: &StatusPage) -> laravel::Result<Address> {
+    let sender = sender().await?.unwrap_or_else(|| laravel::config().mail.from.clone());
+
+    // Some providers refuse a name with these in it.
+    Ok(sender.with_name(page.name.replace(['<', '>'], "")))
 }
 
 /// The link that lets someone who forgot their password choose a new one.
@@ -269,6 +277,85 @@ impl Mailable for ChannelFailed {
                 laravel::config().app.url.trim_end_matches('/'),
             )))
     }
+}
+
+/// Asks a visitor of a status page whether they want its news. Nothing in it says who runs the page beyond what the
+/// page itself shows.
+pub struct ConfirmSubscription {
+    pub sender: Address,
+    pub page: String,
+    pub page_url: String,
+    /// Where they confirm. It only shows a button, as mail scanners open links too.
+    pub url: String,
+}
+
+impl Mailable for ConfirmSubscription {
+    fn build(&self) -> laravel::Result<Message> {
+        let Self {
+            page, page_url, url, ..
+        } = self;
+
+        Ok(Message::new()
+            .from(self.sender.clone())
+            .subject(one_line(&format!("Confirm your subscription to {page}")))
+            .html(view("mail.confirm-subscription", data! { page, page_url, url }))
+            .text(format!(
+                "Someone asked to get the news of {page} at this address. If that was you, confirm it here:\n\
+                 {url}\n\n\
+                 If it wasn't you, ignore this email. Without a confirmation the address is forgotten within two days.",
+            )))
+    }
+}
+
+/// What a subscriber of a status page gets when there is news. It says only what the page shows.
+pub struct PageNews {
+    pub sender: Address,
+    pub kind: PageMailKind,
+    pub page: String,
+    pub page_url: String,
+    pub subject: String,
+    pub body: Option<String>,
+    /// Takes a POST from mail programs that offer to unsubscribe, and shows a button to people who open it.
+    pub unsubscribe_url: String,
+}
+
+impl Mailable for PageNews {
+    fn build(&self) -> laravel::Result<Message> {
+        let Self {
+            page,
+            page_url,
+            subject,
+            body,
+            unsubscribe_url,
+            ..
+        } = self;
+        let (tone, label) = match self.kind {
+            PageMailKind::Announcement => ("test", "Announcement"),
+            PageMailKind::Update => ("test", "Update"),
+            PageMailKind::Outage => ("down", "Down"),
+            PageMailKind::Recovery => ("up", "Recovered"),
+        };
+        let text = body.as_deref().map_or_else(String::new, |body| format!("{body}\n\n"));
+
+        Ok(Message::new()
+            .from(self.sender.clone())
+            .subject(one_line(subject))
+            .header("List-Unsubscribe", format!("<{unsubscribe_url}>"))
+            .header("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")
+            .html(view(
+                "mail.page-news",
+                data! { page, page_url, subject, body, unsubscribe_url, tone, label },
+            ))
+            .text(format!(
+                "{subject}\n\n{text}See {page}: {page_url}\n\n\
+                 You're getting this because you subscribed to this page. Unsubscribe: {unsubscribe_url}",
+            )))
+    }
+}
+
+/// People put anything in a name, but a subject is one line.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn from(sender: &Option<Address>) -> Message {

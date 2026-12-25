@@ -23,6 +23,8 @@ pub struct StatusPageResource {
     logo_url: Option<String>,
     theme: PageTheme,
     footer_text: Option<String>,
+    subscriptions_enabled: bool,
+    outage_mails_enabled: bool,
     /// An SVG image of the page's overall status, for a README or website.
     badge_url: String,
     /// In the order they were placed on the page.
@@ -53,6 +55,8 @@ impl StatusPageResource {
             logo_url: page.logo_url,
             theme: page.theme,
             footer_text: page.footer_text,
+            subscriptions_enabled: page.subscriptions_enabled,
+            outage_mails_enabled: page.outage_mails_enabled,
             created_at: page.created_at,
             updated_at: page.updated_at,
         })

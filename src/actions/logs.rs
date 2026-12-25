@@ -82,6 +82,7 @@ events! {
     AlertPassedToBackup => "alert.passed_to_backup", Alert, Warning;
     AlertWithheld => "alert.withheld", Alert, Warning;
     NobodyAlerted => "alert.nobody_alerted", Alert, Error;
+    SubscriberMailSent => "status_page.subscribers_mailed", Alert, Info;
     AlertLimitReached => "alerting.limit_reached", Alert, Warning;
     AutomationRunFailed => "automation.run_failed", Alert, Error;
 
@@ -125,6 +126,9 @@ events! {
     StatusPageCreated => "status_page.created", Change, Info;
     StatusPageUpdated => "status_page.updated", Change, Info;
     StatusPageDeleted => "status_page.deleted", Change, Warning;
+    SubscriptionsEnabled => "status_page.subscriptions_enabled", Change, Info;
+    SubscriptionsDisabled => "status_page.subscriptions_disabled", Change, Info;
+    SubscriberRemoved => "status_page.subscriber_removed", Change, Info;
     AnnouncementCreated => "announcement.created", Change, Info;
     AnnouncementUpdated => "announcement.updated", Change, Info;
     AnnouncementDeleted => "announcement.deleted", Change, Warning;

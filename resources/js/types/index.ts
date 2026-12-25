@@ -372,6 +372,27 @@ export interface StatusPageFormData {
     logo_url: string | null;
     theme: PageTheme;
     footer_text: string | null;
+    subscriptions_enabled: boolean;
+    outage_mails_enabled: boolean;
+}
+
+export interface PageSubscriber {
+    id: string;
+    email: string;
+    confirmed_at: string | null;
+    created_at: string;
+}
+
+/** Something sent to the subscribers of a status page, with how that went. */
+export interface PageMailing {
+    id: string;
+    kind: 'announcement' | 'update' | 'outage' | 'recovery';
+    subject: string;
+    recipients: number;
+    sent: number;
+    failed: number;
+    waiting: number;
+    created_at: string;
 }
 
 /** A service on a status page, with the roles visitors may see. A blank public name shows the internal one. */

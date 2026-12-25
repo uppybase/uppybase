@@ -310,6 +310,12 @@ function NodeForm({
                 </>
             );
         }
+        case 'action.notify_subscribers':
+            return (
+                <p className="rounded-lg bg-surface-raised px-3 py-2.5 text-sm text-muted-foreground">
+                    {t('automations.inspector.notifySubscribersHint')}
+                </p>
+            );
         case 'action.remind': {
             const config = node.config as RemindConfig;
             const setRemind = (next: RemindConfig, key: string) => onChange(next as NodeConfigs['action.remind'], key);

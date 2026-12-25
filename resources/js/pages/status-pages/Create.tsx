@@ -11,9 +11,10 @@ interface Props {
     monitors: MonitorOption[];
     services: PageServiceOption[];
     app_host: string;
+    mail_configured: boolean;
 }
 
-export default function Create({ page, monitors, services, app_host }: Props) {
+export default function Create({ page, monitors, services, app_host, mail_configured }: Props) {
     return (
         <FormPage title={t('statusPages.create.title')} back={{ href: '/status-pages', label: t('statusPages.back') }}>
             <StatusPageForm
@@ -21,6 +22,7 @@ export default function Create({ page, monitors, services, app_host }: Props) {
                 monitors={monitors}
                 services={services}
                 appHost={app_host}
+                mailConfigured={mail_configured}
                 submitLabel={t('statusPages.create.submit')}
             />
         </FormPage>

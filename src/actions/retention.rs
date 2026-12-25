@@ -3,11 +3,13 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::civil::Date;
 
+use crate::actions::{page_mails, page_subscribers};
 use crate::config::retention::Retention;
 
 const CHUNK: i64 = 5_000;
 
-/// Deletes raw check results, daily rollups and log entries that have outlived their retention.
+/// Deletes raw check results, daily rollups and log entries that have outlived their retention, and addresses
+/// nobody confirmed.
 /// Raw results go a chunk per statement and monitor, so each delete is short and walks the `(monitor_id, checked_at)` index.
 pub async fn prune() -> laravel::Result<()> {
     let results_cutoff = results_cutoff()?;
@@ -39,6 +41,9 @@ pub async fn prune() -> laravel::Result<()> {
     db::query!("DELETE FROM check_rollups WHERE day < {rollups_cutoff}")
         .delete()
         .await?;
+
+    page_subscribers::prune().await?;
+    page_mails::prune().await?;
 
     prune_log().await
 }

@@ -68,6 +68,7 @@ Alerts are still per monitor.
 - **Public pages** with the current state and 90 days of history for each monitor.
 - **Services on a page**: show "Webshop" as one line, under a public name if you like. What is inside stays hidden, except the roles you choose to show.
 - **Announcements** for an outage or planned work.
+- **Subscribers**: visitors follow a page by RSS, or by email when you turn that on. They get the announcements and incident updates you choose to email, and outages automatically if you want that for the page.
 - **Your own look**: a logo, a theme and a footer text.
 - **Your own domain**, such as `status.example.com`.
 
@@ -124,7 +125,7 @@ Ping monitors use unprivileged ICMP sockets, so the containers run with every Li
 
 ### Custom status page domains
 
-A status page can have its own domain, such as `status.acme.com`, set in its form. That domain then shows the page at `/` and nothing else: the dashboard, login and API are not reachable on it. `/status/<address>` on your main URL keeps working.
+A status page can have its own domain, such as `status.acme.com`, set in its form. That domain then shows the page at `/`, with its feed and the links in subscriber emails, and nothing else: the dashboard, login and API are not reachable on it. `/status/<address>` on your main URL keeps working.
 
 1. **DNS**: add a `CNAME` record for the domain pointing to the host in `APP_URL`, or an `A`/`AAAA` record with your server's IP address.
 2. **Reverse proxy and HTTPS**: uppybase doesn't issue certificates, so the proxy in front of it must answer for the domain. With [Caddy](https://caddyserver.com), list it next to your main URL and Caddy fetches the certificates itself:
@@ -138,6 +139,12 @@ A status page can have its own domain, such as `status.acme.com`, set in its for
     Caddy passes the original `Host` along, which is how uppybase tells the domains apart. Set `TRUSTED_PROXIES` as described above so it also knows the visit used HTTPS.
 
 No extra environment variables are needed. In production uppybase answers only the host in `APP_URL`, its subdomains and the custom domains of status pages, and rejects other hosts with `400 Bad Request`. A domain whose page is unpublished answers `404`. Don't set `SESSION_DOMAIN` to a parent domain that a custom domain shares.
+
+### Email to status page subscribers
+
+Turn on **Let visitors subscribe by email** in a status page's form. It needs working mail under **Settings > Mail**. Subscribers confirm their address first, and every email has a link to unsubscribe. Admins see and remove addresses on the page's subscriber list; they are stored as plain text, so [backups](#backups) hold them too.
+
+These emails go through a queue of their own, `subscribers`, so a long list never delays a check or an alert. The worker in the current `compose.yaml` looks after it: re-running the install command brings that file up to date, and `docker compose pull` alone does not. A worker you start yourself needs `queue:work --queue=default,subscribers`, in that order; without it subscribers get nothing, and the subscriber list says so after 15 minutes. At most 60 emails leave per minute. Set `SUBSCRIBER_MAILS_PER_MINUTE` in `.env` when your mail provider allows more or less.
 
 ### Upgrading
 
@@ -160,7 +167,7 @@ Going back to an older version works the same way, as long as the newer one didn
 
 ### Running without Docker
 
-Each [release](https://github.com/uppybase/uppybase/releases) also has Linux builds for x86_64 and aarch64, with a `checksums.txt` to verify them. An archive holds the `uppybase` binary and the `public/`, `resources/views/` and `storage/` directories it reads, so start it from the extracted directory. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12) and the system's time zone data, the `tzdata` package, which minimal container images leave out. You bring PostgreSQL and its client tools for [backups](#without-docker), Redis if your `.env` uses it for the queue, cache or sessions, a `.env` based on the included `.env.example`, and a process manager such as systemd that keeps three processes running: `./uppybase`, `./uppybase queue:work` and `./uppybase schedule:work`. Run `./uppybase migrate --force` on every upgrade before starting them.
+Each [release](https://github.com/uppybase/uppybase/releases) also has Linux builds for x86_64 and aarch64, with a `checksums.txt` to verify them. An archive holds the `uppybase` binary and the `public/`, `resources/views/` and `storage/` directories it reads, so start it from the extracted directory. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12) and the system's time zone data, the `tzdata` package, which minimal container images leave out. You bring PostgreSQL and its client tools for [backups](#without-docker), Redis if your `.env` uses it for the queue, cache or sessions, a `.env` based on the included `.env.example`, and a process manager such as systemd that keeps three processes running: `./uppybase`, `./uppybase queue:work --queue=default,subscribers` and `./uppybase schedule:work`. Run `./uppybase migrate --force` on every upgrade before starting them.
 
 ### Backups
 
