@@ -275,15 +275,49 @@ async fn planned_maintenance(monitors: &[Monitor], services: &PageServices) -> l
 fn states(monitors: &[Monitor], services: &PageServices, maintenance: &Maintenance) -> Vec<ServiceStatus> {
     monitors
         .iter()
-        .map(|monitor| match monitor.status {
-            _ if monitor.paused => ServiceStatus::Paused,
-            _ if maintenance.covers(monitor.id) => ServiceStatus::Maintenance,
-            MonitorStatus::Down => ServiceStatus::Down,
-            MonitorStatus::Up => ServiceStatus::Up,
-            MonitorStatus::Pending => ServiceStatus::Pending,
-        })
-        .chain(services.statuses(maintenance))
+        .map(|monitor| state(monitor, maintenance))
+        .chain(services.shown(maintenance).into_iter().map(|shown| shown.status))
         .collect()
+}
+
+fn state(monitor: &Monitor, maintenance: &Maintenance) -> ServiceStatus {
+    match monitor.status {
+        _ if monitor.paused => ServiceStatus::Paused,
+        _ if maintenance.covers(monitor.id) => ServiceStatus::Maintenance,
+        MonitorStatus::Down => ServiceStatus::Down,
+        MonitorStatus::Up => ServiceStatus::Up,
+        MonitorStatus::Pending => ServiceStatus::Pending,
+    }
+}
+
+/// A monitor or a service on a page, by the name and state visitors read.
+#[derive(Clone, Debug)]
+pub struct Shown {
+    pub monitor_id: Option<Uuid>,
+    pub service_id: Option<Uuid>,
+    pub name: String,
+    pub status: ServiceStatus,
+}
+
+impl Shown {
+    /// The id of the monitor or the service.
+    pub fn id(&self) -> Uuid {
+        self.monitor_id.or(self.service_id).unwrap_or_default()
+    }
+}
+
+/// Everything the page shows, services first, as the page itself does.
+pub async fn shown(page: &StatusPage, maintenance: &Maintenance) -> laravel::Result<Vec<Shown>> {
+    let monitors = in_page_order(page).await?;
+    let mut shown = PageServices::of(page).await?.shown(maintenance);
+    shown.extend(monitors.into_iter().map(|monitor| Shown {
+        monitor_id: Some(monitor.id),
+        service_id: None,
+        status: state(&monitor, maintenance),
+        name: monitor.name,
+    }));
+
+    Ok(shown)
 }
 
 // What is under maintenance is left out like what is paused, so planned work never reads as an outage...

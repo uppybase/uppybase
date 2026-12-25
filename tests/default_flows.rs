@@ -58,6 +58,8 @@ async fn an_installation_starts_with_the_alerting_monitors_always_had(_app: Appl
             "Certificate expiring",
             "Certificate renewed",
             "Down alerts",
+            "Email subscribers about outages",
+            "Email subscribers about service outages",
             "Recovery alerts",
             "Service at risk",
             "Service degraded",

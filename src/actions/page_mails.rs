@@ -14,12 +14,12 @@ use serde::Serialize;
 
 use crate::actions::logs::{self, Event};
 use crate::actions::page_services::PageServices;
-use crate::actions::{installation, page_subscribers};
+use crate::actions::{installation, maintenance, page_outages, page_subscribers, status_pages};
 use crate::config::subscribers::Subscribers;
 use crate::jobs::SendPageMail;
 use crate::mail::{PageNews, page_sender};
 use crate::models::{
-    Announcement, Incident, IncidentMessage, PageMail, PageMailDelivery, PageMailKind, PageMailStatus, PageService,
+    Announcement, Incident, IncidentMessage, PageMail, PageMailDelivery, PageMailKind, PageMailNames, PageMailStatus,
     PageSubscriber, StatusPage,
 };
 
@@ -37,6 +37,8 @@ pub struct News {
     pub kind: PageMailKind,
     pub subject: String,
     pub body: Option<String>,
+    /// The monitors and services it names.
+    pub names: Option<PageMailNames>,
     pub announcement_id: Option<Uuid>,
     pub incident_message_id: Option<Uuid>,
 }
@@ -53,6 +55,7 @@ pub async fn announce(page: &StatusPage, announcement: &Announcement) -> laravel
             kind: PageMailKind::Announcement,
             subject: announcement.title.clone(),
             body: announcement.body.clone(),
+            names: None,
             announcement_id: Some(announcement.id),
             incident_message_id: None,
         },
@@ -81,6 +84,7 @@ pub async fn tell_update(incident: &Incident, update: &IncidentMessage) -> larav
                 kind: PageMailKind::Update,
                 subject: format!("Update about {name}"),
                 body: Some(update.body.clone()),
+                names: Some(PageMailNames(vec![name])),
                 announcement_id: None,
                 incident_message_id: Some(update.id),
             },
@@ -115,6 +119,7 @@ pub async fn record(page: &StatusPage, news: News) -> laravel::Result<bool> {
             kind: news.kind,
             subject: news.subject.clone(),
             body: news.body.clone(),
+            names: news.names.clone(),
             announcement_id: news.announcement_id,
             incident_message_id: news.incident_message_id,
             recipients: 0,
@@ -332,28 +337,34 @@ async fn still_shown(page: &StatusPage, mailing: PageMail) -> laravel::Result<Op
                 .map(|announcement| (announcement.title, announcement.body)));
         }
         PageMailKind::Update => match mailing.incident_message_id {
-            Some(id) => shows_update(page, id).await?,
+            Some(id) => is_public(id).await?,
             None => false,
         },
         PageMailKind::Outage | PageMailKind::Recovery => page.outage_mails_enabled,
     };
 
+    let is_shown = is_shown && still_named(page, mailing.names.as_ref()).await?;
+
     Ok(is_shown.then_some((mailing.subject, mailing.body)))
 }
 
-async fn shows_update(page: &StatusPage, update_id: Uuid) -> laravel::Result<bool> {
+/// Updates leave the page together with their incident.
+async fn is_public(update_id: Uuid) -> laravel::Result<bool> {
     let Some(update) = IncidentMessage::find(update_id).await? else {
         return Ok(false);
     };
-    let incident = Incident::find_or_fail(update.incident_id).await?;
-    let Some(service_id) = incident.service_id.filter(|_| incident.resolved_at.is_none()) else {
-        return Ok(false);
-    };
 
-    PageService::query()
-        .filter(PageService::status_page_id.eq(page.id) & PageService::service_id.eq(service_id))
-        .exists()
-        .await
+    Ok(update.is_public && Incident::find_or_fail(update.incident_id).await?.resolved_at.is_none())
+}
+
+/// Whether the page still shows everything the mailing names, under those names.
+async fn still_named(page: &StatusPage, names: Option<&PageMailNames>) -> laravel::Result<bool> {
+    let Some(PageMailNames(names)) = names else {
+        return Ok(true);
+    };
+    let shown = status_pages::shown(page, &maintenance::current().await?).await?;
+
+    Ok(names.iter().all(|name| shown.iter().any(|shown| shown.name == *name)))
 }
 
 /// How many people an update about each service reaches when it is emailed, for the services where that is anyone.
@@ -465,12 +476,13 @@ pub async fn are_stuck() -> laravel::Result<bool> {
 }
 
 pub async fn prune() -> laravel::Result<()> {
+    let before = ago(KEPT_DAYS.days());
     PageMail::query()
-        .filter(PageMail::created_at.lt(ago(KEPT_DAYS.days())))
+        .filter(PageMail::created_at.lt(before))
         .delete()
         .await?;
 
-    Ok(())
+    page_outages::prune(before).await
 }
 
 fn ago(span: laravel::time::Span) -> Timestamp {

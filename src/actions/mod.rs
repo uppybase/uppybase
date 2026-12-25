@@ -23,6 +23,7 @@ pub mod notification_channels;
 pub mod onboarding;
 pub mod page_feed;
 pub mod page_mails;
+pub mod page_outages;
 pub mod page_services;
 pub mod page_subscribers;
 pub mod probes;

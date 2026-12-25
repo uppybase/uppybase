@@ -6,8 +6,10 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
             table.uuid("id").primary();
             table.foreign_uuid("status_page_id").constrained().cascade_on_delete();
             table.string("kind").length(16);
-            table.string("subject");
+            table.text("subject");
             table.text("body").nullable();
+            // The monitors and services it names, so a name that left the page stops going out.
+            table.jsonb("names").nullable();
             // What it was about, so what is taken back stops going out...
             table
                 .foreign_uuid("announcement_id")

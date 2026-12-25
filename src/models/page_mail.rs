@@ -1,3 +1,4 @@
+use laravel::db;
 use laravel::model::model;
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -12,12 +13,17 @@ pub struct PageMail {
     pub kind: PageMailKind,
     pub subject: String,
     pub body: Option<String>,
+    /// The monitors and services it names, as the page called them.
+    pub names: Option<PageMailNames>,
     pub announcement_id: Option<Uuid>,
     pub incident_message_id: Option<Uuid>,
     /// How many people it was meant for.
     pub recipients: i32,
     pub created_at: Timestamp,
 }
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, db::Json)]
+pub struct PageMailNames(pub Vec<String>);
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]

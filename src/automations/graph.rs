@@ -100,6 +100,13 @@ impl Graph {
             .any(|edge| edge.source == source && edge.source_handle == handle && self.node(&edge.target).is_some())
     }
 
+    /// Whether the team hears something from this flow.
+    pub fn alerts_team(&self) -> bool {
+        self.nodes
+            .iter()
+            .any(|node| node.kind().is_some_and(NodeKind::alerts_team))
+    }
+
     /// Every node's outgoing edges, for walking the graph.
     pub fn outgoing(&self) -> HashMap<&str, Vec<&Edge>> {
         let mut outgoing: HashMap<&str, Vec<&Edge>> = HashMap::new();
@@ -121,13 +128,17 @@ impl Node {
 /// A node's config, read through its type's upgrade path into the current shape.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Config {
-    Trigger { scope: Scope },
+    Trigger {
+        scope: Scope,
+    },
     Condition(Condition),
     Delay(Delay),
     WaitForResolve(WaitForResolve),
     Notify(Notify),
     NotifyAlerted(NotifyAlerted),
     Remind(Remind),
+    /// The page decides what is said and to whom, so there is nothing to choose.
+    NotifySubscribers,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

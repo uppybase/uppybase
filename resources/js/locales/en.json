@@ -2842,6 +2842,7 @@
             "maxTimes": "At most",
             "noLimit": "No limit",
             "remindHint": "Reminders stop as soon as the incident resolves.",
+            "notifySubscribersHint": "Only status pages with automatic outage emails turned on take part. They email what the page itself shows, gather outages for 2 minutes, and email once more when everything has worked again for 5 minutes. This does not alert your team.",
             "notifyAlertedHint": "Sends to every channel that heard about this incident so far, such as a recovery note to the people who were paged.",
             "outcomes": {
                 "label": "Ways out",
@@ -3023,6 +3024,10 @@
                 "remind": {
                     "title": "Remind until resolved",
                     "description": "Sends again on a schedule until the incident resolves."
+                },
+                "notify_subscribers": {
+                    "title": "Email page subscribers",
+                    "description": "Has status pages that show the outage tell their subscribers."
                 }
             }
         },
@@ -3046,6 +3051,7 @@
             "delay": "Wait {duration}",
             "waitForResolve": "Up to {duration}",
             "notifyAlerted": "Every channel alerted so far",
+            "notifySubscribers": "Status pages that email outages",
             "remind": "{targets}, {every}, {count}×",
             "remindForever": "{targets}, {every}",
             "every": "every {duration}",
@@ -3060,6 +3066,8 @@
         "output": {
             "sent_to": "Sent to",
             "would_send_to": "Would send to",
+            "pages": "Status pages:",
+            "would_email": "Would email the subscribers of",
             "outcome": "Outcome:",
             "waited": "Waited",
             "matched": "Matched:",

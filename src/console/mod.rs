@@ -7,7 +7,8 @@ use laravel::prelude::*;
 use laravel::schedule::{self, Schedule};
 
 use crate::actions::{
-    api_keys, backups as backup_actions, installation as installation_actions, monitors, page_mails, retention,
+    api_keys, backups as backup_actions, installation as installation_actions, monitors, page_mails, page_outages,
+    retention,
 };
 use crate::automations::limits;
 
@@ -43,6 +44,13 @@ fn schedule(schedule: &mut Schedule) {
     schedule
         .call(limits::send_due_summaries)
         .name("send-held-alert-summaries")
+        .every_minute()
+        .on_one_runner()
+        .without_overlapping_for(10.minutes());
+
+    schedule
+        .call(page_outages::settle)
+        .name("settle-page-outages")
         .every_minute()
         .on_one_runner()
         .without_overlapping_for(10.minutes());
