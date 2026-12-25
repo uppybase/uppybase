@@ -90,6 +90,7 @@ function SubscribeForm({ url }: { url: string }) {
                         : undefined
                 }
                 autoComplete="email"
+                className="bg-surface dark:bg-input/30"
                 maxLength={255}
                 required
             />

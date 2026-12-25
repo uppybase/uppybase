@@ -198,6 +198,14 @@ pub async fn in_page_order(page: &StatusPage) -> laravel::Result<Vec<Monitor>> {
     Ok(monitors.into_iter().map(|(_, monitor)| monitor).collect())
 }
 
+/// The incidents the page lists, newest first.
+pub async fn incidents(page: &StatusPage) -> laravel::Result<Vec<PublicIncident>> {
+    let monitors = in_page_order(page).await?;
+    let ids: Vec<Uuid> = monitors.iter().map(|monitor| monitor.id).collect();
+
+    recent_incidents(&monitors, &ids, &PageServices::of(page).await?).await
+}
+
 async fn recent_incidents(
     monitors: &[Monitor],
     ids: &[Uuid],

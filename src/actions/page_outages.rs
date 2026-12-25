@@ -187,21 +187,21 @@ async fn settle_page(page_id: Uuid, maintenance: &Maintenance) -> laravel::Resul
         .await?;
         let names = names(untold.iter().map(|(_, shown)| *shown));
 
-        return tell(&page, PageMailKind::Outage, names).await;
+        return tell(&page, PageMailKind::Outage, names, None).await;
     }
 
     let is_over = items
         .iter()
         .all(|(item, _)| item.told_at.is_some() && item.resolved_at.is_some_and(|at| at <= steady));
     if is_over {
+        let names = names(items.iter().map(|(_, shown)| *shown));
+        let lasted = match names.as_slice() {
+            [name] => lasted(&page, &outage, name).await?,
+            _ => None,
+        };
         close(outage).await?;
 
-        return tell(
-            &page,
-            PageMailKind::Recovery,
-            names(items.iter().map(|(_, shown)| *shown)),
-        )
-        .await;
+        return tell(&page, PageMailKind::Recovery, names, lasted).await;
     }
 
     Ok(())
@@ -265,7 +265,42 @@ async fn is_muted(item: &PageOutageItem) -> laravel::Result<bool> {
         .is_some_and(|service| service.muted_at.is_some()))
 }
 
-async fn tell(page: &StatusPage, kind: PageMailKind, names: Vec<String>) -> laravel::Result<()> {
+/// How long this was down, from the incident the page lists. Left out when there is not exactly one: several short
+/// ones do not add up to a time that visitors would recognise.
+async fn lasted(page: &StatusPage, outage: &PageOutage, name: &str) -> laravel::Result<Option<String>> {
+    let incidents = status_pages::incidents(page).await?;
+    let mut ended = incidents
+        .iter()
+        .filter(|incident| incident.name == name)
+        .filter_map(|incident| Some((incident.started_at, incident.resolved_at?)))
+        .filter(|(_, resolved_at)| *resolved_at >= outage.started_at);
+
+    Ok(match (ended.next(), ended.next()) {
+        (Some((started_at, resolved_at)), None) => Some(in_words(resolved_at.as_second() - started_at.as_second())),
+        _ => None,
+    })
+}
+
+fn in_words(seconds: i64) -> String {
+    let count = |number: i64, unit: &str| match number {
+        1 => format!("1 {unit}"),
+        _ => format!("{number} {unit}s"),
+    };
+    let minutes = (seconds / 60).max(1);
+
+    match (minutes / 60, minutes % 60) {
+        (0, minutes) => count(minutes, "minute"),
+        (hours, 0) => count(hours, "hour"),
+        (hours, minutes) => format!("{} and {}", count(hours, "hour"), count(minutes, "minute")),
+    }
+}
+
+async fn tell(
+    page: &StatusPage,
+    kind: PageMailKind,
+    names: Vec<String>,
+    lasted: Option<String>,
+) -> laravel::Result<()> {
     let list: Vec<&str> = names.iter().map(String::as_str).collect();
     let list_as_text = list
         .iter()
@@ -287,7 +322,7 @@ async fn tell(page: &StatusPage, kind: PageMailKind, names: Vec<String>) -> lara
         }
     };
     let body = match (kind, is_one) {
-        (PageMailKind::Recovery, true) => None,
+        (PageMailKind::Recovery, true) => lasted.map(|lasted| format!("It was down for {lasted}.")),
         (PageMailKind::Recovery, false) => Some(format!("These were down and work again:\n{list_as_text}")),
         (_, true) => Some("You get another email once it works again.".to_owned()),
         (_, false) => Some(format!(
