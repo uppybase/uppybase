@@ -1,7 +1,7 @@
 {#- The pieces an email's card is built from. Import with `{% import "mail.components" as ui %}`. -#}
 
-{% macro headline(text) -%}
-<h1 class="u-h1 u-text" style="margin: 0 0 12px; color: #0b1020; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 31px; word-break: break-word; overflow-wrap: anywhere;">{{ text }}</h1>
+{% macro headline(text, last=false) -%}
+<h1 class="u-h1 u-text" style="margin: 0 0 {{ '24px' if last else '12px' }}; color: #0b1020; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 31px; word-break: break-word; overflow-wrap: anywhere;">{{ text }}</h1>
 {%- endmacro %}
 
 {% macro lead() -%}

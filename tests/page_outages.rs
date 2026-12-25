@@ -108,6 +108,12 @@ async fn minutes(app: &Application, minutes: u32) -> laravel::Result<()> {
     Ok(())
 }
 
+fn last_body(mail: &MailFake) -> Option<String> {
+    mail.sent::<PageNews>()
+        .last()
+        .and_then(|sent| sent.mailable().body.clone())
+}
+
 fn subjects(mail: &MailFake) -> Vec<String> {
     mail.sent::<PageNews>()
         .iter()
@@ -136,6 +142,7 @@ async fn an_outage_is_emailed_after_five_minutes_and_its_end_once(app: Applicati
     assert_eq!(subjects(&mail).len(), 1);
     minutes(&app, 3).await?;
     assert_eq!(subjects(&mail), ["API is down", "API works again"]);
+    assert_eq!(last_body(&mail).as_deref(), Some("It was down for 38 minutes."));
     minutes(&app, 10).await?;
     assert_eq!(subjects(&mail).len(), 2);
     assert!(PageOutage::query().first_or_fail().await?.resolved_at.is_some());
@@ -144,6 +151,49 @@ async fn an_outage_is_emailed_after_five_minutes_and_its_end_once(app: Applicati
     fail(&api).await?;
     minutes(&app, 9).await?;
     assert_eq!(subjects(&mail).len(), 3);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_long_outage_is_told_in_hours(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let mail = mail::fake();
+    let page = automatic_page("acme").await?;
+    let api = shown_monitor(&page, "API").await?;
+
+    fail(&api).await?;
+    minutes(&app, 9).await?;
+    app.travel(52.minutes());
+    pass(&api).await?;
+    minutes(&app, 7).await?;
+
+    assert_eq!(
+        last_body(&mail).as_deref(),
+        Some("It was down for 1 hour and 1 minute.")
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_outage_in_several_parts_is_given_no_length(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let mail = mail::fake();
+    let page = automatic_page("acme").await?;
+    let api = shown_monitor(&page, "API").await?;
+
+    fail(&api).await?;
+    minutes(&app, 9).await?;
+    pass(&api).await?;
+    minutes(&app, 2).await?;
+    fail(&api).await?;
+    minutes(&app, 2).await?;
+    pass(&api).await?;
+    minutes(&app, 7).await?;
+
+    assert_eq!(subjects(&mail), ["API is down", "API works again"]);
+    assert_eq!(last_body(&mail), None);
 
     Ok(())
 }
@@ -256,6 +306,7 @@ async fn a_hidden_cause_is_nowhere_in_the_email(app: Application) -> laravel::Re
     pass(&db).await?;
     minutes(&app, 9).await?;
     assert_eq!(subjects(&mail), ["Webshop is down", "Webshop works again"]);
+    assert_eq!(last_body(&mail).as_deref(), Some("It was down for 9 minutes."));
 
     for sent in mail.sent::<PageNews>() {
         let email = mail::render(sent.mailable().build()?.to("ann@example.com"))?;
