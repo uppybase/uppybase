@@ -5057,6 +5057,7 @@ name = "uppybase"
 version = "0.8.1"
 dependencies = [
  "chacha20poly1305",
+ "cronexpr",
  "data-encoding",
  "getrandom 0.4.3",
  "hex",

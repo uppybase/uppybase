@@ -23,9 +23,10 @@ use crate::automations::matching;
 use crate::http::handlers::heartbeats;
 use crate::http::toast;
 use crate::models::{
-    CheckResult, DisplayStatus, DnsRecordType, Flow, FlowVersion, HttpAuth, HttpHeader, HttpMethod, HttpProbe,
-    Incident, JsonAssertion, JsonOperator, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup,
-    MonitorStatus, NotificationChannel, Occurrence, Probe, ProbeKind, PushProbe, Service, StatusRange, Tag, User,
+    CheckResult, CronSchedule, DisplayStatus, DnsRecordType, Flow, FlowVersion, HttpAuth, HttpHeader, HttpMethod,
+    HttpProbe, Incident, JsonAssertion, JsonOperator, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment,
+    MonitorGroup, MonitorStatus, NotificationChannel, Occurrence, Probe, ProbeKind, PushProbe, Service, StatusRange,
+    Tag, User,
 };
 
 const BUCKET_SECONDS: i64 = 30 * 60;
@@ -279,6 +280,7 @@ pub async fn show(
         "retries": monitor.retries,
         "inverted": monitor.inverted,
         "push": rhythm.map(|rhythm| json!({
+            "schedule": rhythm.schedule(),
             "grace_seconds": rhythm.grace_seconds(),
             "max_run_seconds": rhythm.max_run_seconds(),
             "expected_at": monitor.expected_at,
@@ -411,6 +413,11 @@ pub struct MonitorForm {
     retries: i32,
     #[validate(between(10, 3600))]
     retry_interval_seconds: Option<i32>,
+    /// A push monitor whose job runs at set moments has a cron expression; without one it is expected every interval.
+    #[validate(required_with(cron_timezone).message("Enter when the job runs, or choose an interval."), max_length(255), label = "schedule")]
+    cron_expression: Option<String>,
+    #[validate(required_with(cron_expression), timezone, label = "time zone")]
+    cron_timezone: Option<String>,
     /// How late a push monitor's job may be.
     #[validate(required_if(kind, "push").message("The grace period field is required."), between(60, 86400), label = "grace period")]
     grace_seconds: Option<i32>,
@@ -693,12 +700,26 @@ impl MonitorForm {
                 }
             }
             ProbeKind::Push => Probe::Push(PushProbe {
+                schedule: self.schedule()?,
                 grace_seconds: self.grace_seconds,
                 max_run_seconds: self.max_run_seconds,
             }),
         };
 
         Ok(probe)
+    }
+
+    fn schedule(&self) -> laravel::Result<Option<CronSchedule>> {
+        let Some((expression, timezone)) = self.cron_expression.clone().zip(self.cron_timezone.clone()) else {
+            return Ok(None);
+        };
+        let schedule = CronSchedule { expression, timezone };
+
+        if let Some(problem) = schedule.problem() {
+            invalid!(cron_expression => problem);
+        }
+
+        Ok(Some(schedule))
     }
 
     fn json_assertion(&self) -> laravel::Result<Option<JsonAssertion>> {
@@ -909,6 +930,8 @@ fn form_values(monitor: &Monitor) -> Value {
         } => json!({ "host": domain, "min_days_remaining": min_days_remaining }),
         // The grace period in use, so a monitor from before it was a setting shows what it had.
         Probe::Push(push) => json!({
+            "cron_expression": push.schedule.as_ref().map(|schedule| &schedule.expression),
+            "cron_timezone": push.schedule.as_ref().map(|schedule| &schedule.timezone),
             "grace_seconds": push.grace_seconds.unwrap_or(monitor.timeout_seconds.max(60)),
             "max_run_seconds": push.max_run_seconds,
             "alert_after": monitor.retries + 1,

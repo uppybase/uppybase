@@ -2029,7 +2029,7 @@
                 "tags": ["Push"],
                 "operationId": "pushHeartbeat",
                 "summary": "Send a heartbeat",
-                "description": "Needs no key: the token in the URL identifies the push monitor, so treat the URL as a secret. Each heartbeat records a successful check and moves the deadline to one interval plus the grace period from now; silence past the deadline counts as a failure. While a maintenance window covers the monitor, a heartbeat gets the same answer but is not recorded. Copy the URL from the monitor's `push_url`. Not rate limited. Scripts written for Uptime Kuma work as they are: `status` with anything but `up` reports a failure. The body is kept as the output of the job: the last 10 kB, whatever its type.",
+                "description": "Needs no key: the token in the URL identifies the push monitor, so treat the URL as a secret. Each heartbeat records a successful check and moves the deadline to the next expected moment plus the grace period; silence past the deadline counts as a failure. While a maintenance window covers the monitor, a heartbeat gets the same answer but is not recorded. Copy the URL from the monitor's `push_url`. Not rate limited. Scripts written for Uptime Kuma work as they are: `status` with anything but `up` reports a failure. The body is kept as the output of the job: the last 10 kB, whatever its type.",
                 "security": [],
                 "parameters": [
                     {
@@ -2583,6 +2583,10 @@
                                     "name": "Nightly backup",
                                     "probe": {
                                         "type": "push",
+                                        "schedule": {
+                                            "expression": "0 3 * * *",
+                                            "timezone": "Europe/Amsterdam"
+                                        },
                                         "grace_seconds": 3600
                                     },
                                     "interval_seconds": 86400
@@ -3637,11 +3641,28 @@
             },
             "PushProbe": {
                 "type": "object",
-                "description": "The monitored service reports in itself through the monitor's `push_url`; silence past one interval plus the grace period counts as a failure.",
+                "description": "The monitored service reports in itself through the monitor's `push_url`; silence past the next expected moment plus the grace period counts as a failure. That moment follows from `schedule`, or is one interval after the last report.",
                 "required": ["type"],
                 "properties": {
                     "type": {
                         "const": "push"
+                    },
+                    "schedule": {
+                        "type": ["object", "null"],
+                        "description": "The moments the job runs at. `null` expects it once every `interval_seconds`.",
+                        "required": ["expression", "timezone"],
+                        "properties": {
+                            "expression": {
+                                "type": "string",
+                                "description": "A cron expression of five fields. When the clocks change, a time of day that is skipped or comes twice is expected once.",
+                                "examples": ["0 3 * * *"]
+                            },
+                            "timezone": {
+                                "type": "string",
+                                "description": "The IANA name of the time zone the expression is read in.",
+                                "examples": ["Europe/Amsterdam"]
+                            }
+                        }
                     },
                     "grace_seconds": {
                         "type": ["integer", "null"],

@@ -11,9 +11,10 @@ import {
     X,
     type LucideIcon,
 } from 'lucide-react';
-import type { FormEvent, ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 
 import { AlertChannelPicker } from '@/components/alert-channel-picker';
+import { CronFields } from '@/components/cron-fields';
 import { DurationField } from '@/components/duration-field';
 import { environmentSuggestions } from '@/components/environment-label';
 import { Field } from '@/components/field';
@@ -28,6 +29,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { keepErrorsInView } from '@/lib/form';
+import { timeZoneName } from '@/lib/maintenance';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type {
@@ -101,12 +103,15 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
         record_type: 'A',
         expected: '',
         min_days_remaining: 14,
+        cron_expression: '',
+        cron_timezone: timeZoneName(),
         max_run_seconds: '',
         ...pushDefaults,
         ...withoutNulls(monitor),
     });
     const { data, errors } = form;
     const isPush = data.kind === 'push';
+    const [isScheduled, setIsScheduled] = useState(Boolean(monitor.cron_expression));
     const headers = data.headers ?? [];
     const sendsBody = data.method !== 'GET' && data.method !== 'HEAD';
     const authOptions: { value: AuthChoice; label: string }[] = [
@@ -131,8 +136,18 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        // A push monitor waits for nothing itself, so the timeout it still carries must not get in the way.
-        form.transform((values) => (values.kind === 'push' ? { ...values, timeout_seconds: 10 } : values));
+        form.transform((values) =>
+            values.kind === 'push'
+                ? {
+                      ...values,
+                      // A push monitor waits for nothing itself, so the timeout it still carries must not get in the way.
+                      timeout_seconds: 10,
+                      cron_expression: isScheduled ? values.cron_expression : null,
+                      cron_timezone: isScheduled ? values.cron_timezone : null,
+                      interval_seconds: isScheduled ? pushDefaults.interval_seconds : values.interval_seconds,
+                  }
+                : { ...values, cron_expression: null, cron_timezone: null },
+        );
 
         if (monitor.id) {
             form.put(`/monitors/${monitor.id}`, keepErrorsInView);
@@ -512,16 +527,42 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
 
             {isPush ? (
                 <Section title={t('monitors.form.schedule')}>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <DurationField
-                            name="interval_seconds"
-                            label={t('monitors.form.pushInterval')}
-                            hint={t('monitors.form.pushIntervalHint')}
-                            error={errors.interval_seconds}
-                            value={data.interval_seconds}
-                            units={['minute', 'hour', 'day']}
-                            onChange={(value) => form.setData('interval_seconds', value)}
+                    <div className="grid gap-2">
+                        <Label>{t('monitors.form.expect')}</Label>
+                        <div>
+                            <Segmented<'interval' | 'cron'>
+                                label={t('monitors.form.expect')}
+                                value={isScheduled ? 'cron' : 'interval'}
+                                options={[
+                                    { value: 'interval', label: t('monitors.form.expectInterval') },
+                                    { value: 'cron', label: t('monitors.form.expectCron') },
+                                ]}
+                                onChange={(value) => setIsScheduled(value === 'cron')}
+                            />
+                        </div>
+                    </div>
+                    {isScheduled && (
+                        <CronFields
+                            expression={data.cron_expression ?? ''}
+                            timezone={data.cron_timezone ?? ''}
+                            errors={{ expression: errors.cron_expression, timezone: errors.cron_timezone }}
+                            onChange={({ expression = data.cron_expression, timezone = data.cron_timezone }) =>
+                                form.setData({ ...data, cron_expression: expression, cron_timezone: timezone })
+                            }
                         />
+                    )}
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        {!isScheduled && (
+                            <DurationField
+                                name="interval_seconds"
+                                label={t('monitors.form.pushInterval')}
+                                hint={t('monitors.form.pushIntervalHint')}
+                                error={errors.interval_seconds}
+                                value={data.interval_seconds}
+                                units={['minute', 'hour', 'day']}
+                                onChange={(value) => form.setData('interval_seconds', value)}
+                            />
+                        )}
                         <DurationField
                             name="grace_seconds"
                             label={t('monitors.form.grace')}

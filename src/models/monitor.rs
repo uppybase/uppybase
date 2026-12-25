@@ -271,12 +271,22 @@ impl Probe {
 /// When a push monitor's job should report in. Everything may be left out, as in probes from before this existed.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PushProbe {
+    /// The moments the job runs at. `None` expects it once every interval of the monitor.
+    #[serde(default)]
+    pub schedule: Option<CronSchedule>,
     /// How late the job may be before its silence counts as a failure. `None` allows the monitor's timeout.
     #[serde(default)]
     pub grace_seconds: Option<i32>,
     /// How long the job may take once it said it started. `None` allows it the grace period.
     #[serde(default)]
     pub max_run_seconds: Option<i32>,
+}
+
+/// A cron expression of five fields, read on the clock of a time zone.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CronSchedule {
+    pub expression: String,
+    pub timezone: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

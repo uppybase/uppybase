@@ -4,11 +4,12 @@ use laravel::cache;
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
+use laravel::time::tz::TimeZone;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::probes::Outcome;
 use crate::actions::{maintenance, monitors};
-use crate::models::{Monitor, Probe, PushProbe};
+use crate::models::{CronSchedule, Monitor, Probe, PushProbe};
 
 /// The longest interval a push monitor may have, enough for a monthly job.
 pub const LONGEST_INTERVAL: i32 = 31 * 24 * 60 * 60;
@@ -19,6 +20,7 @@ pub const MAX_RUN: std::ops::RangeInclusive<i32> = 60..=7 * 24 * 60 * 60;
 
 /// How often a job is expected to report, and how late it may be.
 pub struct Rhythm {
+    schedule: Option<CronSchedule>,
     interval_seconds: i32,
     grace_seconds: i32,
     max_run_seconds: i32,
@@ -37,6 +39,7 @@ impl Rhythm {
         let grace_seconds = push.grace_seconds.unwrap_or(timeout_seconds);
 
         Self {
+            schedule: push.schedule.clone(),
             interval_seconds,
             grace_seconds,
             max_run_seconds: push.max_run_seconds.unwrap_or(grace_seconds),
@@ -49,6 +52,10 @@ impl Rhythm {
             Probe::Push(push) => Some(Self::new(push, monitor.interval_seconds, monitor.timeout_seconds)),
             _ => None,
         }
+    }
+
+    pub fn schedule(&self) -> Option<&CronSchedule> {
+        self.schedule.as_ref()
     }
 
     pub fn grace_seconds(&self) -> i32 {
@@ -66,23 +73,65 @@ impl Rhythm {
 
     /// What to expect of a job that was last heard of, or first waited for, at this moment.
     pub fn after(&self, moment: Timestamp) -> Expectation {
-        self.expecting(moment.plus(self.interval_seconds.seconds()))
-    }
+        let expected_at = self
+            .schedule
+            .as_ref()
+            .and_then(|schedule| schedule.next(moment))
+            .unwrap_or_else(|| moment.plus(self.interval_seconds.seconds()));
 
-    /// What to expect once a deadline was missed. Counting from the missed moment keeps a job on its rhythm, unless
-    /// nothing was looked at for so long that the next one is behind us too.
-    fn after_a_miss(&self, missed: Option<Timestamp>, now: Timestamp) -> Expectation {
-        missed
-            .map(|missed| self.after(missed))
-            .filter(|next| next.deadline > now)
-            .unwrap_or_else(|| self.after(now))
-    }
-
-    fn expecting(&self, expected_at: Timestamp) -> Expectation {
         Expectation {
             expected_at,
             deadline: expected_at.plus(self.grace_seconds.seconds()),
         }
+    }
+
+    /// What to expect after a run that was heard of at this moment. A clock that runs a little ahead makes a job on a
+    /// schedule report just before its time, and then it is not expected again a moment later.
+    fn after_a_run(&self, expected_at: Option<Timestamp>, moment: Timestamp) -> Expectation {
+        match expected_at.filter(|expected_at| self.is_just_ahead_of(*expected_at, moment)) {
+            Some(expected_at) => self.after(expected_at),
+            None => self.after(moment),
+        }
+    }
+
+    fn is_just_ahead_of(&self, expected_at: Timestamp, moment: Timestamp) -> bool {
+        let Some(following) = self.schedule.as_ref().and_then(|schedule| schedule.next(expected_at)) else {
+            return false;
+        };
+        let ahead = expected_at.as_second() - moment.as_second();
+        let half_way = (following.as_second() - expected_at.as_second()) / 2;
+
+        moment < expected_at && ahead <= half_way.min(self.grace_seconds.into())
+    }
+
+    /// What to expect once a deadline was missed. Counting from the missed moment, or from when the run began that did
+    /// not finish, keeps a job on its rhythm, unless nothing was looked at for so long that the next one is behind us
+    /// too.
+    fn after_a_miss(
+        &self,
+        expected_at: Option<Timestamp>,
+        run_started_at: Option<Timestamp>,
+        now: Timestamp,
+    ) -> Expectation {
+        let next = match (run_started_at, expected_at) {
+            (Some(started_at), _) => Some(self.after_a_run(expected_at, started_at)),
+            (None, Some(missed)) => Some(self.after(missed)),
+            (None, None) => None,
+        };
+
+        next.filter(|next| next.deadline > now)
+            .unwrap_or_else(|| self.after(now))
+    }
+
+    /// The time on the clock the job runs by, for a message.
+    fn clock(&self, moment: Timestamp) -> String {
+        let zone = self
+            .schedule
+            .as_ref()
+            .and_then(|schedule| TimeZone::get(&schedule.timezone).ok())
+            .unwrap_or(TimeZone::UTC);
+
+        moment.to_zoned_datetime(zone).strftime("%H:%M %Z").to_string()
     }
 }
 
@@ -96,7 +145,7 @@ pub fn problem(push: &PushProbe) -> Option<&'static str> {
         return Some("The probe max_run_seconds must be between 60 and 604800.");
     }
 
-    None
+    push.schedule.as_ref().and_then(CronSchedule::problem)
 }
 
 /// What a job says about itself.
@@ -198,7 +247,8 @@ async fn finish(mut monitor: Monitor, rhythm: &Rhythm, report: Report) -> larave
         _ => Outcome::up(None, report.message),
     };
 
-    expect(&mut monitor, rhythm.after(now)).await?;
+    let next = rhythm.after_a_run(monitor.expected_at, now);
+    expect(&mut monitor, next).await?;
     monitors::record(
         monitor,
         Outcome {
@@ -234,7 +284,7 @@ pub async fn check(mut monitor: Monitor) -> laravel::Result<()> {
         }
     }
 
-    let next = rhythm.after_a_miss(run_started_at.or(monitor.expected_at), now);
+    let next = rhythm.after_a_miss(monitor.expected_at, run_started_at, now);
     // A heartbeat that came in meanwhile moved the deadline, and then nothing was missed...
     let missed = update!(Monitor::query().filter(
         Monitor::id.eq(monitor.id) & Monitor::next_check_at.eq(monitor.next_check_at)
@@ -247,7 +297,7 @@ pub async fn check(mut monitor: Monitor) -> laravel::Result<()> {
 
     if missed == 1 {
         let cause = match run_started_at {
-            Some(started_at) => format!("Started at {} UTC but did not finish", started_at.strftime("%H:%M")),
+            Some(started_at) => format!("Started at {} but did not finish", rhythm.clock(started_at)),
             None => "No heartbeat received".into(),
         };
 

@@ -11,6 +11,7 @@ name = "app"
 
 [dependencies]
 laravel-rust = { version = "0.4", features = ["database-postgres", "redis", "s3", "sqs"] }
+cronexpr = "2"
 data-encoding = "2"
 getrandom = "0.4"
 hex = "0.4"

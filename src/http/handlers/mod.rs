@@ -26,6 +26,7 @@ pub mod group_pauses;
 pub mod groups;
 pub mod heartbeat_exits;
 pub mod heartbeat_failures;
+pub mod heartbeat_schedules;
 pub mod heartbeat_starts;
 pub mod heartbeats;
 pub mod incident_exports;

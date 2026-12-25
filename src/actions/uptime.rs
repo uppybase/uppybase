@@ -39,6 +39,7 @@ pub enum Measure {
     /// How long the target took to answer.
     Response,
     /// How long the job behind a push monitor ran. Kept apart, so a long backup does not pass for a slow site.
+    /// A run that failed says nothing about how long the job takes, so only the others count.
     Run,
 }
 
@@ -77,7 +78,7 @@ pub async fn history_of(
                 max(took_ms)::bigint AS max_ms
          FROM (
              SELECT monitor_id, checked_at, up,
-                    CASE WHEN {of_runs} THEN run_ms ELSE response_time_ms END AS took_ms
+                    CASE WHEN NOT {of_runs} THEN response_time_ms WHEN up THEN run_ms END AS took_ms
              FROM check_results
              WHERE checked_at >= {since} AND monitor_id IN ({...monitor_ids})
          ) AS results

@@ -128,6 +128,9 @@ export interface MonitorFormData {
     reminder_minutes?: number | '' | null;
     degraded_after_ms?: number | '' | null;
     certificate_warning_days?: number | '' | null;
+    /** Set when the job behind a push monitor runs at set moments instead of once every interval. */
+    cron_expression?: string | null;
+    cron_timezone?: string | null;
     /** How late the job behind a push monitor may be. */
     grace_seconds?: number | '' | null;
     /** How long the job may take after it reported its start; empty allows it the grace period. */
@@ -271,6 +274,8 @@ export type TimelineStep =
 
 /** What a push monitor expects of its job, and how that stands now. */
 export interface PushSettings {
+    /** Null when the job is expected once every interval. */
+    schedule: { expression: string; timezone: string } | null;
     grace_seconds: number;
     max_run_seconds: number;
     /** When the job should report next, before the grace period. */

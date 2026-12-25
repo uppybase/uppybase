@@ -874,7 +874,18 @@ function PushDetails({
 }) {
     return (
         <>
-            <Detail label={t('monitors.show.details.expectedEvery')}>{formatInterval(monitor.interval_seconds)}</Detail>
+            {push.schedule ? (
+                <>
+                    <Detail label={t('monitors.show.details.schedule')}>
+                        <span className="font-mono text-xs">{push.schedule.expression}</span>
+                    </Detail>
+                    <Detail label={t('monitors.show.details.timezone')}>{push.schedule.timezone}</Detail>
+                </>
+            ) : (
+                <Detail label={t('monitors.show.details.expectedEvery')}>
+                    {formatInterval(monitor.interval_seconds)}
+                </Detail>
+            )}
             <Detail label={t('monitors.show.details.grace')}>{formatInterval(push.grace_seconds)}</Detail>
             <Detail label={t('monitors.show.details.maxRun')}>{formatInterval(push.max_run_seconds)}</Detail>
             <Detail label={t('monitors.show.details.alertAfter')}>

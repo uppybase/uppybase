@@ -93,6 +93,7 @@ async fn daily(app: &Application, alert_after: i32) -> laravel::Result<Monitor> 
         probe: Probe::Push(PushProbe {
             grace_seconds: Some(3600),
             max_run_seconds: Some(7200),
+            ..PushProbe::default()
         }),
         interval_seconds: 86400,
         retries: alert_after - 1,
@@ -250,6 +251,7 @@ async fn a_push_monitor_may_run_monthly_with_a_day_of_grace(app: Application) ->
         Probe::Push(PushProbe {
             grace_seconds: Some(86400),
             max_run_seconds: Some(604800),
+            ..PushProbe::default()
         })
     );
 
