@@ -45,7 +45,7 @@ services:
     worker:
         <<: *uppybase
         # Checks mostly wait on the network, so one worker process can run many of them side by side.
-        command: queue:work --concurrency=${WORKER_CONCURRENCY:-8}
+        command: queue:work --queue=default,subscribers --concurrency=${WORKER_CONCURRENCY:-8}
         stop_grace_period: 2m
         healthcheck:
             disable: true

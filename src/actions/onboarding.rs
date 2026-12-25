@@ -1,6 +1,7 @@
 use serde::Serialize;
 
-use crate::models::{BackupFrequency, BackupSettings, MailSettings, Monitor, NotificationChannel, User};
+use crate::actions::mail_settings;
+use crate::models::{BackupFrequency, BackupSettings, Monitor, NotificationChannel, User};
 
 /// Which of the first things to do with a new installation are done.
 #[derive(Serialize)]
@@ -20,8 +21,7 @@ pub async fn progress(user: &User) -> laravel::Result<Option<Progress>> {
     let progress = Progress {
         monitor: Monitor::query().exists().await?,
         channel: NotificationChannel::query().exists().await?,
-        // The `log` mailer only writes emails to the log, so it does not count as mail that arrives.
-        mail: MailSettings::current().await?.is_some() || laravel::config().mail.default != "log",
+        mail: mail_settings::is_configured().await?,
         backups: BackupSettings::query()
             .first()
             .await?

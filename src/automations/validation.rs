@@ -316,6 +316,7 @@ fn content(
             message(node, notify.message.as_ref(), trigger, issues);
         }
         Config::NotifyAlerted(notify) => message(node, notify.message.as_ref(), trigger, issues),
+        Config::NotifySubscribers => {}
         Config::Remind(remind) => {
             targets(node, &remind.targets, references, issues);
             message(node, remind.message.as_ref(), trigger, issues);

@@ -35,9 +35,11 @@ interface Props {
     incidents: OpenIncident[];
     /** `null` for viewers, who cannot read the log. */
     activity: LogEntry[] | null;
+    /** How many subscribers of status pages an email about the service would reach. */
+    reach: number;
 }
 
-export default function Show({ service, incidents, activity }: Props) {
+export default function Show({ service, incidents, activity, reach }: Props) {
     useLive(['service', 'incidents']);
     const [isDeleting, setIsDeleting] = useState(false);
     const [isReporting, setIsReporting] = useState(false);
@@ -90,7 +92,12 @@ export default function Show({ service, incidents, activity }: Props) {
                                 onDelete={() => setIsDeleting(true)}
                             />
                         </RowActions>
-                        <ReportIncidentDialog service={service} open={isReporting} onOpenChange={setIsReporting} />
+                        <ReportIncidentDialog
+                            service={service}
+                            reach={reach}
+                            open={isReporting}
+                            onOpenChange={setIsReporting}
+                        />
                         <DeleteServiceDialog service={service} open={isDeleting} onOpenChange={setIsDeleting} />
                     </div>
                 )}

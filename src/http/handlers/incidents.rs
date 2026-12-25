@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::actions::incident_reports::can_close;
+use crate::actions::page_mails;
 use crate::actions::services::{self, ServiceRef};
 use crate::automations::events::EventType;
 use crate::models::{
@@ -264,6 +265,10 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut incident: Incide
             affected => affected(&incident).await?,
             timeline => timeline(&incident, user.is_admin()).await?,
             results,
+            reach => match incident.service_id {
+                Some(id) => page_mails::reach_of(id).await?,
+                None => 0,
+            },
         },
     ))
 }

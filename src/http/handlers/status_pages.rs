@@ -4,8 +4,10 @@ use laravel::str::Uuid;
 use serde_json::{Value, json};
 
 use crate::actions::logs::{self, Event};
+use crate::actions::mail_settings;
 use crate::actions::maintenance;
 use crate::actions::page_services::{self, Placement, RolePlacement};
+use crate::actions::page_subscribers;
 use crate::actions::services;
 use crate::actions::status_pages::{self as status_page_actions, StatusPageSettings};
 use crate::http::handlers::{status_page_badges, status_page_monitor_badges};
@@ -43,6 +45,8 @@ pub struct StatusPageForm {
     theme: Option<PageTheme>,
     #[validate(max_length(500))]
     footer_text: Option<String>,
+    subscriptions_enabled: Option<bool>,
+    outage_mails_enabled: Option<bool>,
 }
 
 #[laravel::input]
@@ -94,10 +98,11 @@ pub async fn create() -> laravel::Result<Page> {
     Ok(inertia::render(
         "status-pages/Create",
         props! {
-            page => json!({ "name": "", "slug": "", "description": "", "published": true, "monitor_ids": [], "services": [], "custom_domain": "", "logo_url": "", "theme": "auto", "footer_text": "" }),
+            page => json!({ "name": "", "slug": "", "description": "", "published": true, "monitor_ids": [], "services": [], "custom_domain": "", "logo_url": "", "theme": "auto", "footer_text": "", "subscriptions_enabled": false, "outage_mails_enabled": false }),
             monitors => monitor_options().await?,
             services => service_options().await?,
             app_host => host_of(&laravel::config().app.url),
+            mail_configured => mail_settings::is_configured().await?,
         },
     ))
 }
@@ -145,10 +150,14 @@ pub async fn edit(mut status_page: StatusPage) -> laravel::Result<Page> {
                 "logo_url": status_page.logo_url,
                 "theme": status_page.theme,
                 "footer_text": status_page.footer_text,
+                "subscriptions_enabled": status_page.subscriptions_enabled,
+                "outage_mails_enabled": status_page.outage_mails_enabled,
             }),
             monitors => monitor_options().await?,
             services => service_options().await?,
             app_host => host_of(&laravel::config().app.url),
+            mail_configured => mail_settings::is_configured().await?,
+            subscribers => page_subscribers::count(&status_page).await?,
             announcements,
             badges => json!({
                 "page": route!(status_page_badges::show, &status_page.slug)?,
@@ -205,6 +214,8 @@ impl StatusPageForm {
             logo_url: self.logo_url,
             theme: self.theme,
             footer_text: self.footer_text,
+            subscriptions_enabled: self.subscriptions_enabled,
+            outage_mails_enabled: self.outage_mails_enabled,
         }
     }
 }

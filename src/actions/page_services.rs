@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::maintenance::Maintenance;
 use crate::actions::services::{self, Link, RoleState};
+use crate::actions::status_pages::Shown;
 use crate::actions::uptime::{self, Outage, ServiceDay};
 use crate::models::{
     DisplayStatus, Incident, MaintenanceWindow, Monitor, PageService, PageServiceRole, Service, ServiceRole,
@@ -167,11 +168,16 @@ impl PageServices {
         })
     }
 
-    pub fn statuses(&self, maintenance: &Maintenance) -> Vec<ServiceStatus> {
+    pub fn shown(&self, maintenance: &Maintenance) -> Vec<Shown> {
         let readings = self.readings_now(&now(maintenance));
 
         self.placed()
-            .map(|(_, service)| status_of(&readings, service.id))
+            .map(|(placement, service)| Shown {
+                monitor_id: None,
+                service_id: Some(service.id),
+                name: public_name(placement, service),
+                status: status_of(&readings, service.id),
+            })
             .collect()
     }
 
@@ -203,6 +209,13 @@ impl PageServices {
                     .collect(),
             })
             .collect())
+    }
+
+    /// What visitors call this service, when the page shows it.
+    pub fn name_of(&self, service_id: Uuid) -> Option<String> {
+        self.placed()
+            .find(|(_, service)| service.id == service_id)
+            .map(|(placement, service)| public_name(placement, service))
     }
 
     /// The updates meant for visitors, at the services on the page. One elsewhere that takes a service down is not

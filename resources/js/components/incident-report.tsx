@@ -1,6 +1,7 @@
 import { router, useForm } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 
+import { NotifySubscribers } from '@/components/notify-subscribers';
 import { Segmented } from '@/components/segmented';
 import { TextAreaField } from '@/components/text-area-field';
 import {
@@ -35,22 +36,28 @@ const statuses = (['degraded', 'down'] as const).map((value) => ({
 /** Opens an incident for trouble at a service that its monitors do not see. */
 export function ReportIncidentDialog({
     service,
+    reach,
     open,
     onOpenChange,
 }: {
     service: { id: string; name: string; muted_at: string | null };
+    /** How many subscribers of status pages an email about the service would reach. */
+    reach: number;
     open: boolean;
     onOpenChange: (open: boolean) => void;
 }) {
-    const form = useForm<{ status: ReportedStatus; reason: string; public: boolean }>({
+    const form = useForm<{ status: ReportedStatus; reason: string; public: boolean; notify_subscribers: boolean }>({
         status: 'degraded',
         reason: '',
         public: false,
+        notify_subscribers: false,
     });
     const { data, errors } = form;
 
     function submit(event: FormEvent) {
         event.preventDefault();
+        // Only what visitors may read goes out, so a tick from before that was switched off does not count.
+        form.transform((data) => ({ ...data, notify_subscribers: data.public && data.notify_subscribers }));
         form.post(`/services/${service.id}/incidents`);
     }
 
@@ -87,6 +94,13 @@ export function ReportIncidentDialog({
                         onChange={(event) => form.setData('reason', event.target.value)}
                     />
                     <PublicChoice checked={data.public} onChange={(checked) => form.setData('public', checked)} />
+                    {data.public && reach > 0 && (
+                        <NotifySubscribers
+                            count={reach}
+                            checked={data.notify_subscribers}
+                            onChange={(checked) => form.setData('notify_subscribers', checked)}
+                        />
+                    )}
                     <DialogFooter>
                         <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
                             {t('monitors.cancel')}
@@ -102,11 +116,12 @@ export function ReportIncidentDialog({
 }
 
 /** Adds something to the story of an open incident at a service. */
-export function IncidentUpdateForm({ incidentId }: { incidentId: string }) {
-    const form = useForm({ body: '', public: false });
+export function IncidentUpdateForm({ incidentId, reach }: { incidentId: string; reach: number }) {
+    const form = useForm({ body: '', public: false, notify_subscribers: false });
 
     function submit(event: FormEvent) {
         event.preventDefault();
+        form.transform((data) => ({ ...data, notify_subscribers: data.public && data.notify_subscribers }));
         form.post(`/incidents/${incidentId}/updates`, { preserveScroll: true, onSuccess: () => form.reset() });
     }
 
@@ -122,7 +137,16 @@ export function IncidentUpdateForm({ incidentId }: { incidentId: string }) {
                 onChange={(event) => form.setData('body', event.target.value)}
             />
             <div className="flex flex-wrap items-end justify-between gap-3">
-                <PublicChoice checked={form.data.public} onChange={(checked) => form.setData('public', checked)} />
+                <div className="grid gap-3">
+                    <PublicChoice checked={form.data.public} onChange={(checked) => form.setData('public', checked)} />
+                    {form.data.public && reach > 0 && (
+                        <NotifySubscribers
+                            count={reach}
+                            checked={form.data.notify_subscribers}
+                            onChange={(checked) => form.setData('notify_subscribers', checked)}
+                        />
+                    )}
+                </div>
                 <Button type="submit" variant="outline" disabled={form.processing}>
                     {t('incidents.updates.post')}
                 </Button>

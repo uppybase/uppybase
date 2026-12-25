@@ -204,6 +204,11 @@ pub fn climbs(path: &str) -> bool {
         .any(|part| matches!(part.to_ascii_lowercase().replace("%2e", ".").as_str(), "." | ".."))
 }
 
+/// Whether a path is about one subscriber, whose address and choices are nobody else's business.
+pub fn is_private(path: &str) -> bool {
+    path.contains("/subscription/")
+}
+
 /// Fetches a status page or badge from the new server, so visitors who still reach this one see
 /// what is true now. These pages are public, so they are fetched as any visitor would. The route
 /// is where the page lives on the new server, also when the visitor asked for it on its own domain.
@@ -229,7 +234,10 @@ async fn fetch(destination: &Destination, request: &Request, route: &Uri) -> lar
         hex::encode(Sha256::digest(format!("{path}\n{headers:?}").as_bytes()))
     );
 
-    if let Some(page) = cache::get::<Page>(&key).await? {
+    // What someone did to their own subscription has to show at once too.
+    let is_shared = !is_private(route.path());
+
+    if is_shared && let Some(page) = cache::get::<Page>(&key).await? {
         return Ok(page);
     }
 
@@ -251,7 +259,7 @@ async fn fetch(destination: &Destination, request: &Request, route: &Uri) -> lar
         body: String::from_utf8_lossy(response.bytes()).into_owned(),
     };
 
-    if page.status == 200 {
+    if is_shared && page.status == 200 {
         cache::put(&key, &page, PAGE_SECONDS.seconds()).await?;
     }
 

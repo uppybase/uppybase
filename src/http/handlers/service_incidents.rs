@@ -2,6 +2,7 @@ use laravel::prelude::*;
 
 use crate::actions::incident_reports::{self, Report};
 use crate::actions::logs::{self, Event};
+use crate::actions::page_mails;
 use crate::http::toast;
 use crate::models::{Incident, ReportedStatus, Service};
 
@@ -14,10 +15,14 @@ pub struct ReportForm {
     /// Whether status pages that show the service may show the reason. Left out, only the team reads it.
     #[serde(default)]
     public: bool,
+    /// Whether the subscribers of those pages get the reason by email too.
+    #[serde(default)]
+    notify_subscribers: bool,
 }
 
 impl ReportForm {
     pub async fn open(self, service: &Service) -> laravel::Result<Incident> {
+        let notify_subscribers = self.notify_subscribers;
         let report = Report {
             status: self.status,
             reason: self.reason,
@@ -33,6 +38,9 @@ impl ReportForm {
             .with("status", status)
             .with("public", public)
             .await?;
+        if notify_subscribers && let Some(update) = incident.messages().first().await? {
+            page_mails::tell_update(&incident, &update).await?;
+        }
 
         Ok(incident)
     }

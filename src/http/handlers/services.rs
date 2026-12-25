@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::actions::logs::{self, Event, Subject};
 use crate::actions::maintenance::{self, Maintenance};
+use crate::actions::page_mails;
 use crate::actions::services::{
     self, DependencySettings, MemberSettings, Neighbour, Overview, RoleSettings, RoleState, ServiceRef, ServiceSettings,
 };
@@ -217,7 +218,13 @@ pub async fn index() -> laravel::Result<Page> {
         .collect();
     services.sort_by_key(|service| (std::cmp::Reverse(service.status), service.cause.is_some()));
 
-    Ok(inertia::render("services/Index", props! { services }))
+    Ok(inertia::render(
+        "services/Index",
+        props! {
+            services,
+            reach => page_mails::reach_of_services().await?,
+        },
+    ))
 }
 
 pub async fn show(Authenticated(user): Authenticated<User>, service: Service) -> laravel::Result<Page> {
@@ -229,6 +236,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, service: Service) ->
             service => ServiceSummary::load(&service, &maintenance).await?,
             incidents => open_incidents(&service).await?,
             activity => activity(&user, &service).await?,
+            reach => page_mails::reach_of(service.id).await?,
         },
     ))
 }

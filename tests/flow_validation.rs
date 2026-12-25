@@ -221,6 +221,23 @@ fn a_recovery_follow_up_only_fits_an_outage() {
     assert!(has(&issues, "wait", "invalid_config"), "{issues:?}");
 }
 
+#[test]
+fn subscribers_are_only_told_when_something_goes_down() {
+    for trigger in NodeKind::ALL.into_iter().filter(|kind| kind.is_trigger()) {
+        let mut chain = Chain::default();
+        chain.add("trigger", trigger, None);
+        chain.add("subscribers", NodeKind::NotifySubscribers, None);
+        let issues = found(&chain.into_graph(), &References::default());
+
+        assert_eq!(
+            issues.is_empty(),
+            matches!(trigger, NodeKind::MonitorDown | NodeKind::ServiceDown),
+            "{}: {issues:?}",
+            trigger.name()
+        );
+    }
+}
+
 #[laravel::test]
 async fn what_a_graph_points_at_must_exist_and_be_in_use(_app: Application) -> laravel::Result<()> {
     let channel = NotificationChannel::factory().create().await?;

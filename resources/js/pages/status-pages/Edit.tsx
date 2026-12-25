@@ -1,4 +1,4 @@
-import { router } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
 import { Announcements } from '@/components/announcements';
@@ -32,11 +32,23 @@ interface Props {
     monitors: MonitorOption[];
     services: PageServiceOption[];
     app_host: string;
+    mail_configured: boolean;
+    /** How many confirmed their address. */
+    subscribers: number;
     announcements: Announcement[];
     badges: Badges;
 }
 
-export default function Edit({ page, monitors, services, app_host, announcements, badges }: Props) {
+export default function Edit({
+    page,
+    monitors,
+    services,
+    app_host,
+    mail_configured,
+    subscribers,
+    announcements,
+    badges,
+}: Props) {
     return (
         <FormPage title={t('statusPages.edit_.title')} back={{ href: '/status-pages', label: t('statusPages.back') }}>
             <div className="grid gap-6">
@@ -46,10 +58,34 @@ export default function Edit({ page, monitors, services, app_host, announcements
                     monitors={monitors}
                     services={services}
                     appHost={app_host}
+                    mailConfigured={mail_configured}
                     submitLabel={t('statusPages.edit_.submit')}
                 />
 
-                <Announcements pageId={page.id} announcements={announcements} />
+                {(page.subscriptions_enabled || subscribers > 0) && (
+                    <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5">
+                        <div className="grid gap-1">
+                            <h2 className="text-sm font-semibold">
+                                {t(
+                                    subscribers === 1 ? 'statusPages.subscribers.one' : 'statusPages.subscribers.count',
+                                    { count: subscribers },
+                                )}
+                            </h2>
+                            <p className="text-sm text-muted-foreground">{t('statusPages.subscribers.hint')}</p>
+                        </div>
+                        <Button asChild variant="outline">
+                            <Link href={`/status-pages/${page.id}/subscribers`}>
+                                {t('statusPages.subscribers.manage')}
+                            </Link>
+                        </Button>
+                    </section>
+                )}
+
+                <Announcements
+                    pageId={page.id}
+                    announcements={announcements}
+                    reach={page.published && page.subscriptions_enabled && mail_configured ? subscribers : 0}
+                />
 
                 <StatusBadges badges={badges} published={page.published} />
 

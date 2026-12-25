@@ -3571,6 +3571,11 @@
                         "type": "boolean",
                         "default": false,
                         "description": "Whether status pages with the service may show it while the incident is open. Without it, only the team reads it."
+                    },
+                    "notify_subscribers": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Whether the subscribers of those status pages get it by email too. Only used together with `public`."
                     }
                 }
             },
@@ -3612,6 +3617,11 @@
                         "type": "boolean",
                         "default": false,
                         "description": "Whether status pages with the service may show it while the incident is open. Without it, only the team reads it."
+                    },
+                    "notify_subscribers": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Whether the subscribers of those status pages get it by email too. Only used together with `public`."
                     }
                 }
             },
@@ -3752,6 +3762,8 @@
                     "logo_url",
                     "theme",
                     "footer_text",
+                    "subscriptions_enabled",
+                    "outage_mails_enabled",
                     "badge_url",
                     "created_at",
                     "updated_at"
@@ -3794,6 +3806,14 @@
                         "type": ["string", "null"],
                         "description": "Text shown at the bottom of the page."
                     },
+                    "subscriptions_enabled": {
+                        "type": "boolean",
+                        "description": "Whether visitors can subscribe to the page by email."
+                    },
+                    "outage_mails_enabled": {
+                        "type": "boolean",
+                        "description": "Whether subscribers also get an email when something on the page is down for five minutes and when everything works again. Otherwise they only get what the team sends."
+                    },
                     "badge_url": {
                         "type": "string",
                         "format": "uri",
@@ -3831,6 +3851,8 @@
                     "logo_url": "https://acme.com/logo.svg",
                     "theme": "auto",
                     "footer_text": null,
+                    "subscriptions_enabled": false,
+                    "outage_mails_enabled": false,
                     "badge_url": "https://uptime.example.com/status/acme/badge.svg",
                     "monitor_ids": ["0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d"],
                     "services": [],
@@ -3975,6 +3997,14 @@
                         "maxLength": 500,
                         "description": "Text shown at the bottom of the page. Cleared when left out, like `description`."
                     },
+                    "subscriptions_enabled": {
+                        "type": "boolean",
+                        "description": "Whether visitors can subscribe to the page by email. Turning it on needs working mail."
+                    },
+                    "outage_mails_enabled": {
+                        "type": "boolean",
+                        "description": "Whether subscribers also get an email when something on the page is down for five minutes and when everything works again. Otherwise they only get what the team sends."
+                    },
                     "custom_domain": {
                         "type": ["string", "null"],
                         "maxLength": 253,
@@ -4078,6 +4108,11 @@
                     "resolved": {
                         "type": ["boolean", "null"],
                         "description": "`true` takes the announcement off the page, `false` puts it back. Kept on update when left out."
+                    },
+                    "notify_subscribers": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Whether the subscribers of the page get it by email too. Not for an announcement that is resolved."
                     }
                 }
             },

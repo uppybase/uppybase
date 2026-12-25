@@ -2,6 +2,7 @@ use laravel::prelude::*;
 
 use crate::actions::incident_reports;
 use crate::actions::logs::{self, Event};
+use crate::actions::page_mails;
 use crate::http::toast;
 use crate::models::{Incident, IncidentMessage, Service};
 
@@ -13,6 +14,9 @@ pub struct UpdateForm {
     /// Whether status pages that show the service may show it. Left out, only the team reads it.
     #[serde(default)]
     public: bool,
+    /// Whether the subscribers of those pages get it by email too.
+    #[serde(default)]
+    notify_subscribers: bool,
 }
 
 impl UpdateForm {
@@ -25,6 +29,9 @@ impl UpdateForm {
             .with("incident_id", incident.id)
             .with("public", update.is_public)
             .await?;
+        if self.notify_subscribers {
+            page_mails::tell_update(incident, &update).await?;
+        }
 
         Ok((update, service))
     }

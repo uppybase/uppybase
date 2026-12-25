@@ -12,6 +12,7 @@ pub use handle_inertia_requests::HandleInertiaRequests;
 use crate::actions::installation;
 use crate::actions::logs::Actor;
 use crate::actions::relay::{self, Passed};
+use crate::http::handlers::subscriptions;
 use crate::models::{ApiKey, User};
 
 /// Encrypts the pages kept in the browser history, so they cannot be read back after signing out.
@@ -144,6 +145,9 @@ pub async fn pass_on_after_a_move(request: Request, next: Next) -> laravel::Resu
     let mut headers = vec![("Content-Type", page.content_type), ("Vary", "X-Inertia".to_owned())];
     if page.is_inertia {
         headers.push(("X-Inertia", "true".to_owned()));
+    }
+    if relay::is_private(&path) {
+        headers.extend(subscriptions::PRIVATE.map(|(name, value)| (name, value.to_owned())));
     }
     // The new server asks for a full reload when its assets differ; that reload must come back here.
     if status == StatusCode::CONFLICT {

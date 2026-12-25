@@ -1,0 +1,17 @@
+{% extends "mail.page-layout" %}
+{% import "mail.components" as ui %}
+
+{% block title %}{{ subject }}{% endblock %}
+
+{% block preheader %}{{ body or page }}{% endblock %}
+
+{% block content %}
+{{ ui.badge(tone, label) }}
+{{ ui.headline(subject) }}
+{%- if body %}
+<p class="u-muted" style="margin: 0 0 24px; color: #4b587a; font-size: 15px; line-height: 24px; white-space: pre-line; word-break: break-word; overflow-wrap: anywhere;">{{ body }}</p>
+{%- endif %}
+{{ ui.action("View status page", page_url) }}
+{% endblock %}
+
+{% block reason %}You're getting this because you subscribed to this page. <a class="u-subtle u-link" href="{{ unsubscribe_url }}" target="_blank" style="color: #7c88a6; text-decoration: underline;">Unsubscribe</a>{% endblock %}
