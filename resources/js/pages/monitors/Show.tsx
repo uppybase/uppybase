@@ -362,7 +362,12 @@ export default function Show({
                 )}
             </section>
 
-            <div className={cn('mt-3 grid items-start gap-3', !hasStretch && 'lg:grid-cols-[minmax(0,1fr)_20rem]')}>
+            <div
+                className={cn(
+                    'mt-3 grid grid-cols-1 items-start gap-3',
+                    !hasStretch && 'lg:grid-cols-[minmax(0,1fr)_20rem]',
+                )}
+            >
                 <section hidden={hasStretch} className="rounded-xl border bg-card">
                     <div className="flex items-baseline justify-between gap-4 border-b px-5 py-3">
                         <h2 className="text-sm font-semibold">{t('monitors.show.recent')}</h2>
@@ -391,7 +396,7 @@ export default function Show({
                     )}
                 </section>
 
-                <aside className={cn('grid items-start gap-3', hasStretch && 'md:grid-cols-2')}>
+                <aside className={cn('grid grid-cols-1 items-start gap-3', hasStretch && 'md:grid-cols-2')}>
                     <Timing timings={timings} />
                     <Incidents incidents={incidents} />
                     <AlertingCard alerting={alerting} isAdmin={isAdmin} />
@@ -635,13 +640,13 @@ function Incidents({ incidents }: { incidents: Incident[] }) {
                             <div className="flex items-center gap-2.5">
                                 <StatusDot status={incident.resolved_at ? 'paused' : 'down'} still />
                                 <span
-                                    className="min-w-0 flex-1 truncate font-medium"
+                                    className="line-clamp-2 min-w-0 flex-1 font-medium wrap-anywhere"
                                     title={incident.cause ?? undefined}
                                 >
                                     {incident.cause ?? t('monitors.show.incidents.unknown')}
                                 </span>
                                 {!incident.resolved_at && (
-                                    <span className="rounded-full border border-status-down/40 px-1.5 text-[11px] text-status-down">
+                                    <span className="shrink-0 rounded-full border border-status-down/40 px-1.5 text-[11px] text-status-down">
                                         {t('monitors.show.incidents.ongoing')}
                                     </span>
                                 )}
