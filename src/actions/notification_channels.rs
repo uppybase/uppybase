@@ -43,6 +43,10 @@ pub struct Destination {
     pub emergency: Option<bool>,
     pub homeserver: Option<String>,
     pub room_id: Option<String>,
+    pub config_key: Option<String>,
+    pub tags: Option<String>,
+    pub username: Option<String>,
+    pub password: Option<String>,
 }
 
 pub async fn create(settings: ChannelSettings) -> laravel::Result<NotificationChannel> {
@@ -147,6 +151,13 @@ impl Destination {
                     && self.user_key.is_none()
                     && self.device.is_none()
                     && self.emergency.is_none()
+            }
+            ChannelKind::Apprise => {
+                self.url.is_none()
+                    && self.config_key.is_none()
+                    && self.tags.is_none()
+                    && self.username.is_none()
+                    && self.password.is_none()
             }
             ChannelKind::Matrix => self.homeserver.is_none() && self.room_id.is_none() && self.access_token.is_none(),
         }
@@ -266,6 +277,25 @@ impl Destination {
                     homeserver,
                     room_id,
                     access_token,
+                }
+            }
+            ChannelKind::Apprise => {
+                let Some(url) = self.url else {
+                    invalid!(url => "The server field is required.");
+                };
+                let Some(config_key) = self.config_key else {
+                    invalid!(config_key => "The configuration key field is required.");
+                };
+                if self.username.is_some() && self.password.is_none() {
+                    invalid!(password => "The password field is required with a username.");
+                }
+
+                ChannelConfig::Apprise {
+                    url,
+                    config_key,
+                    tags: self.tags,
+                    username: self.username,
+                    password: self.password,
                 }
             }
         };

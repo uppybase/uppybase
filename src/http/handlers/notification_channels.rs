@@ -42,6 +42,14 @@ pub struct ChannelForm {
     homeserver: Option<String>,
     #[validate(max_length(255))]
     room_id: Option<String>,
+    #[validate(max_length(128), regex(r"\A[A-Za-z0-9_-]+\z").message("A configuration key holds letters, digits, dashes and underscores."))]
+    config_key: Option<String>,
+    #[validate(max_length(255), regex(r"\A[A-Za-z0-9 ,_:+&|-]+\z").message("Tags hold letters, digits, dashes and underscores, with a comma or space between them."))]
+    tags: Option<String>,
+    #[validate(max_length(255), not_regex(":").message("A username cannot hold a colon."))]
+    username: Option<String>,
+    #[validate(max_length(255))]
+    password: Option<String>,
 
     /// Left out, a channel keeps its limit; sent as null, it has none.
     rate_limit: Sometimes<Option<RateLimitForm>>,
@@ -142,6 +150,10 @@ impl ChannelForm {
                 emergency: self.emergency,
                 homeserver: self.homeserver,
                 room_id: self.room_id,
+                config_key: self.config_key,
+                tags: self.tags,
+                username: self.username,
+                password: self.password,
             }),
             rate_limit: self.rate_limit.present().map(|limit| {
                 limit.as_ref().map(|limit| RateLimit {

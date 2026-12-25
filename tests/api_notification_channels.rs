@@ -491,6 +491,15 @@ async fn the_newer_channels_show_only_the_host_they_send_to(app: Application) ->
             }),
             "matrix.test",
         ),
+        (
+            json!({
+                "kind": "apprise",
+                "url": "https://apprise.test",
+                "config_key": "hook-secret",
+                "password": "hooksecret",
+            }),
+            "apprise.test",
+        ),
     ];
 
     for (mut body, destination) in cases {

@@ -48,6 +48,7 @@ pub enum ChannelKind {
     GoogleChat,
     Pushover,
     Matrix,
+    Apprise,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, db::Json)]
@@ -108,6 +109,17 @@ pub enum ChannelConfig {
         room_id: String,
         access_token: String,
     },
+    /// `url` is someone's own Apprise server, which keeps the addresses to notify under `config_key`.
+    Apprise {
+        url: String,
+        config_key: String,
+        #[serde(default)]
+        tags: Option<String>,
+        #[serde(default)]
+        username: Option<String>,
+        #[serde(default)]
+        password: Option<String>,
+    },
 }
 
 /// At most `count` alerts per `window_seconds` on one channel.
@@ -150,6 +162,7 @@ impl ChannelConfig {
             ChannelConfig::GoogleChat { .. } => ChannelKind::GoogleChat,
             ChannelConfig::Pushover { .. } => ChannelKind::Pushover,
             ChannelConfig::Matrix { .. } => ChannelKind::Matrix,
+            ChannelConfig::Apprise { .. } => ChannelKind::Apprise,
         }
     }
 }

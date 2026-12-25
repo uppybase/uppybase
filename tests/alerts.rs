@@ -851,6 +851,66 @@ async fn matrix_gets_one_message_per_delivery_with_its_html_escaped(app: Applica
     Ok(())
 }
 
+#[laravel::test]
+async fn apprise_gets_the_kind_of_news_and_the_tags(app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    let alerts = outage_alerts("API", "Unexpected status 503").await?;
+    let link = alerts[0].url.clone().unwrap();
+    let config = |tags: Option<&str>, password: Option<&str>| ChannelConfig::Apprise {
+        url: "https://apprise.test/".into(),
+        config_key: "ops-key".into(),
+        tags: tags.map(Into::into),
+        username: password.map(|_| "ops".into()),
+        password: password.map(Into::into),
+    };
+
+    let url = "https://apprise.test/notify/ops-key";
+    send(&app, config(Some("ops, oncall"), Some("pass")), &alerts).await?;
+    send(&app, config(None, None), &[Alert::test()]).await?;
+
+    http.assert_sent_count(4);
+    hears(&http, url, |request, data| {
+        request.has_header("authorization", "Basic b3BzOnBhc3M=")
+            && data["title"] == "API is down"
+            && data["body"] == format!("Unexpected status 503\n{link}")
+            && data["type"] == "failure"
+            && data["format"] == "text"
+            && data["tag"] == "ops, oncall"
+    });
+    hears(&http, url, |_, data| data["type"] == "warning");
+    hears(&http, url, |_, data| data["type"] == "success");
+    hears(&http, url, |request, data| {
+        data["type"] == "info" && data.get("tag").is_none() && request.header("authorization").is_none()
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_apprise_server_that_does_not_know_the_key_did_not_deliver(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*", 204);
+    let channel = NotificationChannel::factory()
+        .sending_to(ChannelConfig::Apprise {
+            url: "https://apprise.test".into(),
+            config_key: "ops-key".into(),
+            tags: None,
+            username: None,
+            password: None,
+        })
+        .create()
+        .await?;
+
+    app.job(SendAlert {
+        channel_id: channel.id,
+        alert: Alert::test(),
+        delivery_id: None,
+    })
+    .await
+    .assert_failed();
+
+    Ok(())
+}
+
 /// Records a passing check that saw a certificate with this many days left.
 async fn see_certificate(monitor: &Monitor, days_left: i64) -> laravel::Result<Monitor> {
     let outcome = Outcome {

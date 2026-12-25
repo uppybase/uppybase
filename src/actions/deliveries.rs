@@ -167,6 +167,32 @@ pub async fn deliver(channel: &NotificationChannel, alert: &Alert, delivery_id: 
                 .ensure_successful()
                 .await?;
         }
+        ChannelConfig::Apprise {
+            url,
+            config_key,
+            tags,
+            username,
+            password,
+        } => {
+            let request = client::post(format!("{}/notify/{config_key}", url.trim_end_matches('/')))
+                .redact_url()
+                .accept_json()
+                .json(apprise_message(alert, tags.as_deref()));
+            let request = match password {
+                Some(password) => request.basic_auth(username.as_deref().unwrap_or_default(), password),
+                None => request,
+            };
+
+            // It answers once every service behind the key was tried, so it gets longer than a single service...
+            let response = request.timeout(20.seconds()).ensure_successful().await?;
+
+            // Older servers answer like this, and send nothing, when they do not know the key.
+            if response.status() == StatusCode::NO_CONTENT {
+                return Err(laravel::Error::msg(
+                    "Apprise has nothing saved under this configuration key.",
+                ));
+            }
+        }
     }
 
     Ok(())
@@ -223,6 +249,9 @@ fn secrets(config: &ChannelConfig) -> Vec<String> {
         ChannelConfig::Pushover {
             access_token, user_key, ..
         } => vec![access_token.clone(), user_key.clone()],
+        ChannelConfig::Apprise {
+            config_key, password, ..
+        } => [config_key].into_iter().chain(password).cloned().collect(),
     }
 }
 
@@ -431,6 +460,26 @@ fn matrix_message(alert: &Alert) -> serde_json::Value {
         // Without it, older servers look for `@room` in the text and call everyone in the room.
         "m.mentions": {},
     })
+}
+
+fn apprise_message(alert: &Alert, tags: Option<&str>) -> serde_json::Value {
+    let link = alert.url.as_deref().map(|url| format!("\n{url}")).unwrap_or_default();
+    let mut message = json!({
+        "title": alert.title,
+        "body": format!("{}{link}", alert.body),
+        "type": match alert.severity() {
+            Severity::Outage => "failure",
+            Severity::Warning => "warning",
+            Severity::Info if alert.is_recovery() => "success",
+            Severity::Info => "info",
+        },
+        "format": "text",
+    });
+    if let Some(tags) = tags {
+        message["tag"] = json!(tags);
+    }
+
+    message
 }
 
 fn escaped(text: &str) -> String {

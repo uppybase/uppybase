@@ -500,6 +500,16 @@ fn secret_forms() -> Vec<(serde_json::Value, Vec<&'static str>)> {
             }),
             vec!["matrix-secret"],
         ),
+        (
+            json!({
+                "kind": "apprise",
+                "url": "https://apprise.test",
+                "config_key": "apprise-secret",
+                "username": "ops",
+                "password": "apprise-pass",
+            }),
+            vec!["apprise-secret", "apprise-pass"],
+        ),
     ]
 }
 
@@ -604,14 +614,54 @@ async fn a_rejected_form_leaves_no_secrets_in_the_session(app: Application) -> l
     Ok(())
 }
 
-const SECRET_FIELDS: [&str; 6] = [
+const SECRET_FIELDS: [&str; 8] = [
     "webhook_url",
     "url",
     "bot_token",
     "access_token",
     "routing_key",
     "user_key",
+    "config_key",
+    "password",
 ];
+
+#[laravel::test]
+async fn apprise_refuses_an_incomplete_or_wrong_destination(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let cases = [
+        (json!({ "config_key": "ops" }), "url"),
+        (json!({ "url": "https://a.test" }), "config_key"),
+        (
+            json!({ "url": "https://a.test", "config_key": "mailto://user:pass@a.test" }),
+            "config_key",
+        ),
+        (
+            json!({ "url": "https://a.test", "config_key": "ops", "tags": "a;b" }),
+            "tags",
+        ),
+        (
+            json!({ "url": "https://a.test", "config_key": "ops", "username": "ops" }),
+            "password",
+        ),
+        (
+            json!({ "url": "https://a.test", "config_key": "ops", "username": "o:ps", "password": "p" }),
+            "username",
+        ),
+    ];
+
+    for (mut form, field) in cases {
+        form["kind"] = json!("apprise");
+        app.post("/notifications")
+            .acting_as(&user)
+            .json(named(form, "Ops"))
+            .await
+            .assert_invalid(&[field]);
+    }
+
+    app.assert_database_count("notification_channels", 0).await;
+
+    Ok(())
+}
 
 #[laravel::test]
 async fn pushover_and_matrix_refuse_an_incomplete_or_wrong_destination(app: Application) -> laravel::Result<()> {
