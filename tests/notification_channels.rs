@@ -483,6 +483,23 @@ fn secret_forms() -> Vec<(serde_json::Value, Vec<&'static str>)> {
             }),
             vec!["google-key", "google-token"],
         ),
+        (
+            json!({
+                "kind": "pushover",
+                "access_token": "pushoverSecretToken12345678901",
+                "user_key": "pushoverSecretUser123456789012",
+            }),
+            vec!["pushoverSecretToken12345678901", "pushoverSecretUser123456789012"],
+        ),
+        (
+            json!({
+                "kind": "matrix",
+                "homeserver": "https://matrix.test",
+                "room_id": "!ops:matrix.test",
+                "access_token": "matrix-secret",
+            }),
+            vec!["matrix-secret"],
+        ),
     ]
 }
 
@@ -587,7 +604,76 @@ async fn a_rejected_form_leaves_no_secrets_in_the_session(app: Application) -> l
     Ok(())
 }
 
-const SECRET_FIELDS: [&str; 5] = ["webhook_url", "url", "bot_token", "access_token", "routing_key"];
+const SECRET_FIELDS: [&str; 6] = [
+    "webhook_url",
+    "url",
+    "bot_token",
+    "access_token",
+    "routing_key",
+    "user_key",
+];
+
+#[laravel::test]
+async fn pushover_and_matrix_refuse_an_incomplete_or_wrong_destination(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let key = "abcdefghijklmnopqrstuvwxyz0123";
+    let cases = [
+        (json!({ "kind": "pushover", "user_key": key }), "access_token"),
+        (json!({ "kind": "pushover", "access_token": key }), "user_key"),
+        (
+            json!({ "kind": "pushover", "access_token": "short", "user_key": key }),
+            "access_token",
+        ),
+        (
+            json!({ "kind": "pushover", "access_token": key, "user_key": format!("{key}4") }),
+            "user_key",
+        ),
+        (
+            json!({ "kind": "pushover", "access_token": key, "user_key": key, "device": "my phone" }),
+            "device",
+        ),
+        (
+            json!({ "kind": "matrix", "room_id": "!a:b.test", "access_token": "t" }),
+            "homeserver",
+        ),
+        (
+            json!({ "kind": "matrix", "homeserver": "https://b.test", "access_token": "t" }),
+            "room_id",
+        ),
+        (
+            json!({ "kind": "matrix", "homeserver": "https://b.test", "room_id": "!a:b.test" }),
+            "access_token",
+        ),
+        (
+            json!({ "kind": "matrix", "homeserver": "https://b.test", "room_id": "#ops:b.test", "access_token": "t" }),
+            "room_id",
+        ),
+    ];
+
+    for (form, field) in cases {
+        app.post("/notifications")
+            .acting_as(&user)
+            .json(named(form, "Ops"))
+            .await
+            .assert_invalid(&[field]);
+    }
+    app.assert_database_count("notification_channels", 0).await;
+
+    // Rooms of the newest version have an ID that names no server.
+    app.post("/notifications")
+        .acting_as(&user)
+        .json(json!({
+            "name": "Ops",
+            "kind": "matrix",
+            "homeserver": "https://b.test",
+            "room_id": "!31hneApxJ_1o-63DmFrpeqnkFfWppnzWso1JvH3ogLM",
+            "access_token": "t",
+        }))
+        .await
+        .assert_redirect_to("/notifications");
+
+    Ok(())
+}
 
 #[laravel::test]
 async fn gotify_mattermost_and_google_chat_refuse_an_incomplete_destination(app: Application) -> laravel::Result<()> {

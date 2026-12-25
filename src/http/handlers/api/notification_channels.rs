@@ -99,6 +99,8 @@ fn destination(config: &ChannelConfig) -> String {
         ChannelConfig::Webhook { url } | ChannelConfig::Ntfy { url, .. } | ChannelConfig::Gotify { url, .. } => {
             host(url)
         }
+        ChannelConfig::Matrix { homeserver, .. } => host(homeserver),
+        ChannelConfig::Pushover { .. } => "api.pushover.net".into(),
         ChannelConfig::Pagerduty { .. } => "events.pagerduty.com".into(),
     }
 }

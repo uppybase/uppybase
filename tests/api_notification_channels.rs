@@ -3,7 +3,13 @@ use laravel::http::client::{self, Request};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
-const SECRETS: [&str; 4] = ["T1/B1/secret", "123:secret-token", "hook-secret", "user:pass"];
+const SECRETS: [&str; 5] = [
+    "T1/B1/secret",
+    "123:secret-token",
+    "hook-secret",
+    "hooksecret",
+    "user:pass",
+];
 
 async fn token_for(user: &User) -> laravel::Result<String> {
     let token = ApiKey::generate_token();
@@ -468,6 +474,23 @@ async fn the_newer_channels_show_only_the_host_they_send_to(app: Application) ->
             }),
             "chat.googleapis.com",
         ),
+        (
+            json!({
+                "kind": "pushover",
+                "access_token": "hooksecret123456789012345token",
+                "user_key": "hooksecret1234567890123456user",
+            }),
+            "api.pushover.net",
+        ),
+        (
+            json!({
+                "kind": "matrix",
+                "homeserver": "https://matrix.test",
+                "room_id": "!ops:matrix.test",
+                "access_token": "hook-secret",
+            }),
+            "matrix.test",
+        ),
     ];
 
     for (mut body, destination) in cases {
@@ -484,7 +507,7 @@ async fn the_newer_channels_show_only_the_host_they_send_to(app: Application) ->
         assert_no_secrets(&created.text());
 
         let id = NotificationChannel::query().first_or_fail().await?.id;
-        let _http = client::fake().with("*", client::response().status(401).body("hook-secret is unknown"));
+        let _http = client::fake().with("*", client::response().status(401).body(body.to_string()));
         let refused = app
             .post(format!("/api/v1/notification-channels/{id}/test"))
             .token(&token)

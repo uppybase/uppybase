@@ -1,7 +1,7 @@
 use laravel::http::client;
 use laravel::mail as mailer;
 use laravel::prelude::*;
-use laravel::str::Uuid;
+use laravel::str::{Uuid, uuid7};
 use serde_json::json;
 
 use crate::actions::alerts::{Alert, Severity};
@@ -15,7 +15,7 @@ const ZERO_WIDTH_SPACE: char = '\u{200B}';
 const LONG_TEXT: usize = 3_000;
 
 /// Sends an alert to a channel. Every attempt at one delivery passes the same `delivery_id`; a test has none.
-pub async fn deliver(channel: &NotificationChannel, alert: &Alert, _delivery_id: Option<Uuid>) -> laravel::Result<()> {
+pub async fn deliver(channel: &NotificationChannel, alert: &Alert, delivery_id: Option<Uuid>) -> laravel::Result<()> {
     match &*channel.config {
         ChannelConfig::Email { to } => {
             mailer::to(to)
@@ -132,6 +132,41 @@ pub async fn deliver(channel: &NotificationChannel, alert: &Alert, _delivery_id:
                 .ensure_successful()
                 .await?;
         }
+        ChannelConfig::Pushover {
+            access_token,
+            user_key,
+            device,
+            emergency,
+        } => {
+            let mut message = pushover_message(alert, *emergency);
+            message["token"] = json!(access_token);
+            message["user"] = json!(user_key);
+            if let Some(device) = device {
+                message["device"] = json!(device);
+            }
+
+            post("https://api.pushover.net/1/messages.json", message).await?;
+        }
+        ChannelConfig::Matrix {
+            homeserver,
+            room_id,
+            access_token,
+        } => {
+            // The server drops a transaction it has seen before, so an attempt that did arrive is not shown twice...
+            let transaction = delivery_id.unwrap_or_else(uuid7);
+
+            client::put("{+homeserver}/_matrix/client/v3/rooms/{room}/send/m.room.message/{transaction}")
+                .url_parameters([
+                    ("homeserver", homeserver.trim_end_matches('/')),
+                    ("room", room_id),
+                    ("transaction", &transaction.to_string()),
+                ])
+                .token(access_token)
+                .json(matrix_message(alert))
+                .timeout(10.seconds())
+                .ensure_successful()
+                .await?;
+        }
     }
 
     Ok(())
@@ -182,7 +217,12 @@ fn secrets(config: &ChannelConfig) -> Vec<String> {
         ChannelConfig::Ntfy { access_token, .. } => access_token.iter().cloned().collect(),
         ChannelConfig::Pagerduty { routing_key } => vec![routing_key.clone()],
         ChannelConfig::Webhook { url } => secrets_in(url),
-        ChannelConfig::Gotify { access_token, .. } => vec![access_token.clone()],
+        ChannelConfig::Gotify { access_token, .. } | ChannelConfig::Matrix { access_token, .. } => {
+            vec![access_token.clone()]
+        }
+        ChannelConfig::Pushover {
+            access_token, user_key, ..
+        } => vec![access_token.clone(), user_key.clone()],
     }
 }
 
@@ -347,6 +387,57 @@ fn google_chat_message(alert: &Alert) -> serde_json::Value {
         "text": format!("{} {}\n{}{link}", alert.icon(), shown(&alert.title), shown(&alert.body)),
         "thread": { "threadKey": alert.thread_key() },
     })
+}
+
+fn pushover_message(alert: &Alert, emergency: bool) -> serde_json::Value {
+    let is_outage = alert.severity() == Severity::Outage;
+    let mut message = json!({
+        "title": shortened(&alert.title, 250),
+        "message": shortened(&alert.body, 1_024),
+        "timestamp": alert.occurred_at.as_second(),
+        "priority": i32::from(is_outage),
+    });
+    if let Some(url) = &alert.url {
+        message["url"] = json!(url);
+        message["url_title"] = json!(alert.link_text());
+    }
+    // Sounds again every minute, for an hour or until someone confirms it...
+    if is_outage && emergency {
+        message["priority"] = json!(2);
+        message["retry"] = json!(60);
+        message["expire"] = json!(3_600);
+    }
+
+    message
+}
+
+fn matrix_message(alert: &Alert) -> serde_json::Value {
+    let title = shortened(&alert.title, LONG_TEXT);
+    let body = shortened(&alert.body, LONG_TEXT);
+    let icon = alert.icon();
+    let mut text = format!("{icon} {title}\n{body}");
+    // A cause can quote the HTML of a page someone else controls...
+    let mut html = format!("{icon} <strong>{}</strong><br>{}", escaped(&title), escaped(&body));
+    if let Some(url) = &alert.url {
+        text += &format!("\n{url}");
+        html += &format!("<br><a href=\"{}\">{}</a>", escaped(url), alert.link_text());
+    }
+
+    json!({
+        "msgtype": "m.text",
+        "body": text,
+        "format": "org.matrix.custom.html",
+        "formatted_body": html,
+        // Without it, older servers look for `@room` in the text and call everyone in the room.
+        "m.mentions": {},
+    })
+}
+
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 /// Cuts text to at most `limit` characters, the last of which then says that something is missing.

@@ -750,6 +750,107 @@ async fn google_chat_keeps_an_outage_and_its_recovery_in_one_thread(app: Applica
     Ok(())
 }
 
+#[laravel::test]
+async fn pushover_sounds_louder_for_an_outage_and_until_confirmed_when_asked(app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    // Counted in characters: each of these takes four bytes.
+    let alerts = outage_alerts("API", &"🔥".repeat(1_100)).await?;
+    let config = |emergency: bool| ChannelConfig::Pushover {
+        access_token: "app-token".into(),
+        user_key: "user-key".into(),
+        device: emergency.then(|| "phone".into()),
+        emergency,
+    };
+
+    let url = "https://api.pushover.net/1/messages.json";
+    send(&app, config(false), &alerts).await?;
+    http.assert_sent_count(3);
+    hears(&http, url, |_, data| {
+        data["token"] == "app-token"
+            && data["user"] == "user-key"
+            && data["title"] == "API is down"
+            && data["message"] == format!("{}…", "🔥".repeat(1_023))
+            && data["url"] == alerts[0].url.as_deref().unwrap()
+            && data["timestamp"] == alerts[0].occurred_at.as_second()
+            && data["priority"] == 1
+            && data.get("retry").is_none()
+            && data.get("device").is_none()
+    });
+    hears(&http, url, |_, data| {
+        data["title"] == "The certificate of API expires in 5 days" && data["priority"] == 0
+    });
+    hears(&http, url, |_, data| {
+        data["title"] == "API is up again" && data["priority"] == 0
+    });
+
+    let http = client::fake();
+    send(&app, config(true), &alerts).await?;
+    hears(&http, url, |_, data| {
+        data["priority"] == 2 && data["retry"] == 60 && data["expire"] == 3600 && data["device"] == "phone"
+    });
+    hears(&http, url, |_, data| {
+        data["title"] == "API is up again" && data["priority"] == 0 && data.get("expire").is_none()
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn matrix_gets_one_message_per_delivery_with_its_html_escaped(app: Application) -> laravel::Result<()> {
+    let monitor = create!(Monitor::factory() { name: "A&B", status: MonitorStatus::Down }).await?;
+    let incident = create!(Incident {
+        monitor: &monitor,
+        cause: "Found <img src=\"x\"> @room",
+        started_at: laravel::now(),
+    })
+    .await?;
+    let channel = NotificationChannel::factory()
+        .sending_to(ChannelConfig::Matrix {
+            homeserver: "https://matrix.test/".into(),
+            room_id: "!ops:matrix.test".into(),
+            access_token: "matrix-secret".into(),
+        })
+        .create()
+        .await?;
+    let delivery = queued(&channel, &incident).await?;
+    let alert = Alert::for_incident(&monitor, &incident)?;
+    let job = || SendAlert {
+        channel_id: channel.id,
+        alert: alert.clone(),
+        delivery_id: Some(delivery.id),
+    };
+
+    let url = format!(
+        "https://matrix.test/_matrix/client/v3/rooms/%21ops%3Amatrix.test/send/m.room.message/{}",
+        delivery.id
+    );
+    let link = alert.url.as_deref().unwrap();
+    let formatted = format!(
+        "🔴 <strong>A&amp;B is down</strong><br>Found &lt;img src=&quot;x&quot;&gt; @room<br><a href=\"{link}\">Open monitor</a>"
+    );
+    let heard = |request: &Request, data: &serde_json::Value| {
+        request.method() == "PUT"
+            && request.has_header("authorization", "Bearer matrix-secret")
+            && data["msgtype"] == "m.text"
+            && data["body"] == format!("🔴 A&B is down\nFound <img src=\"x\"> @room\n{link}")
+            && data["formatted_body"] == formatted
+            && data["m.mentions"] == json!({})
+    };
+
+    // The second attempt names the same transaction, which the server recognizes.
+    {
+        let http = client::fake().with("*", 502);
+        app.job(job()).attempt(1).await.assert_failed();
+        hears(&http, &url, heard);
+    }
+    let http = client::fake();
+    app.job(job()).attempt(2).await.assert_succeeded();
+    http.assert_sent_count(1);
+    hears(&http, &url, heard);
+
+    Ok(())
+}
+
 /// Records a passing check that saw a certificate with this many days left.
 async fn see_certificate(monitor: &Monitor, days_left: i64) -> laravel::Result<Monitor> {
     let outcome = Outcome {

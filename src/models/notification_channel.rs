@@ -46,6 +46,8 @@ pub enum ChannelKind {
     Gotify,
     Mattermost,
     GoogleChat,
+    Pushover,
+    Matrix,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, db::Json)]
@@ -91,6 +93,21 @@ pub enum ChannelConfig {
     GoogleChat {
         webhook_url: String,
     },
+    /// `access_token` is the token of an application, `user_key` that of a user or group.
+    Pushover {
+        access_token: String,
+        user_key: String,
+        #[serde(default)]
+        device: Option<String>,
+        /// Whether an outage keeps sounding until someone confirms it.
+        #[serde(default)]
+        emergency: bool,
+    },
+    Matrix {
+        homeserver: String,
+        room_id: String,
+        access_token: String,
+    },
 }
 
 /// At most `count` alerts per `window_seconds` on one channel.
@@ -131,6 +148,8 @@ impl ChannelConfig {
             ChannelConfig::Gotify { .. } => ChannelKind::Gotify,
             ChannelConfig::Mattermost { .. } => ChannelKind::Mattermost,
             ChannelConfig::GoogleChat { .. } => ChannelKind::GoogleChat,
+            ChannelConfig::Pushover { .. } => ChannelKind::Pushover,
+            ChannelConfig::Matrix { .. } => ChannelKind::Matrix,
         }
     }
 }

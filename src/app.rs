@@ -61,6 +61,7 @@ pub fn configure() -> ApplicationBuilder {
                 "bot_token",
                 "access_token",
                 "routing_key",
+                "user_key",
             ]);
 
             // A wrong method is refused before any route matches, so an API client would otherwise get an HTML page.
