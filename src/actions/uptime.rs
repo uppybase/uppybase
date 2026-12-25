@@ -33,8 +33,28 @@ struct BucketRow {
     max_ms: Option<i64>,
 }
 
+/// Which time of a check the figures are about.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Measure {
+    /// How long the target took to answer.
+    Response,
+    /// How long the job behind a push monitor ran. Kept apart, so a long backup does not pass for a slow site.
+    /// A run that failed says nothing about how long the job takes, so only the others count.
+    Run,
+}
+
 /// The last `count` buckets of `bucket_seconds` each, for every given monitor.
 pub async fn history(
+    monitor_ids: &[Uuid],
+    bucket_seconds: i64,
+    count: i64,
+) -> laravel::Result<HashMap<Uuid, Vec<Bucket>>> {
+    history_of(Measure::Response, monitor_ids, bucket_seconds, count).await
+}
+
+/// The same buckets, with the times of this measure in them.
+pub async fn history_of(
+    measure: Measure,
     monitor_ids: &[Uuid],
     bucket_seconds: i64,
     count: i64,
@@ -47,16 +67,21 @@ pub async fn history(
         return Ok(HashMap::new());
     }
 
+    let of_runs = measure == Measure::Run;
     let rows = db::query!(
         "SELECT monitor_id,
                 floor(extract(epoch from checked_at) / {bucket_seconds})::bigint AS bucket,
                 count(*) AS checks,
                 count(*) FILTER (WHERE NOT up) AS failures,
-                avg(response_time_ms)::float8 AS avg_ms,
-                min(response_time_ms)::bigint AS min_ms,
-                max(response_time_ms)::bigint AS max_ms
-         FROM check_results
-         WHERE checked_at >= {since} AND monitor_id IN ({...monitor_ids})
+                avg(took_ms)::float8 AS avg_ms,
+                min(took_ms)::bigint AS min_ms,
+                max(took_ms)::bigint AS max_ms
+         FROM (
+             SELECT monitor_id, checked_at, up,
+                    CASE WHEN NOT {of_runs} THEN response_time_ms WHEN up THEN run_ms END AS took_ms
+             FROM check_results
+             WHERE checked_at >= {since} AND monitor_id IN ({...monitor_ids})
+         ) AS results
          GROUP BY 1, 2"
     )
     .select_as::<BucketRow>()
@@ -122,19 +147,25 @@ pub struct Timings {
 }
 
 /// The timings of every passing check since the given Unix second.
-pub async fn timings(monitor_id: Uuid, since: i64) -> laravel::Result<Timings> {
+pub async fn timings(measure: Measure, monitor_id: Uuid, since: i64) -> laravel::Result<Timings> {
     let since = Timestamp::from_second(since)?;
+    let of_runs = measure == Measure::Run;
 
     let rows = db::query!(
-        "SELECT (percentile_cont(0.5) WITHIN GROUP (ORDER BY response_time_ms))::bigint AS p50_ms,
-                (percentile_cont(0.95) WITHIN GROUP (ORDER BY response_time_ms))::bigint AS p95_ms,
-                (percentile_cont(0.99) WITHIN GROUP (ORDER BY response_time_ms))::bigint AS p99_ms,
+        "SELECT (percentile_cont(0.5) WITHIN GROUP (ORDER BY took_ms))::bigint AS p50_ms,
+                (percentile_cont(0.95) WITHIN GROUP (ORDER BY took_ms))::bigint AS p95_ms,
+                (percentile_cont(0.99) WITHIN GROUP (ORDER BY took_ms))::bigint AS p99_ms,
                 avg(dns_ms)::bigint AS dns_ms,
                 avg(connect_ms)::bigint AS connect_ms,
                 avg(tls_ms)::bigint AS tls_ms,
-                (avg(response_time_ms) FILTER (WHERE dns_ms IS NOT NULL))::bigint AS request_ms
-         FROM check_results
-         WHERE monitor_id = {monitor_id} AND checked_at >= {since} AND up AND response_time_ms IS NOT NULL"
+                (avg(took_ms) FILTER (WHERE dns_ms IS NOT NULL))::bigint AS request_ms
+         FROM (
+             SELECT dns_ms, connect_ms, tls_ms,
+                    CASE WHEN {of_runs} THEN run_ms ELSE response_time_ms END AS took_ms
+             FROM check_results
+             WHERE monitor_id = {monitor_id} AND checked_at >= {since} AND up
+         ) AS results
+         WHERE took_ms IS NOT NULL"
     )
     .select_as::<Timings>()
     .await?;

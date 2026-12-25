@@ -410,3 +410,50 @@ async fn a_test_run_shows_which_pages_would_email_and_sends_nothing(app: Applica
 
     Ok(())
 }
+
+#[laravel::test]
+async fn what_a_job_reports_stays_with_the_team(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let mail = mail::fake();
+    let page = automatic_page("acme").await?;
+    let backup = create!(Monitor::factory().push() { name: "Backups", status: MonitorStatus::Up, retries: 0 }).await?;
+    page.monitors().attach(&backup).await?;
+
+    let address = format!("/api/push/{}", backup.push_token.as_deref().unwrap());
+    app.post(format!("{address}/fail?msg=disk-full-on-db-7"))
+        .body("dumping customers-table")
+        .await
+        .assert_ok();
+    app.assert_database_has("incidents", json!({ "cause": "disk-full-on-db-7" }))
+        .await;
+    app.assert_database_has("check_results", json!({ "response": "dumping customers-table" }))
+        .await;
+    minutes(&app, 9).await?;
+
+    let mut seen = Vec::new();
+    for path in ["/status/acme", "/status/acme/feed.xml"] {
+        let shown = app.get(path).await.text();
+        assert!(shown.contains("Backups"), "{path}");
+        seen.push(shown);
+    }
+    app.post(address).body("wrote customers-table").await.assert_ok();
+    minutes(&app, 9).await?;
+    assert_eq!(subjects(&mail), ["Backups is down", "Backups works again"]);
+    seen.push(app.get("/status/acme/feed.xml").await.text());
+
+    for sent in mail.sent::<PageNews>() {
+        let email = mail::render(sent.mailable().build()?.to("ann@example.com"))?;
+        seen.extend([
+            email.html().unwrap().into(),
+            email.text().unwrap().into(),
+            email.subject().into(),
+        ]);
+    }
+    for text in seen {
+        for hidden in ["disk-full", "db-7", "customers-table"] {
+            assert!(!text.contains(hidden), "{hidden} is in: {text}");
+        }
+    }
+
+    Ok(())
+}

@@ -4,6 +4,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
+use crate::actions::heartbeats::{self, Rhythm};
 use crate::actions::logs::{self, Event};
 use crate::actions::probes::Outcome;
 use crate::actions::tags::{self, TagChoice};
@@ -14,7 +15,9 @@ use crate::automations::events::{self, EventType};
 use crate::automations::flows;
 use crate::events::{CertificateExpiring, CertificateRenewed, MonitorStatusChanged};
 use crate::jobs::CheckMonitor;
-use crate::models::{CheckResult, HttpAuth, HttpProbe, Incident, Monitor, MonitorStatus, NotificationChannel, Probe};
+use crate::models::{
+    CheckResult, HttpAuth, HttpProbe, Incident, Monitor, MonitorStatus, NotificationChannel, Probe, ProbeKind,
+};
 
 /// Everything a person or API client chooses about a monitor.
 pub struct MonitorSettings {
@@ -43,7 +46,16 @@ pub struct MonitorSettings {
 impl MonitorSettings {
     /// The field that makes these settings unusable and why, for callers whose input was not validated field by field.
     pub fn problem(&self) -> Option<(&'static str, &'static str)> {
-        if !(20..=86_400).contains(&self.interval_seconds) {
+        let is_push = self.probe.kind() == ProbeKind::Push;
+
+        if is_push && !(20..=heartbeats::LONGEST_INTERVAL).contains(&self.interval_seconds) {
+            return Some((
+                "interval_seconds",
+                "The interval of a push monitor must be between 20 and 2678400 seconds.",
+            ));
+        }
+
+        if !is_push && !(20..=86_400).contains(&self.interval_seconds) {
             return Some(("interval_seconds", "The interval must be between 20 and 86400 seconds."));
         }
 
@@ -95,7 +107,7 @@ impl MonitorSettings {
             return Some(("reminder_minutes", "The reminder must be between 1 and 10080 minutes."));
         }
 
-        if self.inverted && self.probe == Probe::Push {
+        if self.inverted && self.probe.kind() == ProbeKind::Push {
             return Some(("inverted", "A push monitor cannot be inverted."));
         }
 
@@ -122,19 +134,22 @@ impl MonitorSettings {
             Probe::Domain { min_days_remaining, .. } if !(0..=365).contains(min_days_remaining) => {
                 Some("The probe min_days_remaining must be between 0 and 365.")
             }
+            Probe::Push(push) => heartbeats::problem(push),
             _ => None,
         }
     }
 
-    // A push monitor gets one full interval plus its grace period before silence counts as down...
-    fn first_deadline(&self) -> laravel::time::Timestamp {
-        let now = laravel::now();
+    // A push monitor gets its full time to report in before silence counts; anything else is checked right away...
+    fn first_expectation(&self) -> (Option<Timestamp>, Timestamp) {
+        let now = laravel::now().timestamp();
 
-        match self.probe {
-            Probe::Push => now
-                .plus((self.interval_seconds + self.timeout_seconds).seconds())
-                .timestamp(),
-            _ => now.timestamp(),
+        match &self.probe {
+            Probe::Push(push) => {
+                let next = Rhythm::new(push, self.interval_seconds, self.timeout_seconds).after(now);
+
+                (Some(next.expected_at), next.deadline)
+            }
+            _ => (None, now),
         }
     }
 }
@@ -193,8 +208,8 @@ fn http_problem(http: &HttpProbe) -> Option<&'static str> {
 }
 
 pub async fn create(settings: MonitorSettings) -> laravel::Result<Monitor> {
-    let push_token = (settings.probe == Probe::Push).then(|| laravel::str::random(32));
-    let next_check_at = settings.first_deadline();
+    let push_token = (settings.probe.kind() == ProbeKind::Push).then(|| laravel::str::random(32));
+    let (expected_at, next_check_at) = settings.first_expectation();
     let group_id = groups::resolve(settings.group.flatten().as_deref()).await?;
     let environment_id = environments::resolve(settings.environment.flatten().as_deref()).await?;
 
@@ -211,6 +226,7 @@ pub async fn create(settings: MonitorSettings) -> laravel::Result<Monitor> {
         inverted: settings.inverted,
         push_token,
         next_check_at,
+        expected_at,
         alert_all_channels: settings.alert_all_channels.unwrap_or(true),
         group_id,
         environment_id,
@@ -224,10 +240,18 @@ pub async fn create(settings: MonitorSettings) -> laravel::Result<Monitor> {
 
 pub async fn update(mut monitor: Monitor, settings: MonitorSettings) -> laravel::Result<Monitor> {
     let push_token = match (&settings.probe, monitor.push_token.take()) {
-        (Probe::Push, None) => Some(laravel::str::random(32)),
+        (Probe::Push(_), None) => Some(laravel::str::random(32)),
         (_, existing) => existing,
     };
-    let next_check_at = settings.first_deadline();
+    let (expected_at, mut next_check_at) = settings.first_expectation();
+    // A job that is running does not start over because a setting changed.
+    let run_started_at = match &settings.probe {
+        Probe::Push(push) => monitor.run_started_at.inspect(|started_at| {
+            next_check_at =
+                Rhythm::new(push, settings.interval_seconds, settings.timeout_seconds).run_deadline(*started_at);
+        }),
+        _ => None,
+    };
     let group_id = match settings.group {
         Some(name) => groups::resolve(name.as_deref()).await?,
         None => monitor.group_id,
@@ -256,6 +280,8 @@ pub async fn update(mut monitor: Monitor, settings: MonitorSettings) -> laravel:
         inverted: settings.inverted,
         push_token,
         next_check_at,
+        expected_at,
+        run_started_at,
         alert_all_channels: settings.alert_all_channels.unwrap_or(monitor.alert_all_channels),
         group_id,
         environment_id,
@@ -297,6 +323,29 @@ async fn relate(
     Ok(())
 }
 
+/// Resumes the paused monitors among these and says how many that were. They are checked right away, except that a
+/// push monitor gets its full time to report in: nobody listened while it was paused.
+pub async fn resume(ids: &[Uuid]) -> laravel::Result<u64> {
+    let (push, checked): (Vec<Monitor>, Vec<Monitor>) = Monitor::query()
+        .filter(Monitor::id.is_in(ids) & Monitor::paused.eq(true))
+        .get()
+        .await?
+        .into_iter()
+        .partition(|monitor| monitor.probe.kind() == ProbeKind::Push);
+    let of = |monitors: &[Monitor]| monitors.iter().map(|monitor| monitor.id).collect::<Vec<Uuid>>();
+    let (push_ids, checked_ids) = (of(&push), of(&checked));
+
+    heartbeats::wait_afresh(push).await?;
+    let resumed = update!(Monitor::query().filter(Monitor::id.is_in(&push_ids)) { paused: false }).await?;
+    let checked = update!(Monitor::query().filter(Monitor::id.is_in(&checked_ids)) {
+        paused: false,
+        next_check_at: laravel::now(),
+    })
+    .await?;
+
+    Ok(resumed + checked)
+}
+
 pub async fn dispatch_due() -> laravel::Result<()> {
     engine::beat_scheduler().await?;
 
@@ -317,7 +366,12 @@ pub async fn dispatch_due() -> laravel::Result<()> {
             continue;
         }
 
-        if claim(&monitor).await? {
+        let is_claimed = match monitor.probe.kind() {
+            ProbeKind::Push => heartbeats::claim(&monitor).await?,
+            _ => claim(&monitor).await?,
+        };
+
+        if is_claimed {
             CheckMonitor { monitor_id: monitor.id }.dispatch().await?;
         }
     }
@@ -347,6 +401,7 @@ pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<M
             dns_ms: connection.dns_ms,
             connect_ms: connection.connect_ms,
             tls_ms: connection.tls_ms,
+            run_ms: outcome.run_ms,
             degraded: is_degraded,
             checked_at: now.clone(),
         })
@@ -371,7 +426,7 @@ pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<M
 
     let has_changed = status != monitor.status;
     // A failure that may still be a blip is looked at again sooner than the next regular check...
-    let is_retrying = !outcome.up && status != MonitorStatus::Down && *monitor.probe != Probe::Push;
+    let is_retrying = !outcome.up && status != MonitorStatus::Down && monitor.probe.kind() != ProbeKind::Push;
     let retry_at = monitor
         .retry_interval_seconds
         .filter(|_| is_retrying)
@@ -489,37 +544,6 @@ async fn watch_certificate(monitor: &mut Monitor, expires_at: Timestamp) -> lara
     }
 
     Ok(())
-}
-
-pub async fn record_heartbeat(mut monitor: Monitor) -> laravel::Result<Monitor> {
-    if maintenance::current().await?.covers(monitor.id) {
-        return Ok(monitor);
-    }
-
-    let grace = (monitor.interval_seconds + monitor.timeout_seconds).seconds();
-    update!(monitor {
-        next_check_at: laravel::now().plus(grace)
-    })
-    .await?;
-
-    record(monitor, Outcome::up(None, None)).await
-}
-
-/// A push monitor cannot be expected to report in during maintenance, so its silence only counts from the window's end.
-/// Returns whether the deadline moved.
-pub async fn defer_push_after_maintenance(monitor: &mut Monitor) -> laravel::Result<bool> {
-    let grace = (monitor.interval_seconds + monitor.timeout_seconds).seconds();
-
-    let Some(ended_at) = maintenance::ended_within(monitor.id, grace).await? else {
-        return Ok(false);
-    };
-
-    update!(monitor {
-        next_check_at: ended_at.checked_add(grace)?
-    })
-    .await?;
-
-    Ok(true)
 }
 
 /// Opens an incident when the monitor goes down and closes it on recovery. A first successful check has nothing to close.

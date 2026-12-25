@@ -52,6 +52,12 @@ pub struct Monitor {
     #[serde(skip)]
     pub push_token: Option<String>,
     pub next_check_at: Timestamp,
+    /// When a push monitor should next hear from its job, before the grace period; `None` until that is known.
+    #[serde(skip)]
+    pub expected_at: Option<Timestamp>,
+    /// When the job behind a push monitor said it started, for as long as it has not said it is done.
+    #[serde(skip)]
+    pub run_started_at: Option<Timestamp>,
     pub last_checked_at: Option<Timestamp>,
     pub status_changed_at: Option<Timestamp>,
     /// When false, only the channels in `notification_channels` are alerted.
@@ -144,8 +150,8 @@ pub enum Probe {
         domain: String,
         min_days_remaining: i64,
     },
-    /// The monitored service reports in itself; silence past the deadline counts as down.
-    Push,
+    /// The monitored service reports in itself; silence past the deadline counts as a failure.
+    Push(PushProbe),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
@@ -169,7 +175,7 @@ impl Probe {
             Probe::Dns { .. } => ProbeKind::Dns,
             Probe::Certificate { .. } => ProbeKind::Certificate,
             Probe::Domain { .. } => ProbeKind::Domain,
-            Probe::Push => ProbeKind::Push,
+            Probe::Push(_) => ProbeKind::Push,
         }
     }
 
@@ -182,7 +188,7 @@ impl Probe {
             Probe::Dns {
                 hostname, record_type, ..
             } => Some(format!("{hostname} {}", format!("{record_type:?}").to_uppercase())),
-            Probe::Push => None,
+            Probe::Push(_) => None,
         }
     }
 
@@ -260,6 +266,27 @@ impl Probe {
 
         Probe::Http(http)
     }
+}
+
+/// When a push monitor's job should report in. Everything may be left out, as in probes from before this existed.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PushProbe {
+    /// The moments the job runs at. `None` expects it once every interval of the monitor.
+    #[serde(default)]
+    pub schedule: Option<CronSchedule>,
+    /// How late the job may be before its silence counts as a failure. `None` allows the monitor's timeout.
+    #[serde(default)]
+    pub grace_seconds: Option<i32>,
+    /// How long the job may take once it said it started. `None` allows it the grace period.
+    #[serde(default)]
+    pub max_run_seconds: Option<i32>,
+}
+
+/// A cron expression of five fields, read on the clock of a time zone.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CronSchedule {
+    pub expression: String,
+    pub timezone: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -465,7 +492,11 @@ impl MonitorFactory {
     }
 
     pub fn push(self) -> Self {
-        self.state(|monitor, _| monitor.probe(Probe::Push).push_token(laravel::str::random(32)))
+        self.state(|monitor, _| {
+            monitor
+                .probe(Probe::Push(PushProbe::default()))
+                .push_token(laravel::str::random(32))
+        })
     }
 
     pub fn paused(self) -> Self {

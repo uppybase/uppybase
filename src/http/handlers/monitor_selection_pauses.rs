@@ -2,6 +2,7 @@ use laravel::model::update;
 use laravel::prelude::*;
 
 use crate::actions::logs::{self, Event};
+use crate::actions::monitors;
 use crate::http::handlers::monitor_selections::{self, MonitorSelection};
 use crate::http::toast;
 use crate::models::Monitor;
@@ -24,20 +25,15 @@ pub async fn store(Valid(selection): Valid<MonitorSelection>) -> laravel::Result
 
 /// Only monitors that were paused are checked right away, so running ones keep their rhythm.
 pub async fn destroy(Valid(selection): Valid<MonitorSelection>) -> laravel::Result<Redirect> {
-    let monitors = Monitor::query()
+    let paused = Monitor::query()
         .filter(Monitor::id.is_in(&selection.monitor_ids) & Monitor::paused.eq(true))
         .get()
         .await?;
-    let resumed =
-        update!(Monitor::query().filter(Monitor::id.is_in(&selection.monitor_ids) & Monitor::paused.eq(true)) {
-            paused: false,
-            next_check_at: laravel::now(),
-        })
-        .await?;
+    let resumed = monitors::resume(&selection.monitor_ids).await?;
 
     logs::record(Event::MonitorsResumed)
         .with("count", resumed)
-        .with("names", monitor_selections::names(&monitors))
+        .with("names", monitor_selections::names(&paused))
         .await?;
     toast::success("monitors_resumed", &resumed.to_string())?;
 

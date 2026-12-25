@@ -17,7 +17,7 @@ use tokio::io::AsyncWriteExt;
 
 use crate::actions::logs::{self, Event};
 use crate::actions::{backups, installation, probes};
-use crate::models::{InstallationRole, Monitor, MonitorStatus, Probe, User};
+use crate::models::{InstallationRole, Monitor, MonitorStatus, ProbeKind, User};
 use crate::support::move_channel::{ChannelError, Keys};
 
 const LINK: &str = "move/link.json";
@@ -453,22 +453,26 @@ pub async fn rehearse() -> laravel::Result<Vec<Rehearsed>> {
         .get()
         .await?;
 
-    let rehearsed = stream::iter(monitors.into_iter().filter(|monitor| *monitor.probe != Probe::Push))
-        .map(|monitor| async move {
-            let outcome = probes::run(&monitor.probe, monitor.timeout_seconds.seconds()).await;
-            let outcome = if monitor.inverted { outcome.inverted() } else { outcome };
+    let rehearsed = stream::iter(
+        monitors
+            .into_iter()
+            .filter(|monitor| monitor.probe.kind() != ProbeKind::Push),
+    )
+    .map(|monitor| async move {
+        let outcome = probes::run(&monitor.probe, monitor.timeout_seconds.seconds()).await;
+        let outcome = if monitor.inverted { outcome.inverted() } else { outcome };
 
-            Rehearsed {
-                id: monitor.id,
-                name: monitor.name,
-                works_here: outcome.up,
-                message: outcome.message.filter(|_| !outcome.up),
-                was_up: monitor.status == MonitorStatus::Up,
-            }
-        })
-        .buffered(8)
-        .collect()
-        .await;
+        Rehearsed {
+            id: monitor.id,
+            name: monitor.name,
+            works_here: outcome.up,
+            message: outcome.message.filter(|_| !outcome.up),
+            was_up: monitor.status == MonitorStatus::Up,
+        }
+    })
+    .buffered(8)
+    .collect()
+    .await;
 
     Ok(rehearsed)
 }

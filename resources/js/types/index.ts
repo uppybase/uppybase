@@ -128,6 +128,15 @@ export interface MonitorFormData {
     reminder_minutes?: number | '' | null;
     degraded_after_ms?: number | '' | null;
     certificate_warning_days?: number | '' | null;
+    /** Set when the job behind a push monitor runs at set moments instead of once every interval. */
+    cron_expression?: string | null;
+    cron_timezone?: string | null;
+    /** How late the job behind a push monitor may be. */
+    grace_seconds?: number | '' | null;
+    /** How long the job may take after it reported its start; empty allows it the grace period. */
+    max_run_seconds?: number | '' | null;
+    /** After how many failures in a row a push monitor alerts; the other kinds have `retries`. */
+    alert_after?: number | '' | null;
     /** Up while the check fails, for something that should stay unreachable. */
     inverted?: boolean | null;
     url?: string | null;
@@ -169,7 +178,10 @@ export interface CheckResult {
     up: boolean;
     response_time_ms: number | null;
     message: string | null;
-    /** What a failed HTTP check got back: the status line and the start of the body. */
+    /** How long the job behind a push monitor took. */
+    run_ms: number | null;
+    /** What a failed HTTP check got back: the status line and the start of the body. For a push monitor, the end of
+     *  what its job printed; only admins get that. */
     response: string | null;
     status_code: number | null;
     /** Looking the host up, connecting and the TLS handshake of an HTTP check, measured next to the request. */
@@ -260,10 +272,24 @@ export type TimelineStep =
           ended: boolean;
       };
 
+/** What a push monitor expects of its job, and how that stands now. */
+export interface PushSettings {
+    /** Null when the job is expected once every interval. */
+    schedule: { expression: string; timezone: string } | null;
+    grace_seconds: number;
+    max_run_seconds: number;
+    /** When the job should report next, before the grace period. */
+    expected_at: string | null;
+    /** Set while the job says it is running. */
+    run_started_at: string | null;
+}
+
 export interface MonitorSettings {
     timeout_seconds: number;
     retries: number;
     inverted: boolean;
+    /** Null for every kind but push. */
+    push: PushSettings | null;
     created_at: string;
 }
 

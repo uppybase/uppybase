@@ -8,8 +8,8 @@ use crate::http::handlers::{
     automation_activations, automation_publications, automation_rules, automation_runs, automation_test_runs,
     automation_version_restorations, automations, backup_bucket_tests, backup_downloads, backup_recovery_keys,
     backup_settings, backups, command_palette, command_palette_services, dashboard, display_preferences, environments,
-    group_pauses, groups, incident_exports, incident_resolutions, incident_updates, incidents, invitation_resends,
-    invitations, log_exports, logs, mail_settings, mail_settings_tests, maintenance_completions,
+    group_pauses, groups, heartbeat_schedules, incident_exports, incident_resolutions, incident_updates, incidents,
+    invitation_resends, invitations, log_exports, logs, mail_settings, mail_settings_tests, maintenance_completions,
     maintenance_extensions, maintenance_windows, monitor_checks, monitor_exports, monitor_import_previews,
     monitor_imports, monitor_pauses, monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags,
     monitor_selections, monitors, notification_channel_tests, notification_channels, onboarding_dismissals,
@@ -140,6 +140,7 @@ pub fn routes(route: &mut Router) {
 
 fn admin_routes(route: &mut Router) {
     route.get("/monitors/create", monitors::create);
+    route.get("/heartbeat-schedules/preview", heartbeat_schedules::show);
     route.post("/monitors", monitors::store);
     route.get("/monitors/{monitor}/edit", monitors::edit);
     route.put("/monitors/{monitor}", monitors::update);

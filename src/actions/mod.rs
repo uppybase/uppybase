@@ -9,6 +9,8 @@ pub mod domains;
 pub mod engine;
 pub mod environments;
 pub mod groups;
+pub mod heartbeat_schedules;
+pub mod heartbeats;
 pub mod hosts;
 pub mod incident_reports;
 pub mod installation;

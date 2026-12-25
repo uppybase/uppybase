@@ -29,7 +29,7 @@ fn looked_up(probe: &Probe) -> Option<String> {
         Probe::Tcp { host, .. } | Probe::Certificate { host, .. } | Probe::Ping { host } => host.trim().to_string(),
         Probe::Dns { hostname, .. } => hostname.trim().to_string(),
         // A domain's registration is read from its registry, which also answers for names without DNS.
-        Probe::Domain { .. } | Probe::Push => return None,
+        Probe::Domain { .. } | Probe::Push(_) => return None,
     };
 
     let is_address = host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok();

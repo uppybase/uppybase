@@ -475,7 +475,14 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
         let Some(body) = operation.get("requestBody") else {
             continue;
         };
-        let examples = resolve(&document, body)["content"]["application/json"]["examples"]
+        let content = &resolve(&document, body)["content"];
+
+        // What a job printed is plain text, for which any example will do.
+        if content.get("text/plain").is_some() {
+            continue;
+        }
+
+        let examples = content["application/json"]["examples"]
             .as_object()
             .unwrap_or_else(|| panic!("{method} {path} has no examples"))
             .clone();

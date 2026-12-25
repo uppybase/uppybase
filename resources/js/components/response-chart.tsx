@@ -17,6 +17,10 @@ interface Props {
     onSelect?: (index: number) => void;
     /** Responses slower than this many milliseconds count as slow; drawn as a line when it fits the scale. */
     threshold?: number | null;
+    /** Draws the line on across buckets without timings, for a job that runs far less often than there are buckets. */
+    connected?: boolean;
+    /** What to say when there is nothing to draw. */
+    empty?: string;
 }
 
 const height = 240;
@@ -32,6 +36,8 @@ export function ResponseChart({
     selected = null,
     onSelect,
     threshold = null,
+    connected = false,
+    empty = t('monitors.show.noTimings'),
 }: Props) {
     const [ref, width] = useElementWidth<HTMLDivElement>();
     const length = bucketLength(buckets);
@@ -41,7 +47,7 @@ export function ResponseChart({
     const x = (index: number) => (index + 0.5) * step;
     const y = (value: number) => top + (1 - value / ceiling) * plot;
 
-    const runs = timedRuns(buckets);
+    const runs = timedRuns(buckets, connected);
     const hasTimings = runs.length > 0;
     const active = hovered === null ? null : buckets[hovered];
 
@@ -217,8 +223,8 @@ export function ResponseChart({
             )}
 
             {!hasTimings && (
-                <p className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
-                    {t('monitors.show.noTimings')}
+                <p className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-muted-foreground">
+                    {empty}
                 </p>
             )}
 
@@ -235,8 +241,8 @@ export function ResponseChart({
     );
 }
 
-/** Groups neighbouring buckets that have timings, so gaps in the data stay gaps in the line. */
-function timedRuns(buckets: Bucket[]): number[][] {
+/** Groups neighbouring buckets that have timings, so gaps in the data stay gaps in the line unless it is connected. */
+function timedRuns(buckets: Bucket[], connected: boolean): number[][] {
     const runs: number[][] = [];
 
     buckets.forEach((bucket, index) => {
@@ -246,7 +252,7 @@ function timedRuns(buckets: Bucket[]): number[][] {
 
         const last = runs.at(-1);
 
-        if (last && last.at(-1) === index - 1) {
+        if (last && (connected || last.at(-1) === index - 1)) {
             last.push(index);
         } else {
             runs.push([index]);

@@ -301,9 +301,25 @@
             "reminder": "Remind every",
             "reminderHint": "Repeats the alert while the monitor stays down. Leave empty to alert once.",
             "minutes": "minutes",
-            "pushHint": "After saving you get a URL. Call it on every successful run; the monitor goes down when it stays silent for longer than the interval plus the timeout.",
+            "pushHint": "After saving you get a URL. Have your job call it after every successful run. When no call comes in on time, the monitor goes down.",
+            "expect": "When the job runs",
+            "expectInterval": "At an interval",
+            "expectCron": "On a schedule",
+            "cron": "Cron expression",
+            "cronHint": "Five fields: minute, hour, day of the month, month and day of the week.",
+            "cronTimezone": "Time zone",
+            "cronTimezoneHint": "The one your job runs by, often that of its server.",
+            "cronUpcoming": "Next expected, in {zone}:",
             "pushInterval": "Expect a heartbeat every",
-            "pushTimeout": "Grace period",
+            "pushIntervalHint": "How often the job runs, up to 31 days.",
+            "grace": "Grace period",
+            "graceHint": "How late the job may be before that counts as a failure, up to 24 hours.",
+            "alertAfter": "Alert after",
+            "alertAfterHint": "A missed heartbeat and a reported failure both count. With 1, the first one alerts.",
+            "running": "Jobs that also report their start",
+            "maxRun": "Maximum run time",
+            "maxRunHint": "A job that reported its start and is not done by then counts as failed. Leave empty to allow the grace period.",
+            "failuresInARow": "failures in a row",
             "degradedAfter": "Slow above",
             "degradedAfterHint": "A passing check slower than this shows the monitor as degraded. Leave empty to never do that.",
             "milliseconds": "ms",
@@ -312,9 +328,14 @@
         },
         "push": {
             "title": "Heartbeat URL",
-            "description": "Send a POST request to this URL after every successful run.",
-            "copy": "Copy",
-            "copied": "Copied"
+            "description": "Have your job call this URL after every successful run. Whoever knows it can report in, so keep it secret.",
+            "copy": "Copy the example",
+            "failures": "Report how it ended",
+            "failuresHint": "The exit code of your job goes at the end: 0 is a success, anything else alerts right away.",
+            "output": "Send its output along",
+            "outputHint": "The last 10 kB are kept with the run. Only admins can read them, and they are never part of an alert.",
+            "start": "Report the start as well",
+            "startHint": "Shows how long each run takes, and alerts when one does not finish."
         },
         "danger": {
             "pause": "Pause monitor",
@@ -342,6 +363,12 @@
             "recent": "Recent checks",
             "noResults": "No checks yet",
             "savedResponse": "Response",
+            "output": "Output",
+            "runTime": "Run time",
+            "averageRun": "Avg run time",
+            "noRunTimes": "No run times in this period. They appear once the job reports its start as well.",
+            "running": "Running since {time}",
+            "expected": "Next expected {time}",
             "noTimings": "No response times in this period",
             "range": {
                 "label": "Period",
@@ -352,7 +379,8 @@
             "columns": {
                 "time": "Time",
                 "result": "Result",
-                "response": "Response"
+                "response": "Response",
+                "runTime": "Run time"
             },
             "min": "Min: {duration}",
             "max": "Max: {duration}",
@@ -387,6 +415,16 @@
                 "interval": "Checked every",
                 "timeout": "Times out after",
                 "retries": "Retries",
+                "expectedEvery": "Expected every",
+                "schedule": "Schedule",
+                "timezone": "Time zone",
+                "grace": "Grace period",
+                "maxRun": "Maximum run time",
+                "alertAfter": "Alerts after",
+                "failures": {
+                    "one": "1 failure",
+                    "other": "{count} failures in a row"
+                },
                 "inverted": "Mode",
                 "invertedValue": "Up when the check fails",
                 "group": "Group",
@@ -2233,6 +2271,7 @@
                 "invalid": "Cannot be imported"
             },
             "unnamed": "Unnamed entry",
+            "keepsPushToken": "Keeps the token of its push URL, so your jobs only need the new address of the server.",
             "secretsLeftOut": "Comes in without its header values, password or token. Add them after importing.",
             "unknownChannels": "These alert channels do not exist here and are left out: {channels}",
             "submit": {
@@ -3282,5 +3321,12 @@
         "choose": "Choose a time zone",
         "search": "Search a city or region…",
         "none": "No time zone by that name."
+    },
+    "duration": {
+        "unit": "Unit of {field}",
+        "second": "seconds",
+        "minute": "minutes",
+        "hour": "hours",
+        "day": "days"
     }
 }

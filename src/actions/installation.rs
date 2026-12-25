@@ -1,7 +1,7 @@
 use laravel::model::update;
-use laravel::prelude::*;
 use laravel::storage;
 
+use crate::actions::heartbeats;
 use crate::actions::logs::{self, Event};
 use crate::models::{Installation, InstallationRole, Monitor};
 
@@ -58,7 +58,8 @@ pub async fn activate() -> laravel::Result<bool> {
         moved_to: None,
     })
     .await?;
-    await_heartbeats_afresh().await?;
+    // While no server was listening here, heartbeats went elsewhere or nowhere, so silence only counts from now...
+    heartbeats::wait_afresh(Monitor::query().filter(Monitor::push_token.is_not_null()).get().await?).await?;
 
     logs::record(Event::InstallationActivated).by_system().await?;
 
@@ -105,27 +106,6 @@ pub async fn remember_destination(moved_to: Option<String>) -> laravel::Result<(
     let mut installation = Installation::current().await?;
 
     update!(installation { moved_to: moved_to }).await?;
-
-    Ok(())
-}
-
-// While no server was listening here, heartbeats went elsewhere or nowhere, so silence only counts from now...
-async fn await_heartbeats_afresh() -> laravel::Result<()> {
-    let now = laravel::now();
-    let reporting = Monitor::query().filter(Monitor::push_token.is_not_null()).get().await?;
-
-    for mut monitor in reporting {
-        let deadline = now
-            .plus((monitor.interval_seconds + monitor.timeout_seconds).seconds())
-            .timestamp();
-
-        if monitor.next_check_at < deadline {
-            update!(monitor {
-                next_check_at: deadline
-            })
-            .await?;
-        }
-    }
 
     Ok(())
 }

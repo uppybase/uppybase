@@ -9,22 +9,24 @@ use serde_json::{Value, json};
 use crate::actions::domains;
 use crate::actions::engine;
 use crate::actions::groups;
+use crate::actions::heartbeats::Rhythm;
 use crate::actions::hosts;
 use crate::actions::logs::{self, Event, Subject};
 use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
 use crate::actions::services::{self, ServiceRef};
 use crate::actions::tags::TagChoice;
-use crate::actions::uptime::{self, Bucket};
+use crate::actions::uptime::{self, Bucket, Measure};
 use crate::automations::effects;
 use crate::automations::events::EventType;
 use crate::automations::matching;
 use crate::http::handlers::heartbeats;
 use crate::http::toast;
 use crate::models::{
-    CheckResult, DisplayStatus, DnsRecordType, Flow, FlowVersion, HttpAuth, HttpHeader, HttpMethod, HttpProbe,
-    Incident, JsonAssertion, JsonOperator, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup,
-    MonitorStatus, NotificationChannel, Occurrence, Probe, ProbeKind, Service, StatusRange, Tag, User,
+    CheckResult, CronSchedule, DisplayStatus, DnsRecordType, Flow, FlowVersion, HttpAuth, HttpHeader, HttpMethod,
+    HttpProbe, Incident, JsonAssertion, JsonOperator, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment,
+    MonitorGroup, MonitorStatus, NotificationChannel, Occurrence, Probe, ProbeKind, PushProbe, Service, StatusRange,
+    Tag, User,
 };
 
 const BUCKET_SECONDS: i64 = 30 * 60;
@@ -221,13 +223,20 @@ pub async fn show(
     let range = query.range.unwrap_or_default();
     let (bucket_seconds, count) = range.buckets();
 
-    let buckets = uptime::history(&[monitor.id], bucket_seconds, count)
+    let rhythm = Rhythm::of(&monitor);
+    let measure = if rhythm.is_some() {
+        Measure::Run
+    } else {
+        Measure::Response
+    };
+
+    let buckets = uptime::history_of(measure, &[monitor.id], bucket_seconds, count)
         .await?
         .remove(&monitor.id)
         .unwrap_or_default();
     let down_seconds = uptime::downtime_of(&monitor, &buckets).await?;
     let timings = match buckets.first() {
-        Some(first) => uptime::timings(monitor.id, first.starts_at).await?,
+        Some(first) => uptime::timings(measure, monitor.id, first.starts_at).await?,
         None => uptime::Timings::default(),
     };
     let results = monitor
@@ -237,6 +246,7 @@ pub async fn show(
         .limit(RECENT_RESULTS)
         .get()
         .await?;
+    let results = readable_by(&user, results);
     // A moment that is no bucket of this range, such as one kept from another range, selects nothing...
     let is_bucket = |moment: &i64| buckets.iter().any(|bucket| bucket.starts_at == *moment);
     let selected = match query.at.filter(is_bucket) {
@@ -253,6 +263,7 @@ pub async fn show(
                 .limit(SELECTED_RESULTS)
                 .get()
                 .await?;
+            let results = readable_by(&user, results);
 
             Some(json!({ "starts_at": at, "ends_at": ends_at, "results": results }))
         }
@@ -268,6 +279,13 @@ pub async fn show(
         "timeout_seconds": monitor.timeout_seconds,
         "retries": monitor.retries,
         "inverted": monitor.inverted,
+        "push": rhythm.map(|rhythm| json!({
+            "schedule": rhythm.schedule(),
+            "grace_seconds": rhythm.grace_seconds(),
+            "max_run_seconds": rhythm.max_run_seconds(),
+            "expected_at": monitor.expected_at,
+            "run_started_at": monitor.run_started_at,
+        })),
         "created_at": monitor.created_at,
     });
     let now = laravel::now().timestamp();
@@ -308,6 +326,15 @@ pub async fn show(
             activity => activity(&user, &monitor).await?,
         },
     ))
+}
+
+/// The results as this person may see them: what a job printed is for admins.
+pub fn readable_by(user: &User, results: Vec<CheckResult>) -> Vec<CheckResult> {
+    if user.is_admin() {
+        return results;
+    }
+
+    results.into_iter().map(CheckResult::without_output).collect()
 }
 
 /// Who hears of it when the monitor goes down: the automations that take it in, and the channels that count as
@@ -376,7 +403,8 @@ pub struct MonitorForm {
     #[validate(required, max_length(255))]
     name: String,
     kind: ProbeKind,
-    #[validate(required, between(20, 86400))]
+    /// Up to a day, and up to 31 days for a push monitor.
+    #[validate(required, between(20, 2678400))]
     interval_seconds: i32,
     #[validate(required, between(1, 60), lt(interval_seconds).message("The timeout must be shorter than the interval."))]
     timeout_seconds: i32,
@@ -385,6 +413,20 @@ pub struct MonitorForm {
     retries: i32,
     #[validate(between(10, 3600))]
     retry_interval_seconds: Option<i32>,
+    /// A push monitor whose job runs at set moments has a cron expression; without one it is expected every interval.
+    #[validate(required_with(cron_timezone).message("Enter when the job runs, or choose an interval."), max_length(255), label = "schedule")]
+    cron_expression: Option<String>,
+    #[validate(required_with(cron_expression), timezone, label = "time zone")]
+    cron_timezone: Option<String>,
+    /// How late a push monitor's job may be.
+    #[validate(required_if(kind, "push").message("The grace period field is required."), between(60, 86400), label = "grace period")]
+    grace_seconds: Option<i32>,
+    /// How long a push monitor's job may take once it said it started; empty allows it the grace period.
+    #[validate(between(60, 604800), label = "maximum run time")]
+    max_run_seconds: Option<i32>,
+    /// After how many failures in a row a push monitor alerts. The other kinds say how many `retries` they get.
+    #[validate(between(1, 11), label = "number of failures")]
+    alert_after: Option<i32>,
     #[validate(between(1, 10080))]
     reminder_minutes: Option<i32>,
     #[validate(between(1, 60000))]
@@ -537,7 +579,7 @@ pub async fn store(Valid(form): Valid<MonitorForm>) -> laravel::Result<Redirect>
     toast::success("monitor_created", &monitor.name)?;
 
     // A new push monitor lands on its edit page, the only place that shows the heartbeat URL...
-    if *monitor.probe == Probe::Push {
+    if monitor.probe.kind() == ProbeKind::Push {
         return Ok(redirect!(edit, &monitor));
     }
 
@@ -554,7 +596,7 @@ pub async fn edit(mut monitor: Monitor) -> laravel::Result<Page> {
         ))
         .await?;
     let push_url = match &monitor.push_token {
-        Some(token) if *monitor.probe == Probe::Push => Some(route!(heartbeats::store, token)?),
+        Some(token) if monitor.probe.kind() == ProbeKind::Push => Some(route!(heartbeats::store, token)?),
         _ => None,
     };
 
@@ -657,10 +699,27 @@ impl MonitorForm {
                     min_days_remaining: self.min_days_remaining.unwrap_or(30),
                 }
             }
-            ProbeKind::Push => Probe::Push,
+            ProbeKind::Push => Probe::Push(PushProbe {
+                schedule: self.schedule()?,
+                grace_seconds: self.grace_seconds,
+                max_run_seconds: self.max_run_seconds,
+            }),
         };
 
         Ok(probe)
+    }
+
+    fn schedule(&self) -> laravel::Result<Option<CronSchedule>> {
+        let Some((expression, timezone)) = self.cron_expression.clone().zip(self.cron_timezone.clone()) else {
+            return Ok(None);
+        };
+        let schedule = CronSchedule { expression, timezone };
+
+        if let Some(problem) = schedule.problem() {
+            invalid!(cron_expression => problem);
+        }
+
+        Ok(Some(schedule))
     }
 
     fn json_assertion(&self) -> laravel::Result<Option<JsonAssertion>> {
@@ -763,18 +822,28 @@ impl MonitorForm {
     }
 
     fn settings(&self) -> laravel::Result<MonitorSettings> {
+        let is_push = self.kind == ProbeKind::Push;
+
+        if !is_push && self.interval_seconds > 86_400 {
+            invalid!(interval_seconds => "The interval seconds field must be between 20 and 86400.");
+        }
+
         Ok(MonitorSettings {
             name: self.name.clone(),
             probe: self.probe()?,
             interval_seconds: self.interval_seconds,
             timeout_seconds: self.timeout_seconds,
-            retries: self.retries,
-            retry_interval_seconds: self.retry_interval_seconds,
+            retries: if is_push {
+                self.alert_after.unwrap_or(1) - 1
+            } else {
+                self.retries
+            },
+            retry_interval_seconds: self.retry_interval_seconds.filter(|_| !is_push),
             reminder_minutes: self.reminder_minutes,
             degraded_after_ms: self.degraded_after_ms,
             certificate_warning_days: self.certificate_warning_days,
             // The form hides the choice for a push monitor, which has no check to turn around...
-            inverted: self.kind != ProbeKind::Push && self.inverted.unwrap_or(false),
+            inverted: !is_push && self.inverted.unwrap_or(false),
             tags: self.tags.clone(),
             group: self.group.present().cloned(),
             environment: self.environment.present().cloned(),
@@ -859,7 +928,14 @@ fn form_values(monitor: &Monitor) -> Value {
             domain,
             min_days_remaining,
         } => json!({ "host": domain, "min_days_remaining": min_days_remaining }),
-        Probe::Push => json!({}),
+        // The grace period in use, so a monitor from before it was a setting shows what it had.
+        Probe::Push(push) => json!({
+            "cron_expression": push.schedule.as_ref().map(|schedule| &schedule.expression),
+            "cron_timezone": push.schedule.as_ref().map(|schedule| &schedule.timezone),
+            "grace_seconds": push.grace_seconds.unwrap_or(monitor.timeout_seconds.max(60)),
+            "max_run_seconds": push.max_run_seconds,
+            "alert_after": monitor.retries + 1,
+        }),
     };
 
     if let (Some(values), Value::Object(probe)) = (values.as_object_mut(), probe) {

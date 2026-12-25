@@ -1128,6 +1128,61 @@ async fn an_alert_that_arrives_is_noted_on_its_incident(app: Application) -> lar
 }
 
 #[laravel::test]
+async fn the_newer_channels_get_the_message_of_a_job_but_not_its_output(app: Application) -> laravel::Result<()> {
+    let monitor = create!(Monitor::factory().push() { name: "Backups", status: MonitorStatus::Up, retries: 0 }).await?;
+    app.post(format!(
+        "/api/push/{}/fail?msg=diskfull",
+        monitor.push_token.as_deref().unwrap()
+    ))
+    .body("password=hunter2")
+    .await
+    .assert_ok();
+    let incident = monitor.incidents().first_or_fail().await?;
+    let alert = Alert::for_incident(&Monitor::find_or_fail(monitor.id).await?, &incident)?;
+
+    let http = client::fake();
+    let url = || "https://channel.test".to_owned();
+    let secret = || "secret".to_owned();
+    let channels = [
+        ChannelConfig::Gotify {
+            url: url(),
+            access_token: secret(),
+        },
+        ChannelConfig::Mattermost { webhook_url: url() },
+        ChannelConfig::GoogleChat {
+            webhook_url: format!("{}/?key=k", url()),
+        },
+        ChannelConfig::Pushover {
+            access_token: secret(),
+            user_key: secret(),
+            device: None,
+            emergency: false,
+        },
+        ChannelConfig::Matrix {
+            homeserver: url(),
+            room_id: "!room:channel.test".into(),
+            access_token: secret(),
+        },
+        ChannelConfig::Apprise {
+            url: url(),
+            config_key: "team".into(),
+            tags: None,
+            username: None,
+            password: None,
+        },
+    ];
+
+    for (sent, config) in channels.into_iter().enumerate() {
+        send(&app, config, std::slice::from_ref(&alert)).await?;
+        http.assert_sent_count(sent + 1);
+    }
+    http.assert_not_sent(|request: &Request| !request.data().to_string().contains("diskfull"));
+    http.assert_not_sent(|request: &Request| request.data().to_string().contains("hunter2"));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn an_alert_that_never_arrives_is_noted_without_the_channels_secret(app: Application) -> laravel::Result<()> {
     let _http = client::fake().with("*", 500);
     let monitor = create!(Monitor::factory() { status: MonitorStatus::Down }).await?;

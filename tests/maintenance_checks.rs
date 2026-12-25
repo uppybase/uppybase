@@ -1,7 +1,9 @@
 use app::actions::monitors;
 use app::events::MonitorStatusChanged;
 use app::jobs::CheckMonitor;
-use app::models::{Frequency, MaintenanceWindow, Monitor, MonitorStatus, Recurrence, StatusPage, User};
+use app::models::{
+    Frequency, MaintenanceWindow, Monitor, MonitorStatus, Probe, PushProbe, Recurrence, StatusPage, User,
+};
 use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -441,6 +443,46 @@ async fn work_that_takes_longer_gets_a_later_end_while_it_is_in_progress(app: Ap
         MaintenanceWindow::find_or_fail(window.id).await?.ends_at,
         extended.ends_at
     );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_run_that_ended_during_maintenance_is_not_held_against_the_job(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
+    let _queue = queue::fake();
+    let monitor = create!(Monitor::factory().push() {
+        probe: Probe::Push(PushProbe {
+            max_run_seconds: Some(3600),
+            ..PushProbe::default()
+        }),
+        interval_seconds: 86400,
+        retries: 0,
+    })
+    .await?;
+    let token = monitor.push_token.clone().unwrap();
+    app.post(format!("/api/push/{token}/start")).await.assert_ok();
+    let window = create!(MaintenanceWindow::factory() {
+        starts_at: laravel::now().plus(10.minutes()),
+        ends_at: laravel::now().plus(40.minutes()),
+    })
+    .await?;
+    window.monitors().attach(&monitor).await?;
+
+    app.travel(20.minutes());
+    app.post(format!("/api/push/{token}/fail")).await.assert_ok();
+    app.assert_database_count("check_results", 0).await;
+
+    app.travel(50.minutes());
+    monitors::dispatch_due().await?;
+    app.job(CheckMonitor { monitor_id: monitor.id })
+        .await
+        .assert_succeeded();
+
+    app.assert_database_count("check_results", 0).await;
+    let monitor = Monitor::find_or_fail(monitor.id).await?;
+    assert_eq!(monitor.run_started_at, None);
+    assert!(monitor.next_check_at > laravel::now().plus(23.hours()).timestamp());
 
     Ok(())
 }

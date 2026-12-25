@@ -2,8 +2,8 @@ use laravel::prelude::*;
 use laravel::queue::{Queueable, job};
 use laravel::str::Uuid;
 
-use crate::actions::{installation, maintenance, monitors, probes};
-use crate::models::{InstallationRole, Monitor, Probe};
+use crate::actions::{heartbeats, installation, maintenance, monitors, probes};
+use crate::models::{InstallationRole, Monitor, ProbeKind};
 
 #[derive(Queueable)]
 pub struct CheckMonitor {
@@ -17,7 +17,7 @@ impl CheckMonitor {
             return Ok(());
         }
 
-        let Some(mut monitor) = Monitor::find(self.monitor_id).await? else {
+        let Some(monitor) = Monitor::find(self.monitor_id).await? else {
             return Ok(());
         };
 
@@ -25,8 +25,8 @@ impl CheckMonitor {
             return Ok(());
         }
 
-        if *monitor.probe == Probe::Push && monitors::defer_push_after_maintenance(&mut monitor).await? {
-            return Ok(());
+        if monitor.probe.kind() == ProbeKind::Push {
+            return heartbeats::check(monitor).await;
         }
 
         let outcome = probes::run(&monitor.probe, monitor.timeout_seconds.seconds()).await;
