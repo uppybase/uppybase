@@ -51,6 +51,9 @@ impl SendAlert {
             return Ok(());
         };
 
+        // The queue logs the error and keeps it with the failed job, so the secrets come out before it gets there...
+        let error = laravel::Error::msg(deliveries::explain(&channel, &error));
+
         if i64::from(attempt.number()) < i64::from(channel.retry_attempts) {
             return Err(error);
         }

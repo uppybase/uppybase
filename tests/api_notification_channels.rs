@@ -447,3 +447,60 @@ async fn a_channels_backup_is_shown_and_can_be_set_kept_and_taken_away(app: Appl
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_newer_channels_show_only_the_host_they_send_to(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let token = token_for(&admin).await?;
+    let cases = [
+        (
+            json!({ "kind": "gotify", "url": "https://push.test:8443/gotify", "access_token": "hook-secret" }),
+            "push.test:8443",
+        ),
+        (
+            json!({ "kind": "mattermost", "webhook_url": "https://chat.test/hooks/hook-secret" }),
+            "chat.test",
+        ),
+        (
+            json!({
+                "kind": "google_chat",
+                "webhook_url": "https://chat.googleapis.com/v1/spaces/A/messages?key=hook-secret&token=hook-secret",
+            }),
+            "chat.googleapis.com",
+        ),
+    ];
+
+    for (mut body, destination) in cases {
+        body["name"] = json!("Ops");
+        let created = app
+            .post("/api/v1/notification-channels")
+            .token(&token)
+            .json(body.clone())
+            .await;
+        created
+            .assert_created()
+            .assert_json_path("kind", body["kind"].clone())
+            .assert_json_path("destination", destination);
+        assert_no_secrets(&created.text());
+
+        let id = NotificationChannel::query().first_or_fail().await?.id;
+        let _http = client::fake().with("*", client::response().status(401).body("hook-secret is unknown"));
+        let refused = app
+            .post(format!("/api/v1/notification-channels/{id}/test"))
+            .token(&token)
+            .await;
+        refused.assert_status(502);
+        assert_no_secrets(&refused.text());
+
+        // Its name can change without sending the secret again.
+        app.put(format!("/api/v1/notification-channels/{id}"))
+            .token(&token)
+            .json(json!({ "name": "Renamed", "kind": body["kind"] }))
+            .await
+            .assert_ok()
+            .assert_json_path("destination", destination);
+        NotificationChannel::query().delete().await?;
+    }
+
+    Ok(())
+}

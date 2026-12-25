@@ -15,7 +15,11 @@ pub async fn store(channel: NotificationChannel) -> laravel::Result<Redirect> {
 
     match result {
         Ok(()) => toast::success("channel_test_sent", &channel.name)?,
-        Err(error) => toast::error("channel_test_failed", &channel.name, error)?,
+        Err(error) => toast::error(
+            "channel_test_failed",
+            &channel.name,
+            deliveries::explain(&channel, &error),
+        )?,
     }
 
     Ok(Redirect::back())

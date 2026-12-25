@@ -9,6 +9,11 @@ use crate::actions::logs::{self, Event};
 use crate::mail::{self, AlertMail};
 use crate::models::{ChannelConfig, NotificationChannel};
 
+const ZERO_WIDTH_SPACE: char = '\u{200B}';
+
+/// More than any alert should say, and well within what chat services take in one message.
+const LONG_TEXT: usize = 3_000;
+
 /// Sends an alert to a channel. Every attempt at one delivery passes the same `delivery_id`; a test has none.
 pub async fn deliver(channel: &NotificationChannel, alert: &Alert, _delivery_id: Option<Uuid>) -> laravel::Result<()> {
     match &*channel.config {
@@ -102,6 +107,31 @@ pub async fn deliver(channel: &NotificationChannel, alert: &Alert, _delivery_id:
             )
             .await?;
         }
+        ChannelConfig::Gotify { url, access_token } => {
+            client::post(format!("{}/message", url.trim_end_matches('/')))
+                .header("x-gotify-key", access_token)
+                .json(gotify_message(alert))
+                .timeout(10.seconds())
+                .ensure_successful()
+                .await?;
+        }
+        ChannelConfig::Mattermost { webhook_url } => {
+            client::post(webhook_url)
+                .redact_url()
+                .json(mattermost_post(alert))
+                .timeout(10.seconds())
+                .ensure_successful()
+                .await?;
+        }
+        ChannelConfig::GoogleChat { webhook_url } => {
+            client::post(webhook_url)
+                .redact_url()
+                .query([("messageReplyOption", "REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD")])
+                .json(google_chat_message(alert))
+                .timeout(10.seconds())
+                .ensure_successful()
+                .await?;
+        }
     }
 
     Ok(())
@@ -114,7 +144,7 @@ pub async fn record(
     alert: &Alert,
     error: Option<&laravel::Error>,
 ) -> laravel::Result<Option<String>> {
-    let error = error.map(|error| without_secrets(&channel.config, &error.to_string()));
+    let error = error.map(|error| explain(channel, error));
     let event = match error {
         Some(_) => Event::AlertFailed,
         None => Event::AlertSent,
@@ -130,25 +160,54 @@ pub async fn record(
     Ok(error)
 }
 
-// An HTTP error names the address it could not reach, and for most channels that address is the secret.
-fn without_secrets(config: &ChannelConfig, message: &str) -> String {
-    let secrets: Vec<&str> = match config {
+/// What an error says, as it may be shown, logged and mailed: without the channel's secrets.
+pub fn explain(channel: &NotificationChannel, error: &laravel::Error) -> String {
+    secrets(&channel.config)
+        .into_iter()
+        .filter(|secret| !secret.is_empty())
+        .fold(error.to_string(), |message, secret| {
+            message.replace(&secret, "[hidden]")
+        })
+}
+
+fn secrets(config: &ChannelConfig) -> Vec<String> {
+    match config {
         ChannelConfig::Email { .. } => vec![],
         ChannelConfig::Slack { webhook_url }
         | ChannelConfig::Discord { webhook_url }
-        | ChannelConfig::Teams { webhook_url } => vec![webhook_url],
-        ChannelConfig::Telegram { bot_token, .. } => vec![bot_token],
-        ChannelConfig::Ntfy { access_token, .. } => access_token.iter().map(String::as_str).collect(),
-        ChannelConfig::Pagerduty { routing_key } => vec![routing_key],
-        ChannelConfig::Webhook { url } => vec![url],
-    };
+        | ChannelConfig::Teams { webhook_url }
+        | ChannelConfig::Mattermost { webhook_url }
+        | ChannelConfig::GoogleChat { webhook_url } => secrets_in(webhook_url),
+        ChannelConfig::Telegram { bot_token, .. } => vec![bot_token.clone()],
+        ChannelConfig::Ntfy { access_token, .. } => access_token.iter().cloned().collect(),
+        ChannelConfig::Pagerduty { routing_key } => vec![routing_key.clone()],
+        ChannelConfig::Webhook { url } => secrets_in(url),
+        ChannelConfig::Gotify { access_token, .. } => vec![access_token.clone()],
+    }
+}
 
-    secrets
+// An HTTP error names the address without its query, and an answer may quote any part of it. The longest come
+// first, and parts too short to be a secret stay, so an error remains readable.
+fn secrets_in(url: &str) -> Vec<String> {
+    let (address, query) = url.split_once('?').unwrap_or((url, ""));
+    let rest = address.split_once("://").map_or(address, |(_, rest)| rest);
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let token = path.trim_end_matches('/').rsplit('/').next();
+    let password = authority
+        .rsplit_once('@')
+        .and_then(|(credentials, _)| credentials.split_once(':'))
+        .map(|(_, password)| password);
+    let values = query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .map(|(_, value)| value);
+    let parts = [path].into_iter().chain(token).chain(password).chain(values);
+
+    [url, address]
         .into_iter()
-        .filter(|secret| !secret.is_empty())
-        .fold(message.to_string(), |message, secret| {
-            message.replace(secret, "[hidden]")
-        })
+        .chain(parts.filter(|part| part.len() >= 8))
+        .map(str::to_owned)
+        .collect()
 }
 
 async fn post(url: &str, body: serde_json::Value) -> laravel::Result<()> {
@@ -222,4 +281,79 @@ fn pagerduty_event(routing_key: &str, alert: &Alert) -> serde_json::Value {
         },
         "links": links,
     })
+}
+
+fn gotify_message(alert: &Alert) -> serde_json::Value {
+    let mut message = json!({
+        "title": alert.title,
+        "message": alert.body,
+        "priority": match alert.severity() {
+            Severity::Outage => 8,
+            Severity::Warning => 5,
+            Severity::Info => 3,
+        },
+    });
+    if let Some(url) = &alert.url {
+        message["extras"] = json!({ "client::notification": { "click": { "url": url } } });
+    }
+
+    message
+}
+
+fn mattermost_post(alert: &Alert) -> serde_json::Value {
+    let mut attachment = json!({
+        "fallback": alert.title,
+        "color": match alert.severity() {
+            Severity::Outage => "#f87171",
+            Severity::Warning => "#fbbf24",
+            Severity::Info => "#34d399",
+        },
+        "text": mattermost_text(&alert.body),
+    });
+    if let Some(url) = &alert.url {
+        attachment["title"] = json!(alert.link_text());
+        attachment["title_link"] = json!(url);
+    }
+
+    json!({
+        "text": format!("{} **{}**", alert.icon(), mattermost_text(&alert.title)),
+        "attachments": [attachment],
+    })
+}
+
+/// Shows text as it is. A cause can quote a page someone else controls, which must not call the whole channel
+/// with `@channel` or `<!channel>`: a zero-width space after the sign that starts a mention prevents that.
+fn mattermost_text(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    for character in shortened(text, LONG_TEXT).chars() {
+        if matches!(character, '\\' | '*' | '`' | '[') {
+            shown.push('\\');
+        }
+        shown.push(character);
+        if matches!(character, '@' | '<') {
+            shown.push(ZERO_WIDTH_SPACE);
+        }
+    }
+
+    shown
+}
+
+fn google_chat_message(alert: &Alert) -> serde_json::Value {
+    // `<users/all>` calls everyone in the space, and `<url|text>` hides where a link goes...
+    let shown = |text: &str| shortened(text, LONG_TEXT).replace('<', &format!("<{ZERO_WIDTH_SPACE}"));
+    let link = alert.url.as_deref().map(|url| format!("\n{url}")).unwrap_or_default();
+
+    json!({
+        "text": format!("{} {}\n{}{link}", alert.icon(), shown(&alert.title), shown(&alert.body)),
+        "thread": { "threadKey": alert.thread_key() },
+    })
+}
+
+/// Cuts text to at most `limit` characters, the last of which then says that something is missing.
+fn shortened(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_owned();
+    }
+
+    text.chars().take(limit.saturating_sub(1)).chain(['…']).collect()
 }
