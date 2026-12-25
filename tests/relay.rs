@@ -1,6 +1,6 @@
 use app::actions::takeover::{self, Kind, Link, Progress};
 use app::actions::{installation, moves, relay};
-use app::models::{CheckResult, InstallationRole, LogEntry, Monitor, MonitorStatus, StatusPage, User};
+use app::models::{CheckResult, InstallationRole, LogEntry, Monitor, MonitorStatus, PageSubscriber, StatusPage, User};
 use app::support::move_channel::{self, Keys};
 use laravel::http::client::{self, HttpFake};
 use laravel::model::create;
@@ -338,6 +338,78 @@ async fn only_the_page_itself_is_passed_on_from_its_own_domain(app: Application)
     }
     app.get("/status/acme/%2e%2e/%2e%2e/login").await.assert_not_found();
     http.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn following_a_page_on_its_own_domain_reads_from_the_new_server_and_changes_nothing(
+    app: Application,
+) -> laravel::Result<()> {
+    const DOMAIN: &str = "status.acme.test";
+    let _tools = postgres_tools();
+    let page = create!(StatusPage::factory() {
+        slug: "acme",
+        published: true,
+        subscriptions_enabled: true,
+        custom_domain: DOMAIN,
+    })
+    .await?;
+    StatusPage::forget_custom_domains().await?;
+    let subscriber = create!(PageSubscriber::factory().unconfirmed() { status_page_id: page.id }).await?;
+    let token = &subscriber.token;
+    left(&app).await?;
+    let subscription = json!({
+        "component": "status/Subscription",
+        "props": {},
+        "url": format!("/status/acme/subscription/{token}/cancellation"),
+        "version": "1",
+    });
+    let http = client::fake()
+        .with(
+            "192.0.2.10:8000/status/acme/feed.xml",
+            client::response()
+                .header("content-type", "application/rss+xml; charset=utf-8")
+                .body("<rss>news</rss>"),
+        )
+        .with(
+            "192.0.2.10:8000/status/acme/subscription/*",
+            format!(r#"<script data-page="app" type="application/json">{subscription}</script>"#),
+        );
+
+    app.get("/feed.xml")
+        .header("host", DOMAIN)
+        .await
+        .assert_ok()
+        .assert_header("content-type", "application/rss+xml; charset=utf-8")
+        .assert_see("<rss>news</rss>");
+    // The buttons post to where the page says it is, so that has to be an address this domain answers.
+    app.get(format!("/subscription/{token}/cancellation"))
+        .header("host", DOMAIN)
+        .await
+        .assert_ok()
+        .assert_header("cache-control", "no-store")
+        .assert_header("referrer-policy", "no-referrer")
+        .assert_header("x-robots-tag", "noindex")
+        .assert_inertia()
+        .url(&format!("/subscription/{token}/cancellation"));
+    assert_eq!(http.sent().len(), 2);
+
+    // A yes from this server would be lost, as the other one holds the list.
+    for path in [
+        "/subscribers".to_owned(),
+        format!("/subscription/{token}/confirmation"),
+        format!("/subscription/{token}/cancellation"),
+    ] {
+        app.post(path)
+            .header("host", DOMAIN)
+            .json(json!({ "email": "ann@example.com" }))
+            .await
+            .assert_status(503);
+    }
+    assert_eq!(http.sent().len(), 2);
+    assert_eq!(PageSubscriber::query().count().await?, 1);
+    assert!(PageSubscriber::query().first_or_fail().await?.confirmed_at.is_none());
 
     Ok(())
 }
