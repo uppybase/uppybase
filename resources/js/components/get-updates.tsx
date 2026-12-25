@@ -27,7 +27,7 @@ export function GetUpdates({ address, canSubscribe }: { address: string; canSubs
                     <Bell /> {t('status.subscribe.button')}
                 </Button>
             </PopoverTrigger>
-            <PopoverContent align="end" className="grid w-80 max-w-[calc(100vw-2rem)] gap-4 p-4">
+            <PopoverContent align="end" collisionPadding={16} className="grid w-80 max-w-[calc(100vw-2rem)] gap-4 p-4">
                 <SubscribeForm url={`${address}/subscribers`} />
                 <a
                     href={feed}
