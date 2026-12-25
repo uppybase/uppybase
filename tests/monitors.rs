@@ -1,7 +1,7 @@
 use app::jobs::CheckMonitor;
 use app::models::{
     CheckResult, DnsRecordType, HttpAuth, HttpHeader, HttpMethod, HttpProbe, Incident, JsonAssertion, JsonOperator,
-    Monitor, MonitorStatus, Probe, User,
+    Monitor, MonitorStatus, Probe, PushProbe, User,
 };
 use laravel::model::create;
 use laravel::queue;
@@ -196,7 +196,7 @@ async fn every_probe_kind_can_be_created(app: Application) -> laravel::Result<()
         json!({ "name": "ping", "kind": "ping", "host": "10.0.0.1" }),
         json!({ "name": "dns", "kind": "dns", "host": "example.com", "record_type": "MX" }),
         json!({ "name": "certificate", "kind": "certificate", "host": "example.com" }),
-        json!({ "name": "push", "kind": "push" }),
+        json!({ "name": "push", "kind": "push", "grace_seconds": 60 }),
     ];
 
     for mut form in forms {
@@ -243,7 +243,12 @@ async fn every_probe_kind_can_be_created(app: Application) -> laravel::Result<()
     );
 
     let push = probe("push").await?;
-    assert_eq!(*push.probe, Probe::Push);
+    assert_eq!(
+        *push.probe,
+        Probe::Push(PushProbe {
+            grace_seconds: Some(60)
+        })
+    );
     assert!(push.push_token.is_some_and(|token| token.len() == 32));
     assert!(push.next_check_at > laravel::now().timestamp());
 
@@ -702,6 +707,7 @@ async fn a_push_monitor_is_never_inverted(app: Application) -> laravel::Result<(
     let user = User::factory().create().await?;
     let mut form = http_form();
     form["kind"] = json!("push");
+    form["grace_seconds"] = json!(60);
     form["inverted"] = json!(true);
 
     app.post("/monitors")

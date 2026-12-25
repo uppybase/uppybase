@@ -144,7 +144,7 @@ async fn attempt(probe: &Probe) -> (Verdict, HttpDetails) {
             domain,
             min_days_remaining,
         } => domain_registration(domain, *min_days_remaining).await,
-        Probe::Push => Err("No heartbeat received".into()),
+        Probe::Push(_) => Err("No heartbeat received".into()),
     };
 
     (verdict, HttpDetails::default())

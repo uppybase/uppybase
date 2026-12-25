@@ -1,7 +1,7 @@
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use crate::actions::monitors;
+use crate::actions::heartbeats;
 use crate::models::Monitor;
 
 pub async fn store(Params(token): Params<String>) -> laravel::Result<Json<Value>> {
@@ -10,7 +10,7 @@ pub async fn store(Params(token): Params<String>) -> laravel::Result<Json<Value>
         .first_or_fail()
         .await?;
 
-    monitors::record_heartbeat(monitor).await?;
+    heartbeats::record(monitor).await?;
 
     Ok(Json(json!({ "ok": true })))
 }

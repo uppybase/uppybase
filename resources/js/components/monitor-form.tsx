@@ -14,6 +14,7 @@ import {
 import type { FormEvent, ReactNode } from 'react';
 
 import { AlertChannelPicker } from '@/components/alert-channel-picker';
+import { DurationField } from '@/components/duration-field';
 import { environmentSuggestions } from '@/components/environment-label';
 import { Field } from '@/components/field';
 import { NamePicker } from '@/components/name-picker';
@@ -61,6 +62,9 @@ const jsonOperators = ['equals', 'not_equals', 'contains', 'greater_than', 'less
 
 const recordTypes = (['A', 'AAAA', 'CNAME', 'MX', 'NS', 'TXT'] as const).map((value) => ({ value, label: value }));
 
+/** What a new push monitor starts from: a daily job that may run an hour late. */
+const pushDefaults = { interval_seconds: 86_400, grace_seconds: 3_600, alert_after: 1 };
+
 interface Props {
     monitor: MonitorFormData;
     tagOptions: Tag[];
@@ -97,6 +101,7 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
         record_type: 'A',
         expected: '',
         min_days_remaining: 14,
+        ...pushDefaults,
         ...withoutNulls(monitor),
     });
     const { data, errors } = form;
@@ -115,8 +120,18 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
         key.startsWith('tags'),
     )?.[1];
 
+    // A job reports far less often than a site is checked, so the choice brings its own starting point.
+    function chooseKind(kind: MonitorKind) {
+        const crosses = (kind === 'push') !== isPush;
+        const interval = kind === 'push' ? pushDefaults.interval_seconds : monitor.interval_seconds;
+
+        form.setData({ ...data, kind, ...(!monitor.id && crosses ? { interval_seconds: interval } : {}) });
+    }
+
     function submit(event: FormEvent) {
         event.preventDefault();
+        // A push monitor waits for nothing itself, so the timeout it still carries must not get in the way.
+        form.transform((values) => (values.kind === 'push' ? { ...values, timeout_seconds: 10 } : values));
 
         if (monitor.id) {
             form.put(`/monitors/${monitor.id}`, keepErrorsInView);
@@ -162,7 +177,7 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
                             type="button"
                             role="radio"
                             aria-checked={data.kind === value}
-                            onClick={() => form.setData('kind', value)}
+                            onClick={() => chooseKind(value)}
                             className={cn(
                                 'flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors outline-none hover:border-border-strong focus-visible:ring-[3px] focus-visible:ring-ring/50',
                                 data.kind === value && 'border-brand bg-brand-soft hover:border-brand',
@@ -494,24 +509,50 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
                 </Section>
             )}
 
-            <Section title={t('monitors.form.schedule')}>
-                <div className="grid gap-4 sm:grid-cols-2">
-                    <Suffixed suffix={t('monitors.form.seconds')}>
-                        <Field
-                            {...number('interval_seconds')}
-                            label={t(isPush ? 'monitors.form.pushInterval' : 'monitors.form.interval')}
-                            min={20}
+            {isPush ? (
+                <Section title={t('monitors.form.schedule')}>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <DurationField
+                            name="interval_seconds"
+                            label={t('monitors.form.pushInterval')}
+                            hint={t('monitors.form.pushIntervalHint')}
+                            error={errors.interval_seconds}
+                            value={data.interval_seconds}
+                            units={['minute', 'hour', 'day']}
+                            onChange={(value) => form.setData('interval_seconds', value)}
                         />
-                    </Suffixed>
-                    <Suffixed suffix={t('monitors.form.seconds')}>
-                        <Field
-                            {...number('timeout_seconds')}
-                            label={t(isPush ? 'monitors.form.pushTimeout' : 'monitors.form.timeout')}
-                            min={1}
+                        <DurationField
+                            name="grace_seconds"
+                            label={t('monitors.form.grace')}
+                            hint={t('monitors.form.graceHint')}
+                            error={errors.grace_seconds}
+                            value={data.grace_seconds ?? ''}
+                            units={['minute', 'hour']}
+                            onChange={(value) => form.setData('grace_seconds', value)}
                         />
-                    </Suffixed>
-                </div>
-                {!isPush && (
+                    </div>
+                    <div className="sm:max-w-[calc(50%-0.5rem)]">
+                        <Suffixed suffix={t('monitors.form.failuresInARow')}>
+                            <Field
+                                {...number('alert_after')}
+                                label={t('monitors.form.alertAfter')}
+                                hint={t('monitors.form.alertAfterHint')}
+                                min={1}
+                                max={11}
+                            />
+                        </Suffixed>
+                    </div>
+                </Section>
+            ) : (
+                <Section title={t('monitors.form.schedule')}>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <Suffixed suffix={t('monitors.form.seconds')}>
+                            <Field {...number('interval_seconds')} label={t('monitors.form.interval')} min={20} />
+                        </Suffixed>
+                        <Suffixed suffix={t('monitors.form.seconds')}>
+                            <Field {...number('timeout_seconds')} label={t('monitors.form.timeout')} min={1} />
+                        </Suffixed>
+                    </div>
                     <div className="grid gap-4 sm:grid-cols-2">
                         <Field
                             {...number('retries')}
@@ -528,8 +569,6 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
                             />
                         </Suffixed>
                     </div>
-                )}
-                {!isPush && (
                     <div className="sm:max-w-[calc(50%-0.5rem)]">
                         <Suffixed suffix={t('monitors.form.milliseconds')}>
                             <Field
@@ -540,8 +579,6 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
                             />
                         </Suffixed>
                     </div>
-                )}
-                {!isPush && (
                     <Toggle
                         id="inverted"
                         label={t('monitors.form.inverted')}
@@ -549,8 +586,8 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
                         checked={data.inverted === true}
                         onChange={(checked) => form.setData('inverted', checked)}
                     />
-                )}
-            </Section>
+                </Section>
+            )}
 
             <Section title={t('monitors.alerts.title')} description={t('monitors.alerts.description')}>
                 <div className="sm:max-w-[calc(50%-0.5rem)]">

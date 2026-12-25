@@ -128,6 +128,10 @@ export interface MonitorFormData {
     reminder_minutes?: number | '' | null;
     degraded_after_ms?: number | '' | null;
     certificate_warning_days?: number | '' | null;
+    /** How late the job behind a push monitor may be. */
+    grace_seconds?: number | '' | null;
+    /** After how many failures in a row a push monitor alerts; the other kinds have `retries`. */
+    alert_after?: number | '' | null;
     /** Up while the check fails, for something that should stay unreachable. */
     inverted?: boolean | null;
     url?: string | null;
@@ -264,6 +268,8 @@ export interface MonitorSettings {
     timeout_seconds: number;
     retries: number;
     inverted: boolean;
+    /** How late the job may be; only for a push monitor. */
+    grace_seconds: number | null;
     created_at: string;
 }
 

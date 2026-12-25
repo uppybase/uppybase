@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::actions::domains;
 use crate::actions::engine;
 use crate::actions::groups;
+use crate::actions::heartbeats::Rhythm;
 use crate::actions::hosts;
 use crate::actions::logs::{self, Event, Subject};
 use crate::actions::maintenance::{self, Maintenance};
@@ -24,7 +25,7 @@ use crate::http::toast;
 use crate::models::{
     CheckResult, DisplayStatus, DnsRecordType, Flow, FlowVersion, HttpAuth, HttpHeader, HttpMethod, HttpProbe,
     Incident, JsonAssertion, JsonOperator, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup,
-    MonitorStatus, NotificationChannel, Occurrence, Probe, ProbeKind, Service, StatusRange, Tag, User,
+    MonitorStatus, NotificationChannel, Occurrence, Probe, ProbeKind, PushProbe, Service, StatusRange, Tag, User,
 };
 
 const BUCKET_SECONDS: i64 = 30 * 60;
@@ -268,6 +269,7 @@ pub async fn show(
         "timeout_seconds": monitor.timeout_seconds,
         "retries": monitor.retries,
         "inverted": monitor.inverted,
+        "grace_seconds": Rhythm::of(&monitor).map(|rhythm| rhythm.grace_seconds()),
         "created_at": monitor.created_at,
     });
     let now = laravel::now().timestamp();
@@ -376,7 +378,8 @@ pub struct MonitorForm {
     #[validate(required, max_length(255))]
     name: String,
     kind: ProbeKind,
-    #[validate(required, between(20, 86400))]
+    /// Up to a day, and up to 31 days for a push monitor.
+    #[validate(required, between(20, 2678400))]
     interval_seconds: i32,
     #[validate(required, between(1, 60), lt(interval_seconds).message("The timeout must be shorter than the interval."))]
     timeout_seconds: i32,
@@ -385,6 +388,12 @@ pub struct MonitorForm {
     retries: i32,
     #[validate(between(10, 3600))]
     retry_interval_seconds: Option<i32>,
+    /// How late a push monitor's job may be.
+    #[validate(required_if(kind, "push").message("The grace period field is required."), between(60, 86400), label = "grace period")]
+    grace_seconds: Option<i32>,
+    /// After how many failures in a row a push monitor alerts. The other kinds say how many `retries` they get.
+    #[validate(between(1, 11), label = "number of failures")]
+    alert_after: Option<i32>,
     #[validate(between(1, 10080))]
     reminder_minutes: Option<i32>,
     #[validate(between(1, 60000))]
@@ -537,7 +546,7 @@ pub async fn store(Valid(form): Valid<MonitorForm>) -> laravel::Result<Redirect>
     toast::success("monitor_created", &monitor.name)?;
 
     // A new push monitor lands on its edit page, the only place that shows the heartbeat URL...
-    if *monitor.probe == Probe::Push {
+    if monitor.probe.kind() == ProbeKind::Push {
         return Ok(redirect!(edit, &monitor));
     }
 
@@ -554,7 +563,7 @@ pub async fn edit(mut monitor: Monitor) -> laravel::Result<Page> {
         ))
         .await?;
     let push_url = match &monitor.push_token {
-        Some(token) if *monitor.probe == Probe::Push => Some(route!(heartbeats::store, token)?),
+        Some(token) if monitor.probe.kind() == ProbeKind::Push => Some(route!(heartbeats::store, token)?),
         _ => None,
     };
 
@@ -657,7 +666,9 @@ impl MonitorForm {
                     min_days_remaining: self.min_days_remaining.unwrap_or(30),
                 }
             }
-            ProbeKind::Push => Probe::Push,
+            ProbeKind::Push => Probe::Push(PushProbe {
+                grace_seconds: self.grace_seconds,
+            }),
         };
 
         Ok(probe)
@@ -763,18 +774,28 @@ impl MonitorForm {
     }
 
     fn settings(&self) -> laravel::Result<MonitorSettings> {
+        let is_push = self.kind == ProbeKind::Push;
+
+        if !is_push && self.interval_seconds > 86_400 {
+            invalid!(interval_seconds => "The interval seconds field must be between 20 and 86400.");
+        }
+
         Ok(MonitorSettings {
             name: self.name.clone(),
             probe: self.probe()?,
             interval_seconds: self.interval_seconds,
             timeout_seconds: self.timeout_seconds,
-            retries: self.retries,
-            retry_interval_seconds: self.retry_interval_seconds,
+            retries: if is_push {
+                self.alert_after.unwrap_or(1) - 1
+            } else {
+                self.retries
+            },
+            retry_interval_seconds: self.retry_interval_seconds.filter(|_| !is_push),
             reminder_minutes: self.reminder_minutes,
             degraded_after_ms: self.degraded_after_ms,
             certificate_warning_days: self.certificate_warning_days,
             // The form hides the choice for a push monitor, which has no check to turn around...
-            inverted: self.kind != ProbeKind::Push && self.inverted.unwrap_or(false),
+            inverted: !is_push && self.inverted.unwrap_or(false),
             tags: self.tags.clone(),
             group: self.group.present().cloned(),
             environment: self.environment.present().cloned(),
@@ -859,7 +880,11 @@ fn form_values(monitor: &Monitor) -> Value {
             domain,
             min_days_remaining,
         } => json!({ "host": domain, "min_days_remaining": min_days_remaining }),
-        Probe::Push => json!({}),
+        // The grace period in use, so a monitor from before it was a setting shows what it had.
+        Probe::Push(push) => json!({
+            "grace_seconds": push.grace_seconds.unwrap_or(monitor.timeout_seconds.max(60)),
+            "alert_after": monitor.retries + 1,
+        }),
     };
 
     if let (Some(values), Value::Object(probe)) = (values.as_object_mut(), probe) {

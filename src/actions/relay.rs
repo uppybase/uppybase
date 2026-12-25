@@ -17,7 +17,7 @@ use sha2::{Digest, Sha256};
 
 use crate::actions::logs::{self, Event};
 use crate::actions::takeover::{self, Link};
-use crate::actions::{installation, monitors, moves};
+use crate::actions::{heartbeats, installation, moves};
 use crate::http::middleware::host_of;
 use crate::models::{InstallationRole, Monitor, MoveStatus, ServerMove, StatusPage};
 use crate::support::move_channel::Keys;
@@ -152,7 +152,7 @@ pub async fn receive_heartbeat(keys: &Keys, request: &Request) -> laravel::Resul
     let found = monitor.is_some();
 
     if let Some(monitor) = monitor {
-        monitors::record_heartbeat(monitor).await?;
+        heartbeats::record(monitor).await?;
     }
 
     Ok(json!({ "found": found }))

@@ -301,9 +301,14 @@
             "reminder": "Remind every",
             "reminderHint": "Repeats the alert while the monitor stays down. Leave empty to alert once.",
             "minutes": "minutes",
-            "pushHint": "After saving you get a URL. Call it on every successful run; the monitor goes down when it stays silent for longer than the interval plus the timeout.",
+            "pushHint": "After saving you get a URL. Have your job call it after every successful run. When no call comes in on time, the monitor goes down.",
             "pushInterval": "Expect a heartbeat every",
-            "pushTimeout": "Grace period",
+            "pushIntervalHint": "How often the job runs, up to 31 days.",
+            "grace": "Grace period",
+            "graceHint": "How late the job may be before that counts as a failure, up to 24 hours.",
+            "alertAfter": "Alert after",
+            "alertAfterHint": "A missed heartbeat is a failure. With 1, the first one alerts.",
+            "failuresInARow": "failures in a row",
             "degradedAfter": "Slow above",
             "degradedAfterHint": "A passing check slower than this shows the monitor as degraded. Leave empty to never do that.",
             "milliseconds": "ms",
@@ -387,6 +392,13 @@
                 "interval": "Checked every",
                 "timeout": "Times out after",
                 "retries": "Retries",
+                "expectedEvery": "Expected every",
+                "grace": "Grace period",
+                "alertAfter": "Alerts after",
+                "failures": {
+                    "one": "1 failure",
+                    "other": "{count} failures in a row"
+                },
                 "inverted": "Mode",
                 "invertedValue": "Up when the check fails",
                 "group": "Group",
@@ -3134,5 +3146,12 @@
         "choose": "Choose a time zone",
         "search": "Search a city or region…",
         "none": "No time zone by that name."
+    },
+    "duration": {
+        "unit": "Unit of {field}",
+        "second": "seconds",
+        "minute": "minutes",
+        "hour": "hours",
+        "day": "days"
     }
 }

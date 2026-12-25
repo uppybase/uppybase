@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::actions::groups;
 use crate::actions::maintenance::Maintenance;
+use crate::actions::monitors;
 use crate::actions::uptime;
 use crate::automations::flows;
 use crate::models::{
@@ -208,13 +209,7 @@ pub async fn pause(service: &Service) -> laravel::Result<()> {
 
 /// Only monitors that were paused are checked right away, so running ones keep their rhythm.
 pub async fn resume(service: &Service) -> laravel::Result<()> {
-    let ids = monitor_ids(service).await?;
-
-    update!(Monitor::query().filter(Monitor::id.is_in(&ids) & Monitor::paused.eq(true)) {
-        paused: false,
-        next_check_at: laravel::now(),
-    })
-    .await?;
+    monitors::resume(&monitor_ids(service).await?).await?;
 
     Ok(())
 }

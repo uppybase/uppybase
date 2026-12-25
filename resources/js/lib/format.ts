@@ -207,14 +207,16 @@ export function formatCount(count: number): string {
     return new Intl.NumberFormat(locale()).format(count);
 }
 
-/** A length of time set in seconds, in the largest unit that keeps it whole: 90 seconds, 5 minutes, 2 hours. */
+/** A length of time set in seconds, in the largest unit that keeps it whole: 90 seconds, 5 minutes, 2 hours, 7 days. */
 export function formatInterval(seconds: number): string {
     const [value, unit] =
-        seconds % 3600 === 0
-            ? [seconds / 3600, 'hour']
-            : seconds % 60 === 0
-              ? [seconds / 60, 'minute']
-              : [seconds, 'second'];
+        seconds % 86_400 === 0
+            ? [seconds / 86_400, 'day']
+            : seconds % 3600 === 0
+              ? [seconds / 3600, 'hour']
+              : seconds % 60 === 0
+                ? [seconds / 60, 'minute']
+                : [seconds, 'second'];
 
     return new Intl.NumberFormat(locale(), { style: 'unit', unit, unitDisplay: 'long' }).format(value);
 }

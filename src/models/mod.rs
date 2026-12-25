@@ -39,7 +39,7 @@ pub use maintenance_window::{
 };
 pub use monitor::{
     DisplayStatus, DnsRecordType, HttpAuth, HttpHeader, HttpMethod, HttpProbe, JsonAssertion, JsonOperator, Monitor,
-    MonitorFactory, MonitorStatus, Probe, ProbeKind, StatusRange,
+    MonitorFactory, MonitorStatus, Probe, ProbeKind, PushProbe, StatusRange,
 };
 pub use monitor_environment::{MonitorEnvironment, MonitorEnvironmentFactory};
 pub use monitor_group::{MonitorGroup, MonitorGroupFactory};

@@ -221,9 +221,16 @@ export default function Show({
                 </div>
                 {isAdmin && (
                     <div className="flex flex-wrap items-center gap-2">
-                        <Button variant="outline" size="sm" disabled={monitor.paused} onClick={() => checkNow(monitor)}>
-                            <RefreshCw /> {t('monitors.show.checkNow')}
-                        </Button>
+                        {monitor.kind !== 'push' && (
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={monitor.paused}
+                                onClick={() => checkNow(monitor)}
+                            >
+                                <RefreshCw /> {t('monitors.show.checkNow')}
+                            </Button>
+                        )}
                         <Button variant="outline" size="sm" onClick={() => togglePause(monitor)}>
                             {monitor.paused ? <Play /> : <Pause />}
                             {t(monitor.paused ? 'monitors.show.resume' : 'monitors.show.pause')}
@@ -792,9 +799,19 @@ function Details({ monitor, settings }: { monitor: MonitorSummary; settings: Mon
                         </span>
                     </Detail>
                 )}
-                <Detail label={t('monitors.show.details.interval')}>{formatInterval(monitor.interval_seconds)}</Detail>
-                <Detail label={t('monitors.show.details.timeout')}>{formatInterval(settings.timeout_seconds)}</Detail>
-                <Detail label={t('monitors.show.details.retries')}>{formatCount(settings.retries)}</Detail>
+                {monitor.kind === 'push' ? (
+                    <PushDetails monitor={monitor} settings={settings} />
+                ) : (
+                    <>
+                        <Detail label={t('monitors.show.details.interval')}>
+                            {formatInterval(monitor.interval_seconds)}
+                        </Detail>
+                        <Detail label={t('monitors.show.details.timeout')}>
+                            {formatInterval(settings.timeout_seconds)}
+                        </Detail>
+                        <Detail label={t('monitors.show.details.retries')}>{formatCount(settings.retries)}</Detail>
+                    </>
+                )}
                 {monitor.degraded_after_ms !== null && (
                     <Detail label={t('monitors.show.details.degradedAfter')}>
                         {formatDuration(monitor.degraded_after_ms)}
@@ -829,6 +846,23 @@ function Details({ monitor, settings }: { monitor: MonitorSummary; settings: Mon
                 </Detail>
             </dl>
         </section>
+    );
+}
+
+/** When the job is expected, and what it takes to be alerted. */
+function PushDetails({ monitor, settings }: { monitor: MonitorSummary; settings: MonitorSettings }) {
+    return (
+        <>
+            <Detail label={t('monitors.show.details.expectedEvery')}>{formatInterval(monitor.interval_seconds)}</Detail>
+            {settings.grace_seconds !== null && (
+                <Detail label={t('monitors.show.details.grace')}>{formatInterval(settings.grace_seconds)}</Detail>
+            )}
+            <Detail label={t('monitors.show.details.alertAfter')}>
+                {settings.retries === 0
+                    ? t('monitors.show.details.failures.one')
+                    : t('monitors.show.details.failures.other', { count: formatCount(settings.retries + 1) })}
+            </Detail>
+        </>
     );
 }
 

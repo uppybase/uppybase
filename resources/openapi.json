@@ -100,7 +100,7 @@
                 "tags": ["Monitors"],
                 "operationId": "createMonitor",
                 "summary": "Create a monitor",
-                "description": "Admins only. The monitor is checked for the first time right away; a push monitor instead waits one interval plus its timeout for its first heartbeat.",
+                "description": "Admins only. The monitor is checked for the first time right away; a push monitor instead waits one interval plus its grace period for its first heartbeat.",
                 "requestBody": {
                     "$ref": "#/components/requestBodies/MonitorInput"
                 },
@@ -2015,7 +2015,7 @@
                 "tags": ["Push"],
                 "operationId": "pushHeartbeat",
                 "summary": "Send a heartbeat",
-                "description": "Needs no key: the token in the URL identifies the push monitor, so treat the URL as a secret. Each heartbeat records a successful check and moves the deadline to one interval plus the timeout from now; silence past the deadline marks the monitor down. While a maintenance window covers the monitor, a heartbeat gets the same answer but is not recorded. Copy the URL from the monitor's `push_url`. Not rate limited.",
+                "description": "Needs no key: the token in the URL identifies the push monitor, so treat the URL as a secret. Each heartbeat records a successful check and moves the deadline to one interval plus the grace period from now; silence past the deadline counts as a failure. While a maintenance window covers the monitor, a heartbeat gets the same answer but is not recorded. Copy the URL from the monitor's `push_url`. Not rate limited.",
                 "security": [],
                 "parameters": [
                     {
@@ -2311,10 +2311,10 @@
                                 "value": {
                                     "name": "Nightly backup",
                                     "probe": {
-                                        "type": "push"
+                                        "type": "push",
+                                        "grace_seconds": 3600
                                     },
-                                    "interval_seconds": 86400,
-                                    "timeout_seconds": 60
+                                    "interval_seconds": 86400
                                 }
                             }
                         }
@@ -2705,15 +2705,15 @@
                     },
                     "interval_seconds": {
                         "type": "integer",
-                        "description": "How often the monitor is checked."
+                        "description": "How often the monitor is checked; for a push monitor, how often its job reports."
                     },
                     "timeout_seconds": {
                         "type": "integer",
-                        "description": "How long a check may take; for a push monitor, the grace period after the interval."
+                        "description": "How long a check may take. A push monitor without `grace_seconds` in its probe uses it as its grace period."
                     },
                     "retries": {
                         "type": "integer",
-                        "description": "Failed checks tolerated before the monitor is marked down."
+                        "description": "Failed checks tolerated before the monitor is marked down. For a push monitor, a missed heartbeat is a failed check."
                     },
                     "retry_interval_seconds": {
                         "type": ["integer", "null"],
@@ -2892,8 +2892,9 @@
                     "interval_seconds": {
                         "type": ["integer", "null"],
                         "minimum": 20,
-                        "maximum": 86400,
-                        "default": 60
+                        "maximum": 2678400,
+                        "default": 60,
+                        "description": "At most 86400, or 2678400 (31 days) for a push monitor."
                     },
                     "timeout_seconds": {
                         "type": ["integer", "null"],
@@ -2907,7 +2908,7 @@
                         "minimum": 0,
                         "maximum": 10,
                         "default": 2,
-                        "description": "Failed checks tolerated before the monitor is marked down. Send `0` to be alerted at the first failed check."
+                        "description": "Failed checks tolerated before the monitor is marked down. Send `0` to be alerted at the first failed check, which is the default for a push monitor."
                     },
                     "retry_interval_seconds": {
                         "type": ["integer", "null"],
@@ -3346,11 +3347,17 @@
             },
             "PushProbe": {
                 "type": "object",
-                "description": "The monitored service reports in itself through the monitor's `push_url`; silence past one interval plus the timeout counts as down.",
+                "description": "The monitored service reports in itself through the monitor's `push_url`; silence past one interval plus the grace period counts as a failure.",
                 "required": ["type"],
                 "properties": {
                     "type": {
                         "const": "push"
+                    },
+                    "grace_seconds": {
+                        "type": ["integer", "null"],
+                        "minimum": 60,
+                        "maximum": 86400,
+                        "description": "How late the job may be. `null` uses the monitor's `timeout_seconds`."
                     }
                 }
             },

@@ -1,5 +1,6 @@
 use app::models::{
-    HttpAuth, HttpHeader, HttpMethod, HttpProbe, Monitor, MonitorGroup, NotificationChannel, Probe, Tag, User,
+    HttpAuth, HttpHeader, HttpMethod, HttpProbe, Monitor, MonitorGroup, NotificationChannel, Probe, PushProbe, Tag,
+    User,
 };
 use laravel::model::create;
 use laravel::testing::prelude::*;
@@ -360,7 +361,7 @@ async fn an_uptime_kuma_backup_is_imported_with_groups_and_secrets(app: Applicat
     let cron = Monitor::first_where(Monitor::name.eq("Cron"))
         .await?
         .expect("the monitor is imported");
-    assert_eq!(*cron.probe, Probe::Push);
+    assert_eq!(*cron.probe, Probe::Push(PushProbe::default()));
     assert!(cron.push_token.is_some());
 
     Ok(())

@@ -631,7 +631,7 @@ fn checks(probe: &Probe) -> String {
         Probe::Dns { .. } => "DNS",
         Probe::Certificate { .. } => "TLS certificate",
         Probe::Domain { .. } => "Domain registration",
-        Probe::Push => return "Push heartbeats".into(),
+        Probe::Push(_) => return "Push heartbeats".into(),
     };
 
     match probe.target() {
