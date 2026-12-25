@@ -93,8 +93,15 @@ fn destination(config: &ChannelConfig) -> String {
         ChannelConfig::Telegram { chat_id, .. } => chat_id.clone(),
         ChannelConfig::Slack { webhook_url }
         | ChannelConfig::Discord { webhook_url }
-        | ChannelConfig::Teams { webhook_url } => host(webhook_url),
-        ChannelConfig::Webhook { url } | ChannelConfig::Ntfy { url, .. } => host(url),
+        | ChannelConfig::Teams { webhook_url }
+        | ChannelConfig::Mattermost { webhook_url }
+        | ChannelConfig::GoogleChat { webhook_url } => host(webhook_url),
+        ChannelConfig::Webhook { url }
+        | ChannelConfig::Ntfy { url, .. }
+        | ChannelConfig::Gotify { url, .. }
+        | ChannelConfig::Apprise { url, .. } => host(url),
+        ChannelConfig::Matrix { homeserver, .. } => host(homeserver),
+        ChannelConfig::Pushover { .. } => "api.pushover.net".into(),
         ChannelConfig::Pagerduty { .. } => "events.pagerduty.com".into(),
     }
 }

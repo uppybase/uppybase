@@ -617,6 +617,300 @@ async fn a_recovery_resolves_the_pagerduty_incident_the_outage_opened(app: Appli
     Ok(())
 }
 
+/// What happens to one monitor, as the alerts that go out about it: down, a certificate that runs out, up again.
+async fn outage_alerts(name: &str, cause: &str) -> laravel::Result<[Alert; 3]> {
+    let monitor = create!(Monitor::factory() { name, status: MonitorStatus::Down }).await?;
+    let mut incident = create!(Incident {
+        monitor: &monitor,
+        cause,
+        started_at: laravel::now(),
+    })
+    .await?;
+    let down = Alert::for_incident(&monitor, &incident)?;
+    let warning = Alert::certificate_expiring(&monitor, laravel::now().plus(5.days()).timestamp())?;
+    update!(incident {
+        resolved_at: laravel::now()
+    })
+    .await?;
+    let up = Alert::recovery(&monitor, &(&incident).into())?;
+
+    Ok([down, warning, up])
+}
+
+async fn send(app: &Application, config: ChannelConfig, alerts: &[Alert]) -> laravel::Result<()> {
+    let channel = NotificationChannel::factory().sending_to(config).create().await?;
+
+    for alert in alerts {
+        app.job(SendAlert {
+            channel_id: channel.id,
+            alert: alert.clone(),
+            delivery_id: None,
+        })
+        .await
+        .assert_succeeded();
+    }
+
+    Ok(())
+}
+
+fn hears(http: &client::HttpFake, url: &str, matches: impl Fn(&Request, &serde_json::Value) -> bool) {
+    http.assert_sent(|request: &Request| request.url() == url && matches(request, &request.data()));
+}
+
+#[laravel::test]
+async fn gotify_gets_a_priority_a_link_and_the_token_in_a_header(app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    let alerts = outage_alerts("API", "Unexpected status 503").await?;
+    let link = alerts[0].url.clone().unwrap();
+
+    let gotify = ChannelConfig::Gotify {
+        url: "https://push.test/gotify/".into(),
+        access_token: "A-secret-token".into(),
+    };
+    send(&app, gotify.clone(), &alerts).await?;
+    send(&app, gotify, &[Alert::test()]).await?;
+
+    let url = "https://push.test/gotify/message";
+    http.assert_sent_count(4);
+    hears(&http, url, |request, data| {
+        request.has_header("x-gotify-key", "A-secret-token")
+            && data["title"] == "API is down"
+            && data["message"] == "Unexpected status 503"
+            && data["priority"] == 8
+            && data["extras"]["client::notification"]["click"]["url"] == link.as_str()
+    });
+    hears(&http, url, |_, data| {
+        data["title"] == "The certificate of API expires in 5 days" && data["priority"] == 5
+    });
+    hears(&http, url, |_, data| {
+        data["title"] == "API is up again" && data["priority"] == 3
+    });
+    hears(&http, url, |_, data| {
+        data["title"] == "Test notification" && data.get("extras").is_none()
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn mattermost_gets_a_colored_post_that_calls_nobody(app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    let alerts = outage_alerts("@channel *API*", "Found @here and <!all> instead of [ok](x)").await?;
+    let link = alerts[0].url.clone().unwrap();
+
+    let url = "https://chat.test/hooks/abc123";
+    send(
+        &app,
+        ChannelConfig::Mattermost {
+            webhook_url: url.into(),
+        },
+        &alerts,
+    )
+    .await?;
+
+    http.assert_sent_count(3);
+    hears(&http, url, |_, data| {
+        let attachment = &data["attachments"][0];
+
+        data["text"] == "🔴 **@\u{200B}channel \\*API\\* is down**"
+            && attachment["text"] == "Found @\u{200B}here and <\u{200B}!all> instead of \\[ok](x)"
+            && attachment["color"] == "#f87171"
+            && attachment["title"] == "Open monitor"
+            && attachment["title_link"] == link.as_str()
+    });
+    hears(&http, url, |_, data| data["attachments"][0]["color"] == "#fbbf24");
+    hears(&http, url, |_, data| data["attachments"][0]["color"] == "#34d399");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn google_chat_keeps_an_outage_and_its_recovery_in_one_thread(app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    let alerts = outage_alerts("API", "Found <users/all>").await?;
+    let thread = format!("uppybase-{}", alerts[0].incident_id.unwrap());
+    let certificate = format!("uppybase-certificate-{}", alerts[1].certificate_of.unwrap());
+
+    let webhook_url = "https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t".to_owned();
+    let url = format!("{webhook_url}&messageReplyOption=REPLY_MESSAGE_FALLBACK_TO_NEW_THREAD");
+    send(&app, ChannelConfig::GoogleChat { webhook_url }, &alerts).await?;
+
+    http.assert_sent_count(3);
+    let says = |data: &serde_json::Value, text: &str| data["text"].as_str().is_some_and(|sent| sent.contains(text));
+    hears(&http, &url, |_, data| {
+        says(data, "🔴 API is down\nFound <\u{200B}users/all>\nhttp") && data["thread"]["threadKey"] == thread
+    });
+    hears(&http, &url, |_, data| {
+        says(data, "🟢 API is up again") && data["thread"]["threadKey"] == thread
+    });
+    hears(&http, &url, |_, data| {
+        says(data, "🟠 The certificate of API") && data["thread"]["threadKey"] == certificate
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn pushover_sounds_louder_for_an_outage_and_until_confirmed_when_asked(app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    // Counted in characters: each of these takes four bytes.
+    let alerts = outage_alerts("API", &"🔥".repeat(1_100)).await?;
+    let config = |emergency: bool| ChannelConfig::Pushover {
+        access_token: "app-token".into(),
+        user_key: "user-key".into(),
+        device: emergency.then(|| "phone".into()),
+        emergency,
+    };
+
+    let url = "https://api.pushover.net/1/messages.json";
+    send(&app, config(false), &alerts).await?;
+    http.assert_sent_count(3);
+    hears(&http, url, |_, data| {
+        data["token"] == "app-token"
+            && data["user"] == "user-key"
+            && data["title"] == "API is down"
+            && data["message"] == format!("{}…", "🔥".repeat(1_023))
+            && data["url"] == alerts[0].url.as_deref().unwrap()
+            && data["timestamp"] == alerts[0].occurred_at.as_second()
+            && data["priority"] == 1
+            && data.get("retry").is_none()
+            && data.get("device").is_none()
+    });
+    hears(&http, url, |_, data| {
+        data["title"] == "The certificate of API expires in 5 days" && data["priority"] == 0
+    });
+    hears(&http, url, |_, data| {
+        data["title"] == "API is up again" && data["priority"] == 0
+    });
+
+    let http = client::fake();
+    send(&app, config(true), &alerts).await?;
+    hears(&http, url, |_, data| {
+        data["priority"] == 2 && data["retry"] == 60 && data["expire"] == 3600 && data["device"] == "phone"
+    });
+    hears(&http, url, |_, data| {
+        data["title"] == "API is up again" && data["priority"] == 0 && data.get("expire").is_none()
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn matrix_gets_one_message_per_delivery_with_its_html_escaped(app: Application) -> laravel::Result<()> {
+    let monitor = create!(Monitor::factory() { name: "A&B", status: MonitorStatus::Down }).await?;
+    let incident = create!(Incident {
+        monitor: &monitor,
+        cause: "Found <img src=\"x\"> @room",
+        started_at: laravel::now(),
+    })
+    .await?;
+    let channel = NotificationChannel::factory()
+        .sending_to(ChannelConfig::Matrix {
+            homeserver: "https://matrix.test/".into(),
+            room_id: "!ops:matrix.test".into(),
+            access_token: "matrix-secret".into(),
+        })
+        .create()
+        .await?;
+    let delivery = queued(&channel, &incident).await?;
+    let alert = Alert::for_incident(&monitor, &incident)?;
+    let job = || SendAlert {
+        channel_id: channel.id,
+        alert: alert.clone(),
+        delivery_id: Some(delivery.id),
+    };
+
+    let url = format!(
+        "https://matrix.test/_matrix/client/v3/rooms/%21ops%3Amatrix.test/send/m.room.message/{}",
+        delivery.id
+    );
+    let link = alert.url.as_deref().unwrap();
+    let formatted = format!(
+        "🔴 <strong>A&amp;B is down</strong><br>Found &lt;img src=&quot;x&quot;&gt; @room<br><a href=\"{link}\">Open monitor</a>"
+    );
+    let heard = |request: &Request, data: &serde_json::Value| {
+        request.method() == "PUT"
+            && request.has_header("authorization", "Bearer matrix-secret")
+            && data["msgtype"] == "m.text"
+            && data["body"] == format!("🔴 A&B is down\nFound <img src=\"x\"> @room\n{link}")
+            && data["formatted_body"] == formatted
+            && data["m.mentions"] == json!({})
+    };
+
+    // The second attempt names the same transaction, which the server recognizes.
+    {
+        let http = client::fake().with("*", 502);
+        app.job(job()).attempt(1).await.assert_failed();
+        hears(&http, &url, heard);
+    }
+    let http = client::fake();
+    app.job(job()).attempt(2).await.assert_succeeded();
+    http.assert_sent_count(1);
+    hears(&http, &url, heard);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn apprise_gets_the_kind_of_news_and_the_tags(app: Application) -> laravel::Result<()> {
+    let http = client::fake();
+    let alerts = outage_alerts("API", "Unexpected status 503").await?;
+    let link = alerts[0].url.clone().unwrap();
+    let config = |tags: Option<&str>, password: Option<&str>| ChannelConfig::Apprise {
+        url: "https://apprise.test/".into(),
+        config_key: "ops-key".into(),
+        tags: tags.map(Into::into),
+        username: password.map(|_| "ops".into()),
+        password: password.map(Into::into),
+    };
+
+    let url = "https://apprise.test/notify/ops-key";
+    send(&app, config(Some("ops, oncall"), Some("pass")), &alerts).await?;
+    send(&app, config(None, None), &[Alert::test()]).await?;
+
+    http.assert_sent_count(4);
+    hears(&http, url, |request, data| {
+        request.has_header("authorization", "Basic b3BzOnBhc3M=")
+            && data["title"] == "API is down"
+            && data["body"] == format!("Unexpected status 503\n{link}")
+            && data["type"] == "failure"
+            && data["format"] == "text"
+            && data["tag"] == "ops, oncall"
+    });
+    hears(&http, url, |_, data| data["type"] == "warning");
+    hears(&http, url, |_, data| data["type"] == "success");
+    hears(&http, url, |request, data| {
+        data["type"] == "info" && data.get("tag").is_none() && request.header("authorization").is_none()
+    });
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_apprise_server_that_does_not_know_the_key_did_not_deliver(app: Application) -> laravel::Result<()> {
+    let _http = client::fake().with("*", 204);
+    let channel = NotificationChannel::factory()
+        .sending_to(ChannelConfig::Apprise {
+            url: "https://apprise.test".into(),
+            config_key: "ops-key".into(),
+            tags: None,
+            username: None,
+            password: None,
+        })
+        .create()
+        .await?;
+
+    app.job(SendAlert {
+        channel_id: channel.id,
+        alert: Alert::test(),
+        delivery_id: None,
+    })
+    .await
+    .assert_failed();
+
+    Ok(())
+}
+
 /// Records a passing check that saw a certificate with this many days left.
 async fn see_certificate(monitor: &Monitor, days_left: i64) -> laravel::Result<Monitor> {
     let outcome = Outcome {

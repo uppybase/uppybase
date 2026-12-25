@@ -38,6 +38,15 @@ pub struct Destination {
     pub topic: Option<String>,
     pub access_token: Option<String>,
     pub routing_key: Option<String>,
+    pub user_key: Option<String>,
+    pub device: Option<String>,
+    pub emergency: Option<bool>,
+    pub homeserver: Option<String>,
+    pub room_id: Option<String>,
+    pub config_key: Option<String>,
+    pub tags: Option<String>,
+    pub username: Option<String>,
+    pub password: Option<String>,
 }
 
 pub async fn create(settings: ChannelSettings) -> laravel::Result<NotificationChannel> {
@@ -127,11 +136,30 @@ impl Destination {
     pub fn is_empty_for(&self, kind: ChannelKind) -> bool {
         match kind {
             ChannelKind::Email => self.to.is_none(),
-            ChannelKind::Slack | ChannelKind::Discord | ChannelKind::Teams => self.webhook_url.is_none(),
+            ChannelKind::Slack
+            | ChannelKind::Discord
+            | ChannelKind::Teams
+            | ChannelKind::Mattermost
+            | ChannelKind::GoogleChat => self.webhook_url.is_none(),
             ChannelKind::Telegram => self.bot_token.is_none() && self.chat_id.is_none(),
             ChannelKind::Ntfy => self.url.is_none() && self.topic.is_none() && self.access_token.is_none(),
             ChannelKind::Pagerduty => self.routing_key.is_none(),
             ChannelKind::Webhook => self.url.is_none(),
+            ChannelKind::Gotify => self.url.is_none() && self.access_token.is_none(),
+            ChannelKind::Pushover => {
+                self.access_token.is_none()
+                    && self.user_key.is_none()
+                    && self.device.is_none()
+                    && self.emergency.is_none()
+            }
+            ChannelKind::Apprise => {
+                self.url.is_none()
+                    && self.config_key.is_none()
+                    && self.tags.is_none()
+                    && self.username.is_none()
+                    && self.password.is_none()
+            }
+            ChannelKind::Matrix => self.homeserver.is_none() && self.room_id.is_none() && self.access_token.is_none(),
         }
     }
 
@@ -188,6 +216,88 @@ impl Destination {
 
                 ChannelConfig::Webhook { url }
             }
+            ChannelKind::Gotify => {
+                let Some(url) = self.url else {
+                    invalid!(url => "The server field is required.");
+                };
+                let Some(access_token) = self.access_token else {
+                    invalid!(access_token => "The app token field is required.");
+                };
+
+                ChannelConfig::Gotify { url, access_token }
+            }
+            ChannelKind::Mattermost => ChannelConfig::Mattermost {
+                webhook_url: self.required_webhook_url()?,
+            },
+            ChannelKind::GoogleChat => {
+                let webhook_url = self.required_webhook_url()?;
+                if !webhook_url.starts_with("https://chat.googleapis.com/") {
+                    invalid!(webhook_url => "A Google Chat webhook URL starts with https://chat.googleapis.com/.");
+                }
+
+                ChannelConfig::GoogleChat { webhook_url }
+            }
+            ChannelKind::Pushover => {
+                let Some(access_token) = self.access_token else {
+                    invalid!(access_token => "The app token field is required.");
+                };
+                let Some(user_key) = self.user_key else {
+                    invalid!(user_key => "The user or group key field is required.");
+                };
+                if !is_pushover_key(&access_token) {
+                    invalid!(access_token => "A Pushover app token is 30 letters and digits.");
+                }
+                if !is_pushover_key(&user_key) {
+                    invalid!(user_key => "A Pushover key is 30 letters and digits.");
+                }
+
+                ChannelConfig::Pushover {
+                    access_token,
+                    user_key,
+                    device: self.device,
+                    emergency: self.emergency.unwrap_or(false),
+                }
+            }
+            ChannelKind::Matrix => {
+                let Some(homeserver) = self.homeserver else {
+                    invalid!(homeserver => "The homeserver field is required.");
+                };
+                let Some(room_id) = self.room_id else {
+                    invalid!(room_id => "The room ID field is required.");
+                };
+                let Some(access_token) = self.access_token else {
+                    invalid!(access_token => "The access token field is required.");
+                };
+                // Newer rooms have an ID without a server name, so nothing is asked of what follows the sign...
+                if !room_id.starts_with('!') {
+                    invalid!(room_id => "A room ID starts with an exclamation mark. An address such as #ops:example.com does not work here: find the ID in the room's settings, under Advanced.");
+                }
+
+                ChannelConfig::Matrix {
+                    homeserver,
+                    room_id,
+                    access_token,
+                }
+            }
+            ChannelKind::Apprise => {
+                let Some(url) = self.url else {
+                    invalid!(url => "The server field is required.");
+                };
+                let Some(config_key) = self.config_key else {
+                    invalid!(config_key => "The configuration key field is required.");
+                };
+                if self.username.is_some() && self.password.is_none() {
+                    invalid!(password => "The password field is required with a username.");
+                }
+
+                ChannelConfig::Apprise {
+                    url,
+                    config_key,
+                    tags: self.tags,
+                    username: self.username,
+                    password: self.password,
+                }
+            }
         };
 
         Ok(config)
@@ -199,4 +309,8 @@ impl Destination {
             None => invalid!(webhook_url => "The webhook URL field is required."),
         }
     }
+}
+
+fn is_pushover_key(key: &str) -> bool {
+    key.len() == 30 && key.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }

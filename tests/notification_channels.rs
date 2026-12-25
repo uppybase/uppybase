@@ -1,5 +1,11 @@
-use app::models::{ChannelConfig, ChannelKind, NotificationChannel, User};
+use app::actions::alerts::Alert;
+use app::jobs::SendAlert;
+use app::mail::ChannelFailed;
+use app::models::{
+    AlertDelivery, ChannelConfig, ChannelKind, DeliveryKind, DeliveryStatus, LogEntry, NotificationChannel, User,
+};
 use laravel::http::client;
+use laravel::mail;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 
@@ -431,6 +437,320 @@ async fn a_channel_cannot_back_itself_up_or_close_a_loop_of_backups(app: Applica
         .await
         .assert_invalid(&["backup_channel_id"]);
     assert_eq!(NotificationChannel::find_or_fail(b.id).await?.backup_channel_id, None);
+
+    Ok(())
+}
+
+/// The forms of channels whose destination holds a secret, each with the parts nobody else may see.
+fn secret_forms() -> Vec<(serde_json::Value, Vec<&'static str>)> {
+    vec![
+        (
+            json!({ "kind": "slack", "webhook_url": "https://hooks.slack.test/services/slack-secret" }),
+            vec!["slack-secret"],
+        ),
+        (
+            json!({ "kind": "teams", "webhook_url": "https://teams.test/workflows/teams-secret?sig=teams-signature" }),
+            vec!["teams-secret", "teams-signature"],
+        ),
+        (
+            json!({ "kind": "webhook", "url": "https://user:hook-pass@hooks.test/hook-secret" }),
+            vec!["hook-pass", "hook-secret"],
+        ),
+        (
+            json!({ "kind": "telegram", "bot_token": "123:telegram-secret", "chat_id": "-100" }),
+            vec!["123:telegram-secret"],
+        ),
+        (
+            json!({ "kind": "ntfy", "topic": "uptime", "access_token": "ntfy-secret" }),
+            vec!["ntfy-secret"],
+        ),
+        (
+            json!({ "kind": "pagerduty", "routing_key": "pagerduty-secret" }),
+            vec!["pagerduty-secret"],
+        ),
+        (
+            json!({ "kind": "gotify", "url": "https://gotify.test", "access_token": "gotify-secret" }),
+            vec!["gotify-secret"],
+        ),
+        (
+            json!({ "kind": "mattermost", "webhook_url": "https://mattermost.test/hooks/mattermost-secret" }),
+            vec!["mattermost-secret"],
+        ),
+        (
+            json!({
+                "kind": "google_chat",
+                "webhook_url": "https://chat.googleapis.com/v1/spaces/AAA/messages?key=google-key&token=google-token",
+            }),
+            vec!["google-key", "google-token"],
+        ),
+        (
+            json!({
+                "kind": "pushover",
+                "access_token": "pushoverSecretToken12345678901",
+                "user_key": "pushoverSecretUser123456789012",
+            }),
+            vec!["pushoverSecretToken12345678901", "pushoverSecretUser123456789012"],
+        ),
+        (
+            json!({
+                "kind": "matrix",
+                "homeserver": "https://matrix.test",
+                "room_id": "!ops:matrix.test",
+                "access_token": "matrix-secret",
+            }),
+            vec!["matrix-secret"],
+        ),
+        (
+            json!({
+                "kind": "apprise",
+                "url": "https://apprise.test",
+                "config_key": "apprise-secret",
+                "username": "ops",
+                "password": "apprise-pass",
+            }),
+            vec!["apprise-secret", "apprise-pass"],
+        ),
+    ]
+}
+
+fn named(mut form: serde_json::Value, name: &str) -> serde_json::Value {
+    form["name"] = json!(name);
+    form
+}
+
+#[laravel::test]
+async fn a_failing_channel_never_shows_its_secrets(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    for (form, secrets) in secret_forms() {
+        let kind = form["kind"].as_str().unwrap().to_owned();
+        app.post("/notifications")
+            .acting_as(&user)
+            .json(named(form, &kind))
+            .await
+            .assert_redirect_to("/notifications");
+        let channel = NotificationChannel::first_where(NotificationChannel::name.eq(&kind))
+            .await?
+            .unwrap();
+        let hidden = |place: &str, text: &str| {
+            for secret in &secrets {
+                assert!(!text.contains(secret), "{kind} shows {secret} in {place}: {text}");
+            }
+        };
+
+        // A service that quotes what it was sent, one part at a time.
+        let mut emails = 0;
+        for secret in &secrets {
+            let _http = client::fake().with("*", client::response().status(400).body(format!("no {secret} here")));
+
+            app.post(format!("/notifications/{}/test", channel.id))
+                .acting_as(&user)
+                .await
+                .assert_redirect();
+            let index = app.get("/notifications").acting_as(&user).await;
+            hidden("the page after a test", &index.text());
+
+            let mail = mail::fake();
+            let delivery = create!(AlertDelivery {
+                notification_channel_id: Some(channel.id),
+                channel_name: channel.name.clone(),
+                channel_kind: channel.kind,
+                event: "test",
+                kind: DeliveryKind::Alert,
+                status: DeliveryStatus::Queued,
+                created_at: laravel::now(),
+            })
+            .await?;
+            let job = app
+                .job(SendAlert {
+                    channel_id: channel.id,
+                    alert: Alert::test(),
+                    delivery_id: Some(delivery.id),
+                })
+                .attempt(3)
+                .await;
+            job.assert_failed();
+            hidden("the failed job", &job.error().unwrap().to_string());
+
+            let error = AlertDelivery::find_or_fail(delivery.id).await?.error.unwrap();
+            assert!(error.contains("400"), "{error}");
+            hidden("the delivery", &error);
+            for sent in mail.queued::<ChannelFailed>() {
+                hidden("the email to the admins", sent.text().unwrap());
+                emails += 1;
+            }
+        }
+        assert_eq!(emails, 1, "{kind}");
+
+        for entry in LogEntry::query().get().await? {
+            hidden("the log", &entry.context.to_string());
+        }
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_rejected_form_leaves_no_secrets_in_the_session(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+
+    for (form, _) in secret_forms() {
+        let fields = form.as_object().unwrap().clone();
+        let response = app
+            .post("/notifications")
+            .acting_as(&user)
+            .from("/notifications/create")
+            .form(named(form, ""))
+            .await;
+
+        response
+            .assert_redirect_to("/notifications/create")
+            .assert_session_has_input("kind", fields["kind"].as_str().unwrap());
+        for field in fields.keys().filter(|field| SECRET_FIELDS.contains(&field.as_str())) {
+            response.assert_session_missing_input(field);
+        }
+    }
+
+    Ok(())
+}
+
+const SECRET_FIELDS: [&str; 8] = [
+    "webhook_url",
+    "url",
+    "bot_token",
+    "access_token",
+    "routing_key",
+    "user_key",
+    "config_key",
+    "password",
+];
+
+#[laravel::test]
+async fn apprise_refuses_an_incomplete_or_wrong_destination(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let cases = [
+        (json!({ "config_key": "ops" }), "url"),
+        (json!({ "url": "https://a.test" }), "config_key"),
+        (
+            json!({ "url": "https://a.test", "config_key": "mailto://user:pass@a.test" }),
+            "config_key",
+        ),
+        (
+            json!({ "url": "https://a.test", "config_key": "ops", "tags": "a;b" }),
+            "tags",
+        ),
+        (
+            json!({ "url": "https://a.test", "config_key": "ops", "username": "ops" }),
+            "password",
+        ),
+        (
+            json!({ "url": "https://a.test", "config_key": "ops", "username": "o:ps", "password": "p" }),
+            "username",
+        ),
+    ];
+
+    for (mut form, field) in cases {
+        form["kind"] = json!("apprise");
+        app.post("/notifications")
+            .acting_as(&user)
+            .json(named(form, "Ops"))
+            .await
+            .assert_invalid(&[field]);
+    }
+
+    app.assert_database_count("notification_channels", 0).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn pushover_and_matrix_refuse_an_incomplete_or_wrong_destination(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let key = "abcdefghijklmnopqrstuvwxyz0123";
+    let cases = [
+        (json!({ "kind": "pushover", "user_key": key }), "access_token"),
+        (json!({ "kind": "pushover", "access_token": key }), "user_key"),
+        (
+            json!({ "kind": "pushover", "access_token": "short", "user_key": key }),
+            "access_token",
+        ),
+        (
+            json!({ "kind": "pushover", "access_token": key, "user_key": format!("{key}4") }),
+            "user_key",
+        ),
+        (
+            json!({ "kind": "pushover", "access_token": key, "user_key": key, "device": "my phone" }),
+            "device",
+        ),
+        (
+            json!({ "kind": "matrix", "room_id": "!a:b.test", "access_token": "t" }),
+            "homeserver",
+        ),
+        (
+            json!({ "kind": "matrix", "homeserver": "https://b.test", "access_token": "t" }),
+            "room_id",
+        ),
+        (
+            json!({ "kind": "matrix", "homeserver": "https://b.test", "room_id": "!a:b.test" }),
+            "access_token",
+        ),
+        (
+            json!({ "kind": "matrix", "homeserver": "https://b.test", "room_id": "#ops:b.test", "access_token": "t" }),
+            "room_id",
+        ),
+    ];
+
+    for (form, field) in cases {
+        app.post("/notifications")
+            .acting_as(&user)
+            .json(named(form, "Ops"))
+            .await
+            .assert_invalid(&[field]);
+    }
+    app.assert_database_count("notification_channels", 0).await;
+
+    // Rooms of the newest version have an ID that names no server.
+    app.post("/notifications")
+        .acting_as(&user)
+        .json(json!({
+            "name": "Ops",
+            "kind": "matrix",
+            "homeserver": "https://b.test",
+            "room_id": "!31hneApxJ_1o-63DmFrpeqnkFfWppnzWso1JvH3ogLM",
+            "access_token": "t",
+        }))
+        .await
+        .assert_redirect_to("/notifications");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn gotify_mattermost_and_google_chat_refuse_an_incomplete_destination(app: Application) -> laravel::Result<()> {
+    let user = User::factory().create().await?;
+    let cases = [
+        (json!({ "kind": "gotify", "access_token": "A1" }), "url"),
+        (
+            json!({ "kind": "gotify", "url": "https://gotify.test" }),
+            "access_token",
+        ),
+        (json!({ "kind": "mattermost" }), "webhook_url"),
+        (json!({ "kind": "google_chat" }), "webhook_url"),
+        (
+            json!({ "kind": "google_chat", "webhook_url": "https://chat.googleapis.com.evil.test/v1" }),
+            "webhook_url",
+        ),
+    ];
+
+    for (form, field) in cases {
+        app.post("/notifications")
+            .acting_as(&user)
+            .json(named(form, "Ops"))
+            .await
+            .assert_invalid(&[field]);
+    }
+
+    app.assert_database_count("notification_channels", 0).await;
 
     Ok(())
 }

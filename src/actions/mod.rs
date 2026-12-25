@@ -4,6 +4,7 @@ pub mod api_keys;
 pub mod backups;
 pub mod badges;
 pub mod connections;
+pub mod deliveries;
 pub mod domains;
 pub mod engine;
 pub mod environments;

@@ -3,7 +3,7 @@ import { Link, useForm } from '@inertiajs/react';
 import { useState, type FormEvent } from 'react';
 
 import { DurationInput } from '@/components/automations/pickers';
-import { channelIcons, channelKinds } from '@/components/channel-icon';
+import { channelGroups, channelIcons } from '@/components/channel-icon';
 import { Field } from '@/components/field';
 import { CountInput, LimitToggle } from '@/components/limit-field';
 import { Section } from '@/components/section';
@@ -14,7 +14,7 @@ import { Label } from '@/components/ui/label';
 import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import type { BackupChoice, ChannelFormData, ChannelRateLimit } from '@/types';
+import type { BackupChoice, ChannelFormData, ChannelKind, ChannelRateLimit } from '@/types';
 
 const defaultRateLimit: ChannelRateLimit = { count: 30, window_seconds: 600 };
 const attemptChoices = ['1', '2', '3', '4', '5'] as const;
@@ -36,6 +36,15 @@ export function ChannelForm({ channel, backups, submitLabel }: Props) {
         topic: '',
         access_token: '',
         routing_key: '',
+        user_key: '',
+        device: '',
+        emergency: false,
+        homeserver: '',
+        room_id: '',
+        config_key: '',
+        tags: '',
+        username: '',
+        password: '',
         ...channel,
         // Older servers may not send these yet; a channel then starts with the defaults.
         rate_limit: channel.rate_limit === undefined ? defaultRateLimit : channel.rate_limit,
@@ -73,7 +82,15 @@ export function ChannelForm({ channel, backups, submitLabel }: Props) {
             | 'chat_id'
             | 'topic'
             | 'access_token'
-            | 'routing_key',
+            | 'routing_key'
+            | 'user_key'
+            | 'device'
+            | 'homeserver'
+            | 'room_id'
+            | 'config_key'
+            | 'tags'
+            | 'username'
+            | 'password',
     ) => ({
         name,
         value: data[name] ?? '',
@@ -84,41 +101,24 @@ export function ChannelForm({ channel, backups, submitLabel }: Props) {
     return (
         <form onSubmit={submit} className="grid gap-6">
             <Section title={t('notifications.form.where')}>
-                <div
-                    role="radiogroup"
-                    aria-label={t('notifications.form.where')}
-                    className="grid grid-cols-2 gap-2 sm:grid-cols-3"
-                >
-                    {channelKinds.map((kind) => {
-                        const Icon = channelIcons[kind];
-
-                        return (
-                            <button
-                                key={kind}
-                                type="button"
-                                role="radio"
-                                aria-checked={data.kind === kind}
-                                onClick={() => form.setData('kind', kind)}
-                                className={cn(
-                                    'flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors outline-none hover:border-border-strong focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                                    data.kind === kind && 'border-brand bg-brand-soft hover:border-brand',
-                                )}
-                            >
-                                <span className="flex items-center gap-2 text-sm font-medium">
-                                    <Icon
-                                        className={cn(
-                                            'size-4 text-muted-foreground',
-                                            data.kind === kind && 'text-brand',
-                                        )}
+                <div role="radiogroup" aria-label={t('notifications.form.where')} className="grid gap-4">
+                    {channelGroups.map((group) => (
+                        <div key={group.key} className="grid gap-2">
+                            <p className="text-xs font-medium text-muted-foreground">
+                                {t(`notifications.kindGroup.${group.key}`)}
+                            </p>
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                                {group.kinds.map((kind) => (
+                                    <KindOption
+                                        key={kind}
+                                        kind={kind}
+                                        checked={data.kind === kind}
+                                        onSelect={() => form.setData('kind', kind)}
                                     />
-                                    {t(`notifications.kind.${kind}`)}
-                                </span>
-                                <span className="text-xs text-muted-foreground">
-                                    {t(`notifications.kindDescription.${kind}`)}
-                                </span>
-                            </button>
-                        );
-                    })}
+                                ))}
+                            </div>
+                        </div>
+                    ))}
                 </div>
                 {errors.kind && <p className="text-sm text-destructive">{errors.kind}</p>}
 
@@ -138,7 +138,11 @@ export function ChannelForm({ channel, backups, submitLabel }: Props) {
                     />
                 )}
 
-                {(data.kind === 'slack' || data.kind === 'discord' || data.kind === 'teams') && (
+                {(data.kind === 'slack' ||
+                    data.kind === 'discord' ||
+                    data.kind === 'teams' ||
+                    data.kind === 'mattermost' ||
+                    data.kind === 'google_chat') && (
                     <Field
                         {...text('webhook_url')}
                         type="url"
@@ -214,6 +218,144 @@ export function ChannelForm({ channel, backups, submitLabel }: Props) {
                         placeholder="https://example.com/hooks/uptime"
                         className="font-mono"
                     />
+                )}
+
+                {data.kind === 'gotify' && (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <Field
+                            {...text('url')}
+                            type="url"
+                            label={t('notifications.form.ownServer')}
+                            hint={t('notifications.form.gotifyServerHint')}
+                            placeholder="https://gotify.example.com"
+                            className="font-mono"
+                        />
+                        <Field
+                            {...text('access_token')}
+                            label={t('notifications.form.appToken')}
+                            hint={t('notifications.form.gotifyTokenHint')}
+                            className="font-mono"
+                            autoComplete="off"
+                        />
+                    </div>
+                )}
+
+                {data.kind === 'pushover' && (
+                    <>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <Field
+                                {...text('access_token')}
+                                label={t('notifications.form.appToken')}
+                                hint={t('notifications.form.pushoverTokenHint')}
+                                className="font-mono"
+                                autoComplete="off"
+                            />
+                            <Field
+                                {...text('user_key')}
+                                label={t('notifications.form.userKey')}
+                                hint={t('notifications.form.userKeyHint')}
+                                className="font-mono"
+                                autoComplete="off"
+                            />
+                        </div>
+                        <Field
+                            {...text('device')}
+                            label={t('notifications.form.device')}
+                            hint={t('notifications.form.deviceHint')}
+                            className="font-mono"
+                            autoComplete="off"
+                        />
+                        <div className="flex items-start gap-2">
+                            <Checkbox
+                                id="emergency"
+                                checked={data.emergency ?? false}
+                                onCheckedChange={(checked) => form.setData('emergency', checked === true)}
+                                aria-describedby="emergency-hint"
+                            />
+                            <div className="grid gap-1">
+                                <Label htmlFor="emergency" className="font-normal">
+                                    {t('notifications.form.emergency')}
+                                </Label>
+                                <p id="emergency-hint" className="text-sm text-muted-foreground">
+                                    {t('notifications.form.emergencyHint')}
+                                </p>
+                            </div>
+                        </div>
+                    </>
+                )}
+
+                {data.kind === 'matrix' && (
+                    <>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <Field
+                                {...text('homeserver')}
+                                type="url"
+                                label={t('notifications.form.homeserver')}
+                                hint={t('notifications.form.homeserverHint')}
+                                placeholder="https://matrix.example.com"
+                                className="font-mono"
+                            />
+                            <Field
+                                {...text('room_id')}
+                                label={t('notifications.form.roomId')}
+                                hint={t('notifications.form.roomIdHint')}
+                                placeholder="!abc:example.com"
+                                className="font-mono"
+                                autoComplete="off"
+                            />
+                        </div>
+                        <Field
+                            {...text('access_token')}
+                            label={t('notifications.form.matrixToken')}
+                            hint={t('notifications.form.matrixTokenHint')}
+                            className="font-mono"
+                            autoComplete="off"
+                        />
+                    </>
+                )}
+
+                {data.kind === 'apprise' && (
+                    <>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <Field
+                                {...text('url')}
+                                type="url"
+                                label={t('notifications.form.ownServer')}
+                                hint={t('notifications.form.appriseServerHint')}
+                                placeholder="https://apprise.example.com"
+                                className="font-mono"
+                            />
+                            <Field
+                                {...text('config_key')}
+                                label={t('notifications.form.configKey')}
+                                hint={t('notifications.form.configKeyHint')}
+                                className="font-mono"
+                                autoComplete="off"
+                            />
+                        </div>
+                        <Field
+                            {...text('tags')}
+                            label={t('notifications.form.tags')}
+                            hint={t('notifications.form.tagsHint')}
+                            className="font-mono"
+                            autoComplete="off"
+                        />
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <Field
+                                {...text('username')}
+                                label={t('notifications.form.username')}
+                                hint={t('notifications.form.usernameHint')}
+                                autoComplete="off"
+                            />
+                            <Field
+                                {...text('password')}
+                                type="password"
+                                label={t('notifications.form.password')}
+                                autoComplete="new-password"
+                            />
+                        </div>
+                        <p className="text-sm text-muted-foreground">{t('notifications.form.appriseNote')}</p>
+                    </>
                 )}
 
                 <div className="flex items-center gap-2">
@@ -318,5 +460,28 @@ export function ChannelForm({ channel, backups, submitLabel }: Props) {
                 </Button>
             </div>
         </form>
+    );
+}
+
+function KindOption({ kind, checked, onSelect }: { kind: ChannelKind; checked: boolean; onSelect: () => void }) {
+    const Icon = channelIcons[kind];
+
+    return (
+        <button
+            type="button"
+            role="radio"
+            aria-checked={checked}
+            onClick={onSelect}
+            className={cn(
+                'flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors outline-none hover:border-border-strong focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                checked && 'border-brand bg-brand-soft hover:border-brand',
+            )}
+        >
+            <span className="flex items-center gap-2 text-sm font-medium">
+                <Icon className={cn('size-4 text-muted-foreground', checked && 'text-brand')} />
+                {t(`notifications.kind.${kind}`)}
+            </span>
+            <span className="text-xs text-muted-foreground">{t(`notifications.kindDescription.${kind}`)}</span>
+        </button>
     );
 }

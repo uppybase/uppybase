@@ -267,7 +267,21 @@ export interface MonitorSettings {
     created_at: string;
 }
 
-export type ChannelKind = 'email' | 'slack' | 'discord' | 'telegram' | 'teams' | 'ntfy' | 'pagerduty' | 'webhook';
+export type ChannelKind =
+    | 'email'
+    | 'slack'
+    | 'discord'
+    | 'telegram'
+    | 'teams'
+    | 'ntfy'
+    | 'pagerduty'
+    | 'webhook'
+    | 'gotify'
+    | 'mattermost'
+    | 'google_chat'
+    | 'pushover'
+    | 'matrix'
+    | 'apprise';
 
 /** At most `count` alerts per `window_seconds` on one channel; the rest are held and summed up once the window ends. */
 export interface ChannelRateLimit {
@@ -301,6 +315,16 @@ export interface ChannelFormData {
     topic?: string | null;
     access_token?: string | null;
     routing_key?: string | null;
+    user_key?: string | null;
+    device?: string | null;
+    /** Whether Pushover repeats an outage until someone confirms it. */
+    emergency?: boolean;
+    homeserver?: string | null;
+    room_id?: string | null;
+    config_key?: string | null;
+    tags?: string | null;
+    username?: string | null;
+    password?: string | null;
     rate_limit: ChannelRateLimit | null;
     retry_attempts: number;
     /** Where an alert goes when this channel could not deliver it. */
