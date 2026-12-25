@@ -31,7 +31,7 @@ The script asks for a port and your public URL, starts uppybase and waits until 
 
 - **Seven kinds of check**: HTTP, TCP, ping, DNS, TLS certificate, domain registration and push (heartbeat), each with its own interval, timeout and retries.
 - **Expiry warnings**: a certificate or domain monitor goes down a set number of days before the certificate or registration runs out.
-- **Push monitors for scheduled jobs**: your cron job or backup calls a URL when it finishes, and uppybase alerts you when the call doesn't come.
+- **Push monitors for scheduled jobs**: your cron job or backup calls a URL when it finishes, and uppybase alerts you when the call doesn't come. It knows cron schedules with their time zone, how late a job may be, how long it took and [how it ended](#push-monitors).
 - **Retries before an alert**: a monitor is down only after its retries are used up, so one slow response doesn't wake anyone.
 - **Uptime counted from outages**: uptime is the time outside incidents, and a failed check that recovers on a retry doesn't lower it.
 - **Inverted monitors** for something that should stay unreachable, such as a closed port or a retired URL.
@@ -221,7 +221,7 @@ Both servers must run the same version of uppybase, and the new one must be able
 
     Either way the old server keeps working, and you sign in on the new one with your account from the old one. Give the new server an address of its own for now, such as its IP address with the port or a temporary name: the name of the installation still points to the old server.
 3. **Look before you switch.** On the new server, **Settings > Move server** has **Rehearse**: it checks every monitor once from the new server, records nothing, and lists what fails there. A monitor that is up on the old server and fails here usually has a firewall that lets only the old address in. Send a test email and a test notification, and add your custom status page domains to the new proxy. **Copy again** fetches newer data whenever you like.
-4. **Take over.** On the same page, choose **Take over** and check the address of the new server it shows. The old server sends what still reaches it to that address, so it first tries it; when it cannot reach the new server there, nothing is taken over and you are asked for another address. The old server then stops checking, its last data is copied, and the new server starts checking and alerting. Nothing is checked in between, which is as long as that last copy takes: seconds for most installations. That time does not count as downtime. Heartbeat monitors get one full interval to report in again.
+4. **Take over.** On the same page, choose **Take over** and check the address of the new server it shows. The old server sends what still reaches it to that address, so it first tries it; when it cannot reach the new server there, nothing is taken over and you are asked for another address. The old server then stops checking, its last data is copied, and the new server starts checking and alerting. Nothing is checked in between, which is as long as that last copy takes: seconds for most installations. That time does not count as downtime. Heartbeat monitors get one full interval, or until their next scheduled time, to report in again.
 5. **Point DNS at the new server**, for the address of the installation and for every custom status page domain. Until it has changed everywhere, the old server passes on the heartbeats and status pages that still reach it, so leave it running; its REST API answers that the installation moved. On the new server, **Settings > Move server** shows for each name which server answers there and how long a change takes to be seen. Once the installation's own name points to the new server, set `APP_URL` in its `.env` to that address and restart it (`docker compose up -d`).
 6. **Close the move** on that page when every name points to the new server. The old server stops passing things on and can be switched off. A move that nobody closes ends by itself after 30 days.
 
@@ -258,12 +258,31 @@ When the new server cannot reach the old one, carry a backup across yourself:
     docker compose run --rm app installation:activate
     ```
 
-    Nothing is checked between retiring and activating, which is as long as the copy and the restore take. That time does not count as downtime. After activating, every monitor is checked at once and heartbeat monitors get one full interval to report in again.
+    Nothing is checked between retiring and activating, which is as long as the copy and the restore take. That time does not count as downtime. After activating, every monitor is checked at once and heartbeat monitors get one full interval, or until their next scheduled time, to report in again.
 5. **Point DNS at the new server**, for `APP_URL` and for every custom status page domain. A heartbeat that still reaches the old server in the meantime is not passed on, so lower the TTL of those records a day ahead.
 
 Until you activate the new server, you can throw it away and nothing has happened. A dump made on a retired server restores as retired, so it never starts working by accident.
 
 Without Docker the commands are the same on the binary: `./uppybase backup:restore <file> --standby`, `./uppybase installation:retire` and `./uppybase installation:activate`.
+
+### Push monitors
+
+A push monitor has a URL that your job calls. Add the exit code and a failure alerts right away, instead of when the next run is overdue:
+
+```shell
+0 3 * * * /path/to/backup.sh; curl -fsS -m 10 --retry 3 -o /dev/null https://status.example.com/api/push/<token>/$?
+```
+
+| Call | Meaning |
+| --- | --- |
+| `/api/push/<token>` | The job succeeded. |
+| `/api/push/<token>/0` to `/255` | The job ended with this exit code; anything but 0 is a failure. |
+| `/api/push/<token>/fail` | The job failed. |
+| `/api/push/<token>/start` | The job began. uppybase then shows how long it took and alerts when it does not finish. |
+
+- `GET` and `POST` both work. `?msg=` adds a short message, which is part of an alert.
+- What you send as the body is kept as the output of the run: the last 10 kB, readable by admins only and never part of an alert. Send only the end of a long log, as in `tail -c 10000 job.log | curl --data-binary @- …`; a proxy in front of uppybase may refuse a large body.
+- Coming from Uptime Kuma, an import keeps the tokens and `?status=&msg=&ping=` works as it did, so your scripts only need the new host.
 
 ### REST API
 

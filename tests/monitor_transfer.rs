@@ -395,7 +395,7 @@ async fn a_push_token_that_is_taken_or_unsafe_makes_way_for_a_new_one(app: Appli
     app.post("/settings/import")
         .acting_as(&admin)
         .from("/settings/import")
-        .json(&json!({
+        .json(json!({
             "source": "uptime_kuma",
             "monitors": [
                 push("Taken", taken),
