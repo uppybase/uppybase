@@ -2393,6 +2393,16 @@
                                     "url": "https://hooks.example.com/uppybase",
                                     "enabled": false
                                 }
+                            },
+                            "apprise": {
+                                "summary": "A saved configuration on an Apprise server",
+                                "value": {
+                                    "name": "Everyone on call",
+                                    "kind": "apprise",
+                                    "url": "https://apprise.example.com",
+                                    "config_key": "uppybase",
+                                    "tags": "oncall"
+                                }
                             }
                         }
                     }
@@ -4083,7 +4093,22 @@
             },
             "ChannelKind": {
                 "type": "string",
-                "enum": ["email", "slack", "discord", "telegram", "teams", "ntfy", "pagerduty", "webhook"]
+                "enum": [
+                    "email",
+                    "slack",
+                    "discord",
+                    "telegram",
+                    "teams",
+                    "ntfy",
+                    "pagerduty",
+                    "webhook",
+                    "gotify",
+                    "mattermost",
+                    "google_chat",
+                    "pushover",
+                    "matrix",
+                    "apprise"
+                ]
             },
             "NotificationChannel": {
                 "type": "object",
@@ -4115,7 +4140,7 @@
                     },
                     "destination": {
                         "type": "string",
-                        "description": "A hint of where alerts go that reveals no secret: the address for `email`, the chat id for `telegram`, only the host of the URL, with its port if it names one, for `slack`, `discord`, `teams`, `ntfy` and `webhook`, and `events.pagerduty.com` for `pagerduty`."
+                        "description": "A hint of where alerts go that reveals no secret: the address for `email`, the chat id for `telegram`, only the host of the URL, with its port if it names one, for `slack`, `discord`, `teams`, `ntfy`, `webhook`, `gotify`, `mattermost`, `google_chat`, `matrix` and `apprise`, `events.pagerduty.com` for `pagerduty`, and `api.pushover.net` for `pushover`."
                     },
                     "rate_limit": {
                         "type": ["object", "null"],
@@ -4170,7 +4195,7 @@
             },
             "NotificationChannelInput": {
                 "type": "object",
-                "description": "The destination fields that count depend on `kind`: `to` for `email`; `webhook_url` for `slack`, `discord` and `teams`; `bot_token` and `chat_id` for `telegram`; `topic`, and optionally `url` (the server, `https://ntfy.sh` when left out) and `access_token`, for `ntfy`; `routing_key` for `pagerduty`; `url` for `webhook`. Fields of other kinds must be valid when sent, and are ignored otherwise.",
+                "description": "The destination fields that count depend on `kind`: `to` for `email`; `webhook_url` for `slack`, `discord` and `teams`; `bot_token` and `chat_id` for `telegram`; `topic`, and optionally `url` (the server, `https://ntfy.sh` when left out) and `access_token`, for `ntfy`; `routing_key` for `pagerduty`; `url` for `webhook`; `url` (the server) and `access_token` for `gotify`; `webhook_url` for `mattermost`, and for `google_chat`, where it starts with `https://chat.googleapis.com/`; `access_token` and `user_key`, and optionally `device` and `emergency`, for `pushover`; `homeserver`, `room_id` and `access_token` for `matrix`; `url` (the server) and `config_key`, and optionally `tags`, `username` and `password`, for `apprise`. Fields of other kinds must be valid when sent, and are ignored otherwise.",
                 "required": ["name", "kind"],
                 "properties": {
                     "name": {
@@ -4227,6 +4252,61 @@
                         "maxLength": 255,
                         "writeOnly": true,
                         "description": "The integration key of a PagerDuty Events API v2 integration."
+                    },
+                    "user_key": {
+                        "type": ["string", "null"],
+                        "maxLength": 255,
+                        "writeOnly": true,
+                        "description": "The key of a Pushover user or group: 30 letters and digits, like the app token in `access_token`."
+                    },
+                    "device": {
+                        "type": ["string", "null"],
+                        "maxLength": 25,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "writeOnly": true,
+                        "description": "The one Pushover device to alert. Every device of the user when left out."
+                    },
+                    "emergency": {
+                        "type": ["boolean", "null"],
+                        "writeOnly": true,
+                        "description": "Whether Pushover repeats an outage every minute until someone confirms it, for an hour at most. `false` when left out."
+                    },
+                    "homeserver": {
+                        "type": ["string", "null"],
+                        "format": "uri",
+                        "maxLength": 2048,
+                        "writeOnly": true,
+                        "description": "The Matrix server the sending account is on."
+                    },
+                    "room_id": {
+                        "type": ["string", "null"],
+                        "maxLength": 255,
+                        "writeOnly": true,
+                        "description": "The ID of a Matrix room, which starts with `!`. An address such as `#ops:example.com` is refused."
+                    },
+                    "config_key": {
+                        "type": ["string", "null"],
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "writeOnly": true,
+                        "description": "The key a configuration is saved under on the Apprise server."
+                    },
+                    "tags": {
+                        "type": ["string", "null"],
+                        "maxLength": 255,
+                        "writeOnly": true,
+                        "description": "Which services of the Apprise configuration to alert: a comma means any of the tags, a space all of them, and `all` every service. Only the services saved without a tag when left out."
+                    },
+                    "username": {
+                        "type": ["string", "null"],
+                        "maxLength": 255,
+                        "writeOnly": true,
+                        "description": "For an Apprise server that asks for a login. Needs a `password`."
+                    },
+                    "password": {
+                        "type": ["string", "null"],
+                        "maxLength": 255,
+                        "writeOnly": true
                     },
                     "rate_limit": {
                         "type": ["object", "null"],

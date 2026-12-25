@@ -576,7 +576,7 @@ async fn a_failing_channel_never_shows_its_secrets(app: Application) -> laravel:
             assert!(error.contains("400"), "{error}");
             hidden("the delivery", &error);
             for sent in mail.queued::<ChannelFailed>() {
-                hidden("the email to the admins", &sent.text().unwrap());
+                hidden("the email to the admins", sent.text().unwrap());
                 emails += 1;
             }
         }

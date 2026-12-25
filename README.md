@@ -56,7 +56,7 @@ Alerts are still per monitor.
 
 ### Alerts
 
-- **Eight channels**: email, Slack, Microsoft Teams, Discord, Telegram, PagerDuty, ntfy or a webhook.
+- **Fourteen channels**: email, Slack, Microsoft Teams, Discord, Telegram, Google Chat, Mattermost, Matrix, Pushover, ntfy, Gotify, PagerDuty, a webhook, or your own [Apprise](https://github.com/caronc/apprise-api) server for everything else.
 - **Routing per monitor**: alert every channel, or only the ones a monitor picks.
 - **Reminders** while a monitor stays down, at an interval you set.
 - **Maintenance windows**, once or on a schedule, that pause checks and alerts. Finish one early when the work is done, or extend it when it takes longer.
