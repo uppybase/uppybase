@@ -194,11 +194,137 @@ async fn status_pages_come_from_the_new_server_and_are_kept_for_a_moment(app: Ap
     assert_eq!(asked(&http, &path), 1);
 
     // On its own domain the page is the same one, asked for under the address the new server knows.
-    app.get("/").header("host", "status.acme.test").await.assert_ok();
+    let response = app.get("/").header("host", "status.acme.test").await;
+    response.assert_ok();
+    assert_eq!(response.bytes().as_ref(), b"<html>as the new server shows it</html>");
     assert_eq!(asked(&http, "192.0.2.10:8000/status/"), 1);
 
     app.get(format!("{path}/badge.svg")).await.assert_ok();
     assert_eq!(asked(&http, "badge.svg"), 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_page_on_its_own_domain_is_asked_for_by_its_slug_and_keeps_its_address(
+    app: Application,
+) -> laravel::Result<()> {
+    const DOMAIN: &str = "status.acme.test";
+    let _tools = postgres_tools();
+    create!(StatusPage::factory() { slug: "acme", published: true, custom_domain: DOMAIN }).await?;
+    StatusPage::forget_custom_domains().await?;
+    left(&app).await?;
+    let page = |url: &str| {
+        json!({
+            "component": "status/Show",
+            "props": { "page": { "name": "</script> as the new server shows it", "url": "/status/acme" } },
+            "url": url,
+            "version": "1",
+        })
+    };
+    let html = |url: &str| {
+        let page = page(url).to_string().replace('/', "\\/").replace('<', "\\u003c");
+        client::response()
+            .header("content-type", "text/html; charset=utf-8")
+            .body(format!(
+                r#"<html><script data-page="app" type="application/json">{page}</script><div id="app"></div></html>"#
+            ))
+    };
+    let http = client::fake()
+        .with("192.0.2.10:8000/status/acme", html("/status/acme"))
+        .with(
+            "192.0.2.10:8000/status/acme?range=week",
+            html("/status/acme?range=week"),
+        )
+        .with("192.0.2.10:8000/status/acme/*", "<svg>badge</svg>");
+
+    // The browser takes over the URL in the page, and `/status/acme` does not exist on this domain.
+    for path in ["/", "/?range=week"] {
+        app.get(path)
+            .header("host", DOMAIN)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .component("status/Show")
+            .url(path)
+            .equals("page.name", "</script> as the new server shows it")
+            .equals("page.url", "/status/acme");
+    }
+    app.get("/status/acme")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .url("/status/acme");
+    app.get("/badge.svg")
+        .header("host", DOMAIN)
+        .await
+        .assert_ok()
+        .assert_see("<svg>badge</svg>");
+
+    let urls: Vec<String> = http.sent().iter().map(|request| request.url().to_string()).collect();
+    assert_eq!(
+        urls,
+        [
+            "http://192.0.2.10:8000/status/acme",
+            "http://192.0.2.10:8000/status/acme?range=week",
+            "http://192.0.2.10:8000/status/acme/badge.svg",
+        ]
+    );
+
+    // The refresh every open page does by itself, first answered with data and then by a newer version.
+    {
+        let _data = client::fake().with(
+            "192.0.2.10:8000/status/acme",
+            client::response()
+                .header("content-type", "application/json")
+                .header("x-inertia", "true")
+                .body(page("/status/acme").to_string()),
+        );
+        let response = app
+            .get("/")
+            .header("host", DOMAIN)
+            .header("x-inertia", "true")
+            .header("x-inertia-version", "1")
+            .await;
+        response.assert_ok().assert_header("x-inertia", "true");
+        assert_eq!(serde_json::from_slice::<Value>(response.bytes())?, page("/"));
+    }
+    let _newer = client::fake().with("192.0.2.10:8000/status/acme", 409);
+    app.get("/")
+        .header("host", DOMAIN)
+        .header("x-inertia", "true")
+        .header("x-inertia-version", "0")
+        .await
+        .assert_status(409)
+        .assert_header("x-inertia-location", "http://status.acme.test/");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn only_the_page_itself_is_passed_on_from_its_own_domain(app: Application) -> laravel::Result<()> {
+    let _tools = postgres_tools();
+    create!(StatusPage::factory() { slug: "acme", published: true, custom_domain: "status.acme.test" }).await?;
+    StatusPage::forget_custom_domains().await?;
+    left(&app).await?;
+    let http = client::fake().with("192.0.2.10:8000/*", "<html>something else</html>");
+
+    // Dots would be resolved on the way to the new server, and lead out of the page.
+    for path in [
+        "/login",
+        "/status/acme",
+        "/status/other",
+        "/../other/badge.svg",
+        "/%2e%2E/other/badge.svg",
+        "/.%2e/../login/badge.svg",
+    ] {
+        app.get(path)
+            .header("host", "status.acme.test")
+            .await
+            .assert_not_found();
+    }
+    app.get("/status/acme/%2e%2e/%2e%2e/login").await.assert_not_found();
+    http.assert_nothing_sent();
 
     Ok(())
 }
