@@ -13,7 +13,7 @@ const PAGE_ASSETS: [&str; 2] = ["/favicon.svg", "/favicon.ico"];
 /// can't know the custom domains stored in the database.
 ///
 /// The app's own host and its subdomains get the whole app. A status page's custom domain gets
-/// that page at `/`, its feed, its badges and its assets, and nothing else. Any other host is rejected, so a forged
+/// that page at `/`, its feed, its subscriptions, its badges and its assets, and nothing else. Any other host is rejected, so a forged
 /// `Host` can't poison the absolute URLs the app builds from it. Heartbeats are the exception: the
 /// scripts that send them often reach the app on an internal address, and the answer holds no URL. Unlike `TrustHosts`, the check
 /// also runs in `testing`, so the test suite covers it; only `local` answers every host.
@@ -63,9 +63,7 @@ fn unknown_host(host: &str, app_url: &str) -> Response {
 /// reveal which of them exist. Cookies are dropped both ways: nothing on this host needs them, and
 /// none can be planted for a host that shares a parent domain with the app.
 async fn serve_status_page(request: Request, next: Next, slug: &str) -> laravel::Result<Response> {
-    let is_read = matches!(*request.method(), Method::GET | Method::HEAD);
-    let is_file = is_read && (request.path().ends_with("/badge.svg") || request.path() == "/feed.xml");
-    let is_page = is_read && (request.path() == "/" || is_file);
+    let is_page = is_part_of_page(request.method(), request.path());
     let is_asset = request.path().starts_with("/build/") || PAGE_ASSETS.contains(&request.path());
 
     if !is_page && !is_asset {
@@ -86,7 +84,7 @@ async fn serve_status_page(request: Request, next: Next, slug: &str) -> laravel:
             .as_ref()
             .and_then(|path| path.query())
             .map(|query| format!("?{query}"));
-        let path = if is_file { request.uri().path() } else { "" };
+        let path = request.uri().path().trim_end_matches('/');
         uri.path_and_query = Some(format!("/status/{slug}{path}{}", query.unwrap_or_default()).parse()?);
         *request.uri_mut() = Uri::from_parts(uri)?;
     }
@@ -95,6 +93,23 @@ async fn serve_status_page(request: Request, next: Next, slug: &str) -> laravel:
     response.headers_mut().remove(header::SET_COOKIE);
 
     Ok(response)
+}
+
+/// Exactly what a page answers on its own domain, by the paths it has under `/status/{slug}`.
+fn is_part_of_page(method: &Method, path: &str) -> bool {
+    let is_read = matches!(*method, Method::GET | Method::HEAD);
+    let is_write = *method == Method::POST;
+    let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+
+    match parts[..] {
+        [""] | ["feed.xml"] => is_read,
+        [.., "badge.svg"] => is_read,
+        ["subscribers"] => is_write,
+        ["subscription", token] => is_read && !token.is_empty(),
+        ["subscription", token, "cancellation"] => (is_read || is_write) && !token.is_empty(),
+        ["subscription", token, "confirmation"] => is_write && !token.is_empty(),
+        _ => false,
+    }
 }
 
 /// The lowercased host of a URL such as `APP_URL`, without its scheme or port.

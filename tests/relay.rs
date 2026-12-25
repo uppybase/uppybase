@@ -202,6 +202,17 @@ async fn status_pages_come_from_the_new_server_and_are_kept_for_a_moment(app: Ap
     app.get(format!("{path}/feed.xml")).await.assert_ok();
     assert_eq!(asked(&http, "feed.xml"), 1);
 
+    // A subscription changes with every button someone presses, so it is asked for each time.
+    for _ in 0..2 {
+        app.get(format!("{path}/subscription/token")).await.assert_ok();
+    }
+    assert_eq!(asked(&http, "subscription"), 2);
+    // What a visitor changes is not passed on.
+    app.post(format!("{path}/subscribers"))
+        .json(json!({ "email": "ann@example.com" }))
+        .await
+        .assert_status(503);
+
     Ok(())
 }
 

@@ -183,7 +183,10 @@ pub async fn page(destination: &Destination, request: &Request) -> laravel::Resu
         hex::encode(Sha256::digest(format!("{path}\n{headers:?}").as_bytes()))
     );
 
-    if let Some(page) = cache::get::<Page>(&key).await? {
+    // What someone did to their own subscription has to show at once, and is nobody else's business.
+    let is_shared = !path.contains("/subscription/");
+
+    if is_shared && let Some(page) = cache::get::<Page>(&key).await? {
         return Ok(page);
     }
 
@@ -205,7 +208,7 @@ pub async fn page(destination: &Destination, request: &Request) -> laravel::Resu
         body: String::from_utf8_lossy(response.bytes()).into_owned(),
     };
 
-    if page.status == 200 {
+    if is_shared && page.status == 200 {
         cache::put(&key, &page, PAGE_SECONDS.seconds()).await?;
     }
 

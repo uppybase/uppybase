@@ -68,6 +68,31 @@ async fn nothing_of_the_admin_app_is_reachable_on_a_custom_domain(app: Applicati
     }
 
     app.post("/").header("host", DOMAIN).await.assert_not_found();
+    // Next to the paths of a subscription, and the right paths with the wrong method.
+    for path in [
+        "/subscribers",
+        "/subscription",
+        "/subscription/",
+        "/subscription/token/confirmation",
+        "/subscription/token/other",
+        "/subscription/token/cancellation/more",
+        "/x/subscription/token",
+    ] {
+        app.get(path).header("host", DOMAIN).await.assert_not_found();
+    }
+    for path in [
+        "/feed.xml",
+        "/subscription/token",
+        "/subscribers/1",
+        "/login",
+        "/status/acme/subscribers",
+    ] {
+        app.post(path).header("host", DOMAIN).await.assert_not_found();
+    }
+    app.delete("/subscription/token")
+        .header("host", DOMAIN)
+        .await
+        .assert_not_found();
     app.post("/logout")
         .header("host", DOMAIN)
         .acting_as(&user)

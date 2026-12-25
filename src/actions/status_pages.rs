@@ -8,6 +8,8 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
+use crate::actions::logs::{self, Event};
+use crate::actions::mail_settings;
 use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::page_services::{self, PageServices, Placement, PublicReport, PublicService};
 use crate::actions::uptime::{self, Bucket};
@@ -318,11 +320,17 @@ pub struct StatusPageSettings {
     pub logo_url: Option<String>,
     pub theme: Option<PageTheme>,
     pub footer_text: Option<String>,
+    pub subscriptions_enabled: Option<bool>,
+    pub outage_mails_enabled: Option<bool>,
 }
 
 pub async fn create(settings: StatusPageSettings) -> laravel::Result<StatusPage> {
     ensure_slug_is_free(&settings.slug, None).await?;
     ensure_domain_is_free(settings.custom_domain.as_deref(), None).await?;
+    let subscriptions_enabled = settings.subscriptions_enabled.unwrap_or(false);
+    if subscriptions_enabled {
+        ensure_mail_arrives().await?;
+    }
 
     let page = create!(StatusPage {
         name: settings.name,
@@ -333,9 +341,14 @@ pub async fn create(settings: StatusPageSettings) -> laravel::Result<StatusPage>
         logo_url: settings.logo_url,
         theme: settings.theme.unwrap_or_default(),
         footer_text: settings.footer_text,
+        subscriptions_enabled,
+        outage_mails_enabled: settings.outage_mails_enabled.unwrap_or(false),
     })
     .await?;
 
+    if subscriptions_enabled {
+        logs::record(Event::SubscriptionsEnabled).on(&page).await?;
+    }
     place(&page, settings.monitor_ids.unwrap_or_default()).await?;
     page_services::place(&page, settings.services.unwrap_or_default()).await?;
 
@@ -348,6 +361,13 @@ pub async fn update(mut page: StatusPage, settings: StatusPageSettings) -> larav
 
     let published = settings.published.unwrap_or(page.published);
     let theme = settings.theme.unwrap_or(page.theme);
+    let were_enabled = page.subscriptions_enabled;
+    let subscriptions_enabled = settings.subscriptions_enabled.unwrap_or(were_enabled);
+    let outage_mails_enabled = settings.outage_mails_enabled.unwrap_or(page.outage_mails_enabled);
+    // Only turning it on asks for mail, so a page stays editable when the mail settings go away.
+    if subscriptions_enabled && !were_enabled {
+        ensure_mail_arrives().await?;
+    }
     update!(page {
         name: settings.name,
         slug: settings.slug,
@@ -357,8 +377,18 @@ pub async fn update(mut page: StatusPage, settings: StatusPageSettings) -> larav
         logo_url: settings.logo_url,
         theme,
         footer_text: settings.footer_text,
+        subscriptions_enabled,
+        outage_mails_enabled,
     })
     .await?;
+
+    if subscriptions_enabled != were_enabled {
+        let event = match subscriptions_enabled {
+            true => Event::SubscriptionsEnabled,
+            false => Event::SubscriptionsDisabled,
+        };
+        logs::record(event).on(&page).await?;
+    }
 
     if let Some(monitor_ids) = settings.monitor_ids {
         place(&page, monitor_ids).await?;
@@ -376,6 +406,14 @@ pub async fn update(mut page: StatusPage, settings: StatusPageSettings) -> larav
 pub async fn delete(page: StatusPage) -> laravel::Result<()> {
     cache::forget(&page.cache_key()).await?;
     page.delete().await?;
+
+    Ok(())
+}
+
+async fn ensure_mail_arrives() -> laravel::Result<()> {
+    if !mail_settings::is_configured().await? {
+        invalid!(subscriptions_enabled => "Set up mail in the settings first, or nobody can confirm their address.");
+    }
 
     Ok(())
 }

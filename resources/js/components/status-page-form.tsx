@@ -7,6 +7,7 @@ import { MonitorChecklist } from '@/components/monitor-checklist';
 import { PageServicesField } from '@/components/page-services-field';
 import { Section } from '@/components/section';
 import { Segmented } from '@/components/segmented';
+import { SubscriptionsField } from '@/components/subscriptions-field';
 import { TextAreaField } from '@/components/text-area-field';
 import { Button } from '@/components/ui/button';
 import { WithTooltip } from '@/components/ui/tooltip';
@@ -23,10 +24,11 @@ interface Props {
     monitors: MonitorOption[];
     services: PageServiceOption[];
     appHost: string;
+    mailConfigured: boolean;
     submitLabel: string;
 }
 
-export function StatusPageForm({ page, monitors, services, appHost, submitLabel }: Props) {
+export function StatusPageForm({ page, monitors, services, appHost, mailConfigured, submitLabel }: Props) {
     const form = useForm<StatusPageFormData>({
         ...page,
         description: page.description ?? '',
@@ -211,6 +213,20 @@ export function StatusPageForm({ page, monitors, services, appHost, submitLabel 
                     value={data.footer_text ?? ''}
                     error={errors.footer_text}
                     onChange={(event) => form.setData('footer_text', event.target.value)}
+                />
+            </Section>
+
+            <Section
+                title={t('statusPages.subscriptions.title')}
+                description={t('statusPages.subscriptions.description')}
+            >
+                <SubscriptionsField
+                    enabled={data.subscriptions_enabled}
+                    outageMails={data.outage_mails_enabled}
+                    mailConfigured={mailConfigured}
+                    error={errors.subscriptions_enabled}
+                    onEnabledChange={(enabled) => form.setData('subscriptions_enabled', enabled)}
+                    onOutageMailsChange={(outageMails) => form.setData('outage_mails_enabled', outageMails)}
                 />
             </Section>
 

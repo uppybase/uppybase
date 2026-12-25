@@ -7,7 +7,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Announcement, Monitor, Service, ServiceRole};
+use crate::models::{Announcement, Monitor, PageSubscriber, Service, ServiceRole};
 
 const CUSTOM_DOMAINS_KEY: &str = "status-page-custom-domains";
 
@@ -26,6 +26,12 @@ pub struct StatusPage {
     #[default]
     pub theme: PageTheme,
     pub footer_text: Option<String>,
+    /// Whether visitors can leave an email address to hear what the team sends.
+    #[default]
+    pub subscriptions_enabled: bool,
+    /// Whether subscribers also hear of outages without anyone sending it.
+    #[default]
+    pub outage_mails_enabled: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -35,6 +41,8 @@ pub struct StatusPage {
     pub announcements: HasMany<Announcement>,
     #[has_many]
     pub services: HasMany<PageService>,
+    #[has_many]
+    pub subscribers: HasMany<PageSubscriber>,
 }
 
 /// A service that a status page shows to visitors.
@@ -108,6 +116,11 @@ impl StatusPage {
                 self.slug
             ),
         }
+    }
+
+    /// Where a subscriber confirms or ends their subscription.
+    pub fn subscription_url(&self, token: &str) -> String {
+        format!("{}/subscription/{token}", self.address())
     }
 
     /// The number goes up when what is cached changes shape, so an upgrade never reads what the old version left.

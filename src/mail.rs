@@ -4,11 +4,18 @@ use laravel::view::{data, view};
 
 use crate::actions::alerts::Alert;
 use crate::http::middleware::host_of;
-use crate::models::{MailSettings, Role};
+use crate::models::{MailSettings, Role, StatusPage};
 
 /// The sender an admin chose in the mail settings, or `None` to send from `MAIL_FROM_ADDRESS`.
 pub async fn sender() -> laravel::Result<Option<Address>> {
     Ok(MailSettings::current().await?.map(|settings| settings.sender()))
+}
+
+/// The same sender under the name of a status page, which is what its visitors know.
+pub async fn page_sender(page: &StatusPage) -> laravel::Result<Address> {
+    let sender = sender().await?.unwrap_or_else(|| laravel::config().mail.from.clone());
+
+    Ok(sender.with_name(&page.name))
 }
 
 /// The link that lets someone who forgot their password choose a new one.
@@ -269,6 +276,39 @@ impl Mailable for ChannelFailed {
                 laravel::config().app.url.trim_end_matches('/'),
             )))
     }
+}
+
+/// Asks a visitor of a status page whether they want its news. Nothing in it says who runs the page beyond what the
+/// page itself shows.
+pub struct ConfirmSubscription {
+    pub sender: Address,
+    pub page: String,
+    pub page_url: String,
+    /// Where they confirm. It only shows a button, as mail scanners open links too.
+    pub url: String,
+}
+
+impl Mailable for ConfirmSubscription {
+    fn build(&self) -> laravel::Result<Message> {
+        let Self {
+            page, page_url, url, ..
+        } = self;
+
+        Ok(Message::new()
+            .from(self.sender.clone())
+            .subject(one_line(&format!("Confirm your subscription to {page}")))
+            .html(view("mail.confirm-subscription", data! { page, page_url, url }))
+            .text(format!(
+                "Someone asked to get the news of {page} at this address. If that was you, confirm it here:\n\
+                 {url}\n\n\
+                 If it wasn't you, ignore this email. Without a confirmation the address is forgotten within two days.",
+            )))
+    }
+}
+
+/// People put anything in a name, but a subject is one line.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn from(sender: &Option<Address>) -> Message {

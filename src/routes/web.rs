@@ -13,11 +13,13 @@ use crate::http::handlers::{
     maintenance_extensions, maintenance_windows, monitor_checks, monitor_exports, monitor_import_previews,
     monitor_imports, monitor_pauses, monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags,
     monitor_selections, monitors, notification_channel_tests, notification_channels, onboarding_dismissals,
-    password_reset_links, password_resets, passwords, profile, public_status_pages, recovery_codes, security,
-    server_move_arrivals, server_move_closures, server_move_copies, server_move_rehearsals, server_move_takeovers,
-    server_moves, service_checks, service_incidents, service_mutes, service_pauses, services, sessions, settings,
-    setup, setup_backups, setup_mail, setup_moves, status_page_badges, status_page_feeds, status_page_monitor_badges,
-    status_pages, tags, two_factor, two_factor_challenges, two_factor_confirmations, user_two_factor, users,
+    page_subscribers, password_reset_links, password_resets, passwords, profile, public_page_subscribers,
+    public_status_pages, recovery_codes, security, server_move_arrivals, server_move_closures, server_move_copies,
+    server_move_rehearsals, server_move_takeovers, server_moves, service_checks, service_incidents, service_mutes,
+    service_pauses, services, sessions, settings, setup, setup_backups, setup_mail, setup_moves, status_page_badges,
+    status_page_feeds, status_page_monitor_badges, status_pages, subscription_cancellations,
+    subscription_confirmations, subscriptions, tags, two_factor, two_factor_challenges, two_factor_confirmations,
+    user_two_factor, users,
 };
 use crate::http::middleware::{identify_user, require_admin};
 
@@ -89,6 +91,40 @@ pub fn routes(route: &mut Router) {
         .without_middleware::<PreventRequestForgery>();
     route
         .get("/status/{status_page:slug}/feed.xml", status_page_feeds::show)
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
+
+    // Subscribing proves nothing about who asks, so it is only slowed down. The token in an email is the proof for
+    // the rest, which mail programs also post to without ever having opened the page.
+    route
+        .post("/status/{status_page:slug}/subscribers", public_page_subscribers::store)
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>()
+        .middleware(Throttle::per_minute(5).bucket("page-subscribers"));
+    route
+        .get("/status/{status_page:slug}/subscription/{token}", subscriptions::show)
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
+    route
+        .post(
+            "/status/{status_page:slug}/subscription/{token}/confirmation",
+            subscription_confirmations::store,
+        )
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
+    // Opened as a link by mail programs that know no one-click unsubscribing, it shows the page with the button.
+    route
+        .get(
+            "/status/{status_page:slug}/subscription/{token}/cancellation",
+            subscriptions::show,
+        )
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
+    route
+        .post(
+            "/status/{status_page:slug}/subscription/{token}/cancellation",
+            subscription_cancellations::store,
+        )
         .without_middleware::<StartSession>()
         .without_middleware::<PreventRequestForgery>();
     route
@@ -180,6 +216,11 @@ fn admin_routes(route: &mut Router) {
     route.get("/status-pages/{status_page}/edit", status_pages::edit);
     route.put("/status-pages/{status_page}", status_pages::update);
     route.delete("/status-pages/{status_page}", status_pages::destroy);
+    route.get("/status-pages/{status_page}/subscribers", page_subscribers::index);
+    route.delete(
+        "/status-pages/{status_page}/subscribers/{page_subscriber}",
+        page_subscribers::destroy,
+    );
     route.post("/status-pages/{status_page}/announcements", announcements::store);
     route.put(
         "/status-pages/{status_page}/announcements/{announcement}",

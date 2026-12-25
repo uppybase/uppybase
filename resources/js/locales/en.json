@@ -636,6 +636,7 @@
         "dismiss": "Dismiss",
         "status_page_created": "{name} created",
         "status_page_updated": "{name} saved",
+        "subscriber_removed": "{name} removed",
         "status_page_deleted": "{name} deleted",
         "announcement_created": "{name} posted",
         "announcement_updated": "{name} saved",
@@ -881,6 +882,41 @@
             "confirm": "Delete"
         },
         "cancel": "Cancel",
+        "subscriptions": {
+            "title": "Subscriptions",
+            "description": "Let visitors hear from you without having to look. The RSS feed is always available.",
+            "enabled": "Let visitors subscribe by email",
+            "enabledHint": "Shows a button on the page. People confirm their address before they get anything.",
+            "noMail": "This needs working mail.",
+            "mailSettings": "Set up mail",
+            "mode": "What subscribers get",
+            "modes": {
+                "team": "Only what we send",
+                "outages": "Also send outages automatically"
+            },
+            "modeHints": {
+                "team": "You choose per announcement or incident update whether it is emailed.",
+                "outages": "They also get an email when something on this page is down for five minutes, and one when everything works again."
+            }
+        },
+        "subscribers": {
+            "title": "Subscribers of {name}",
+            "one": "1 subscriber",
+            "count": "{count} subscribers",
+            "hint": "People who get the news of this page by email.",
+            "manage": "View subscribers",
+            "off": "Visitors cannot subscribe to this page right now, and nobody on this list gets email.",
+            "search": "Search by address",
+            "unconfirmed": "Waiting for confirmation",
+            "remove": "Remove {email}",
+            "removeDescription": "They get no more email from this page. They can subscribe again themselves.",
+            "confirmRemove": "Remove",
+            "empty": {
+                "title": "No subscribers yet",
+                "searched": "No address matches",
+                "description": "Visitors subscribe with the button on the status page."
+            }
+        },
         "domain": {
             "title": "Custom domain",
             "description": "Optionally serve this page at its own address, such as status.example.com.",
@@ -1212,6 +1248,42 @@
         "ungrouped": "Other services",
         "poweredBy": "Powered by",
         "feed": "RSS feed",
+        "subscribe": {
+            "button": "Get updates",
+            "email": "Email address",
+            "hint": "You get an email when there is news on this page. Unsubscribe at any time.",
+            "submit": "Subscribe",
+            "feed": "Follow the RSS feed instead",
+            "sent": "Check your inbox",
+            "sentHint": "If this address is not subscribed yet, it gets an email with a link to confirm it.",
+            "invalid": "Enter a valid email address.",
+            "too_many": "That is a lot of attempts. Wait a minute and try again.",
+            "failed": "That did not work. Try again later."
+        },
+        "subscription": {
+            "unconfirmed": {
+                "title": "Confirm your subscription",
+                "description": "News of this page will be sent to {email}."
+            },
+            "confirmed": {
+                "title": "You are subscribed",
+                "description": "News of this page is sent to {email}."
+            },
+            "cancelled": {
+                "title": "You are unsubscribed",
+                "description": "Your address is removed and gets no more email from this page."
+            },
+            "unknown": {
+                "title": "This link no longer works",
+                "description": "The subscription was ended, or was not confirmed in time. You can subscribe again on the status page."
+            },
+            "confirm": "Confirm subscription",
+            "decline": "This wasn't me",
+            "unsubscribe": "Unsubscribe",
+            "toPage": "To the status page",
+            "expired": "This link no longer works. Subscribe again on the status page.",
+            "failed": "That did not work. Try again later."
+        },
         "announcement": {
             "posted": "Posted {time}"
         },
@@ -2265,7 +2337,10 @@
             "status_page": {
                 "created": "Created status page {subject}",
                 "updated": "Changed status page {subject}",
-                "deleted": "Deleted status page {subject}"
+                "deleted": "Deleted status page {subject}",
+                "subscriptions_enabled": "Let visitors of {subject} subscribe by email",
+                "subscriptions_disabled": "Stopped visitors of {subject} from subscribing by email",
+                "subscriber_removed": "Removed a subscriber of {subject}"
             },
             "announcement": {
                 "created": "Posted announcement {subject}",
