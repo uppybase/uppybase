@@ -2135,6 +2135,7 @@
                 "invalid": "Cannot be imported"
             },
             "unnamed": "Unnamed entry",
+            "keepsPushToken": "Keeps the token of its push URL, so your jobs only need the new address of the server.",
             "secretsLeftOut": "Comes in without its header values, password or token. Add them after importing.",
             "unknownChannels": "These alert channels do not exist here and are left out: {channels}",
             "submit": {

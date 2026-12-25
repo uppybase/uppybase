@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
+use crate::actions::heartbeats;
 use crate::actions::monitor_transfer::Entry;
 
 const METHODS: [&str; 6] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
@@ -63,12 +64,19 @@ fn kuma_monitor(entry: &Value, groups: &HashMap<i64, String>) -> Result<Value, S
 
             json!({ "type": "dns", "hostname": host, "record_type": record_type })
         }
-        "push" => json!({ "type": "push" }),
+        "push" => json!({ "type": "push", "grace_seconds": kuma_grace(entry) }),
         other => return Err(format!("Uptime Kuma's \"{other}\" monitors are not supported.")),
     };
 
-    let interval = number(entry, &["interval"]).unwrap_or(60).clamp(20, 86_400);
-    let retries = number(entry, &["maxretries"]).unwrap_or(0).clamp(0, 10);
+    let is_push = kind == "push";
+    let interval = number(entry, &["interval"])
+        .unwrap_or(60)
+        .clamp(20, longest_interval(is_push));
+    // The retries of a push monitor say how long to wait for a late heartbeat, which is its grace period here.
+    let retries = match is_push {
+        true => 0,
+        false => number(entry, &["maxretries"]).unwrap_or(0).clamp(0, 10),
+    };
     let retry_interval = number(entry, &["retryInterval"])
         .filter(|_| retries > 0)
         .map(|seconds| seconds.clamp(10, 3600));
@@ -103,7 +111,29 @@ fn kuma_monitor(entry: &Value, groups: &HashMap<i64, String>) -> Result<Value, S
         "paused": !flag(entry, "active").unwrap_or(true),
         "tags": tags,
         "group": group,
+        "push_token": text(entry, &["pushToken"]).filter(|_| is_push),
     }))
+}
+
+/// How long Uptime Kuma waits for a heartbeat that is late before it calls the monitor down.
+fn kuma_grace(entry: &Value) -> Option<i64> {
+    let retries = number(entry, &["maxretries"]).filter(|retries| *retries > 0)?;
+    let apart = number(entry, &["retryInterval"]).unwrap_or(60);
+
+    Some(
+        retries
+            .saturating_mul(apart)
+            .clamp((*heartbeats::GRACE.start()).into(), (*heartbeats::GRACE.end()).into()),
+    )
+}
+
+/// Jobs that report in themselves may do so far less often than something is checked.
+fn longest_interval(is_push: bool) -> i64 {
+    if is_push {
+        heartbeats::LONGEST_INTERVAL.into()
+    } else {
+        86_400
+    }
 }
 
 fn kuma_http(entry: &Value, has_keyword: bool) -> Result<Value, String> {
@@ -182,7 +212,9 @@ fn uptimerobot_monitor(entry: &Value) -> Result<Value, String> {
         other => return Err(format!("UptimeRobot's \"{other}\" monitors are not supported.")),
     };
 
-    let interval = number(entry, &["interval"]).unwrap_or(300).clamp(20, 86_400);
+    let interval = number(entry, &["interval"])
+        .unwrap_or(300)
+        .clamp(20, longest_interval(matches!(kind.as_str(), "5" | "heartbeat")));
     let tags: Vec<Value> = text(entry, &["tags"])
         .map(|tags| {
             tags.split(';')

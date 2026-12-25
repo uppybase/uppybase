@@ -1,3 +1,4 @@
+use app::actions::monitor_transfer;
 use app::models::{
     HttpAuth, HttpHeader, HttpMethod, HttpProbe, Monitor, MonitorGroup, NotificationChannel, Probe, PushProbe, Tag,
     User,
@@ -272,7 +273,7 @@ async fn an_uptime_kuma_backup_is_imported_with_groups_and_secrets(app: Applicat
             },
             { "id": 3, "name": "Database", "type": "port", "hostname": "db.internal", "port": 5432, "interval": 10 },
             { "id": 4, "name": "Resolver", "type": "dns", "hostname": "example.com", "dns_resolve_type": "MX" },
-            { "id": 5, "name": "Cron", "type": "push", "interval": 3600, "timeout": 48 },
+            { "id": 5, "name": "Cron", "type": "push", "interval": 604800, "timeout": 48, "maxretries": 3, "retryInterval": 600, "pushToken": "kU9aB3xY7qWmN2rT5vZc8dEf1gHj4kLp" },
             { "id": 6, "name": "Broker", "type": "mqtt", "hostname": "mqtt.internal" },
             { "id": 7, "name": "Records", "type": "dns", "hostname": "example.com", "dns_resolve_type": "SRV" },
         ],
@@ -292,6 +293,7 @@ async fn an_uptime_kuma_backup_is_imported_with_groups_and_secrets(app: Applicat
         .flash("importPreview.1.kind", "tcp")
         .flash("importPreview.2.kind", "dns")
         .flash("importPreview.3.kind", "push")
+        .flash("importPreview.3.keeps_push_token", true)
         .flash("importPreview.4.name", "Broker")
         .flash("importPreview.4.verdict", "invalid")
         .flash(
@@ -361,8 +363,68 @@ async fn an_uptime_kuma_backup_is_imported_with_groups_and_secrets(app: Applicat
     let cron = Monitor::first_where(Monitor::name.eq("Cron"))
         .await?
         .expect("the monitor is imported");
-    assert_eq!(*cron.probe, Probe::Push(PushProbe::default()));
-    assert!(cron.push_token.is_some());
+    // Its retries are how long it waits for a late heartbeat, not how many it lets pass.
+    assert_eq!(
+        *cron.probe,
+        Probe::Push(PushProbe {
+            grace_seconds: Some(1800),
+            ..PushProbe::default()
+        })
+    );
+    assert_eq!((cron.interval_seconds, cron.retries), (604_800, 0));
+
+    // The scripts that called Uptime Kuma only need another host.
+    app.get("/api/push/kU9aB3xY7qWmN2rT5vZc8dEf1gHj4kLp?status=up&msg=OK&ping=")
+        .await
+        .assert_ok();
+    // The token is a secret, so an export leaves it out.
+    let export = serde_json::to_string(&monitor_transfer::export().await?)?;
+    assert!(!export.contains("kU9aB3xY7qWmN2rT5vZc8dEf1gHj4kLp"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_push_token_that_is_taken_or_unsafe_makes_way_for_a_new_one(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let taken = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    create!(Monitor::factory().push() { name: "Here already", push_token: taken }).await?;
+    let twice = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    let push = |name: &str, token: &str| json!({ "name": name, "type": "push", "interval": 60, "pushToken": token });
+
+    app.post("/settings/import")
+        .acting_as(&admin)
+        .from("/settings/import")
+        .json(&json!({
+            "source": "uptime_kuma",
+            "monitors": [
+                push("Taken", taken),
+                push("First", twice),
+                push("Second", twice),
+                push("Short", "abc"),
+                push("Odd", "../../etc/passwd"),
+                push("Here already", "cccccccccccccccccccccccccccccccc"),
+            ],
+        }))
+        .await
+        .assert_redirect_to("/settings/import");
+
+    app.assert_database_count("monitors", 6).await;
+
+    for (name, wanted, is_kept) in [
+        ("Here already", taken, true),
+        ("Taken", taken, false),
+        ("First", twice, true),
+        ("Second", twice, false),
+        ("Short", "abc", false),
+        ("Odd", "../../etc/passwd", false),
+    ] {
+        let monitor = Monitor::first_where(Monitor::name.eq(name))
+            .await?
+            .expect("the monitor is there");
+        let token = monitor.push_token.expect("a push monitor has a token");
+        assert_eq!(token == wanted, is_kept, "{name}");
+    }
 
     Ok(())
 }
