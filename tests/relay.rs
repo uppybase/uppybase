@@ -112,6 +112,7 @@ fn asked(http: &HttpFake, part: &str) -> usize {
 
 #[laravel::test]
 async fn a_heartbeat_that_reaches_the_old_server_is_passed_on_sealed(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     let _tools = postgres_tools();
     let monitor = Monitor::factory().push().create().await?;
     let token = monitor.push_token.clone().unwrap();
@@ -142,6 +143,7 @@ async fn a_heartbeat_that_reaches_the_old_server_is_passed_on_sealed(app: Applic
 
 #[laravel::test]
 async fn a_failure_that_reaches_the_old_server_is_passed_on_as_a_failure(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     let _tools = postgres_tools();
     let monitor = Monitor::factory().push().create().await?;
     let token = monitor.push_token.clone().unwrap();
@@ -184,6 +186,7 @@ async fn a_failure_that_reaches_the_old_server_is_passed_on_as_a_failure(app: Ap
 
 #[laravel::test]
 async fn a_failure_that_was_passed_on_counts_as_one(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     let _tools = postgres_tools();
     let monitor = Monitor::factory().push().create().await?;
     let token = monitor.push_token.clone().unwrap();
@@ -217,6 +220,7 @@ async fn a_failure_that_was_passed_on_counts_as_one(app: Application) -> laravel
 
 #[laravel::test]
 async fn a_heartbeat_that_cannot_be_passed_on_fails_where_its_sender_sees_it(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     let _tools = postgres_tools();
     let monitor = Monitor::factory().push().create().await?;
     let token = monitor.push_token.clone().unwrap();
@@ -245,6 +249,7 @@ async fn a_heartbeat_that_cannot_be_passed_on_fails_where_its_sender_sees_it(app
 
 #[laravel::test]
 async fn status_pages_come_from_the_new_server_and_are_kept_for_a_moment(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     let _tools = postgres_tools();
     let page = create!(StatusPage::factory() {
         published: true,
@@ -297,6 +302,7 @@ async fn status_pages_come_from_the_new_server_and_are_kept_for_a_moment(app: Ap
 async fn a_page_on_its_own_domain_is_asked_for_by_its_slug_and_keeps_its_address(
     app: Application,
 ) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     const DOMAIN: &str = "status.acme.test";
     let _tools = postgres_tools();
     create!(StatusPage::factory() { slug: "acme", published: true, custom_domain: DOMAIN }).await?;
@@ -391,6 +397,7 @@ async fn a_page_on_its_own_domain_is_asked_for_by_its_slug_and_keeps_its_address
 
 #[laravel::test]
 async fn only_the_page_itself_is_passed_on_from_its_own_domain(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     let _tools = postgres_tools();
     create!(StatusPage::factory() { slug: "acme", published: true, custom_domain: "status.acme.test" }).await?;
     StatusPage::forget_custom_domains().await?;
@@ -421,6 +428,7 @@ async fn only_the_page_itself_is_passed_on_from_its_own_domain(app: Application)
 async fn following_a_page_on_its_own_domain_reads_from_the_new_server_and_changes_nothing(
     app: Application,
 ) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     const DOMAIN: &str = "status.acme.test";
     let _tools = postgres_tools();
     let page = create!(StatusPage::factory() {
@@ -491,6 +499,7 @@ async fn following_a_page_on_its_own_domain_reads_from_the_new_server_and_change
 
 #[laravel::test]
 async fn a_status_page_the_new_server_cannot_give_says_so(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     let _tools = postgres_tools();
     let page = create!(StatusPage::factory() { published: true }).await?;
     left(&app).await?;
@@ -503,6 +512,7 @@ async fn a_status_page_the_new_server_cannot_give_says_so(app: Application) -> l
 
 #[laravel::test]
 async fn the_rest_api_of_a_server_that_was_left_says_the_installation_moved(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     let _tools = postgres_tools();
     left(&app).await?;
     let http = client::fake();
@@ -636,6 +646,7 @@ async fn the_names_of_the_installation_show_which_server_answers(app: Applicatio
 
 #[laravel::test]
 async fn closing_the_move_on_the_old_server_ends_the_passing_on(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     let _tools = postgres_tools();
     let admin = User::factory().create().await?;
     let monitor = Monitor::factory().push().create().await?;
@@ -694,6 +705,7 @@ async fn the_other_server_closing_the_move_closes_it_here_too(app: Application) 
 
 #[laravel::test]
 async fn passing_on_ends_by_itself_after_thirty_days(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     let _tools = postgres_tools();
     left(&app).await?;
     let http = client::fake();
@@ -716,6 +728,7 @@ async fn passing_on_ends_by_itself_after_thirty_days(app: Application) -> larave
 
 #[laravel::test]
 async fn the_old_server_tries_the_address_it_will_pass_things_on_to(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     let admin = User::factory().create().await?;
     let (_, code) = moves::prepare(&admin).await?.expect("a move can be prepared");
     let keys = Keys::from_code(&code).unwrap();
@@ -813,6 +826,7 @@ async fn an_address_the_old_server_reaches_is_the_one_it_is_given(_app: Applicat
 
 #[laravel::test]
 async fn a_server_that_was_left_takes_nothing_that_is_passed_on(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake("local")?;
     let _tools = postgres_tools();
     let monitor = Monitor::factory().push().create().await?;
     let code = left(&app).await?;
