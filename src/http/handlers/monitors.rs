@@ -16,7 +16,7 @@ use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
 use crate::actions::services::{self, ServiceRef};
 use crate::actions::tags::TagChoice;
-use crate::actions::uptime::{self, Bucket};
+use crate::actions::uptime::{self, Bucket, Measure};
 use crate::automations::effects;
 use crate::automations::events::EventType;
 use crate::automations::matching;
@@ -222,13 +222,20 @@ pub async fn show(
     let range = query.range.unwrap_or_default();
     let (bucket_seconds, count) = range.buckets();
 
-    let buckets = uptime::history(&[monitor.id], bucket_seconds, count)
+    let rhythm = Rhythm::of(&monitor);
+    let measure = if rhythm.is_some() {
+        Measure::Run
+    } else {
+        Measure::Response
+    };
+
+    let buckets = uptime::history_of(measure, &[monitor.id], bucket_seconds, count)
         .await?
         .remove(&monitor.id)
         .unwrap_or_default();
     let down_seconds = uptime::downtime_of(&monitor, &buckets).await?;
     let timings = match buckets.first() {
-        Some(first) => uptime::timings(monitor.id, first.starts_at).await?,
+        Some(first) => uptime::timings(measure, monitor.id, first.starts_at).await?,
         None => uptime::Timings::default(),
     };
     let results = monitor
@@ -238,6 +245,7 @@ pub async fn show(
         .limit(RECENT_RESULTS)
         .get()
         .await?;
+    let results = readable_by(&user, results);
     // A moment that is no bucket of this range, such as one kept from another range, selects nothing...
     let is_bucket = |moment: &i64| buckets.iter().any(|bucket| bucket.starts_at == *moment);
     let selected = match query.at.filter(is_bucket) {
@@ -254,6 +262,7 @@ pub async fn show(
                 .limit(SELECTED_RESULTS)
                 .get()
                 .await?;
+            let results = readable_by(&user, results);
 
             Some(json!({ "starts_at": at, "ends_at": ends_at, "results": results }))
         }
@@ -269,7 +278,12 @@ pub async fn show(
         "timeout_seconds": monitor.timeout_seconds,
         "retries": monitor.retries,
         "inverted": monitor.inverted,
-        "grace_seconds": Rhythm::of(&monitor).map(|rhythm| rhythm.grace_seconds()),
+        "push": rhythm.map(|rhythm| json!({
+            "grace_seconds": rhythm.grace_seconds(),
+            "max_run_seconds": rhythm.max_run_seconds(),
+            "expected_at": monitor.expected_at,
+            "run_started_at": monitor.run_started_at,
+        })),
         "created_at": monitor.created_at,
     });
     let now = laravel::now().timestamp();
@@ -310,6 +324,15 @@ pub async fn show(
             activity => activity(&user, &monitor).await?,
         },
     ))
+}
+
+/// The results as this person may see them: what a job printed is for admins.
+pub fn readable_by(user: &User, results: Vec<CheckResult>) -> Vec<CheckResult> {
+    if user.is_admin() {
+        return results;
+    }
+
+    results.into_iter().map(CheckResult::without_output).collect()
 }
 
 /// Who hears of it when the monitor goes down: the automations that take it in, and the channels that count as
@@ -391,6 +414,9 @@ pub struct MonitorForm {
     /// How late a push monitor's job may be.
     #[validate(required_if(kind, "push").message("The grace period field is required."), between(60, 86400), label = "grace period")]
     grace_seconds: Option<i32>,
+    /// How long a push monitor's job may take once it said it started; empty allows it the grace period.
+    #[validate(between(60, 604800), label = "maximum run time")]
+    max_run_seconds: Option<i32>,
     /// After how many failures in a row a push monitor alerts. The other kinds say how many `retries` they get.
     #[validate(between(1, 11), label = "number of failures")]
     alert_after: Option<i32>,
@@ -668,6 +694,7 @@ impl MonitorForm {
             }
             ProbeKind::Push => Probe::Push(PushProbe {
                 grace_seconds: self.grace_seconds,
+                max_run_seconds: self.max_run_seconds,
             }),
         };
 
@@ -883,6 +910,7 @@ fn form_values(monitor: &Monitor) -> Value {
         // The grace period in use, so a monitor from before it was a setting shows what it had.
         Probe::Push(push) => json!({
             "grace_seconds": push.grace_seconds.unwrap_or(monitor.timeout_seconds.max(60)),
+            "max_run_seconds": push.max_run_seconds,
             "alert_after": monitor.retries + 1,
         }),
     };

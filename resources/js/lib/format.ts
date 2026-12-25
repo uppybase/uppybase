@@ -73,6 +73,12 @@ export function formatDuration(milliseconds: number | null): string {
         return '–';
     }
 
+    if (milliseconds >= 60_000) {
+        const seconds = Math.round(milliseconds / 1000);
+
+        return seconds < 3600 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : formatSeconds(seconds);
+    }
+
     return milliseconds < 1000
         ? `${milliseconds} ms`
         : `${new Intl.NumberFormat(locale(), { maximumFractionDigits: 2 }).format(milliseconds / 1000)} s`;

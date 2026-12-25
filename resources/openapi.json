@@ -1984,6 +1984,20 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "description": "`up`, or anything else to report a failure.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/PushMessage"
+                    },
+                    {
+                        "$ref": "#/components/parameters/PushRunTime"
                     }
                 ],
                 "responses": {
@@ -2015,7 +2029,7 @@
                 "tags": ["Push"],
                 "operationId": "pushHeartbeat",
                 "summary": "Send a heartbeat",
-                "description": "Needs no key: the token in the URL identifies the push monitor, so treat the URL as a secret. Each heartbeat records a successful check and moves the deadline to one interval plus the grace period from now; silence past the deadline counts as a failure. While a maintenance window covers the monitor, a heartbeat gets the same answer but is not recorded. Copy the URL from the monitor's `push_url`. Not rate limited.",
+                "description": "Needs no key: the token in the URL identifies the push monitor, so treat the URL as a secret. Each heartbeat records a successful check and moves the deadline to one interval plus the grace period from now; silence past the deadline counts as a failure. While a maintenance window covers the monitor, a heartbeat gets the same answer but is not recorded. Copy the URL from the monitor's `push_url`. Not rate limited. Scripts written for Uptime Kuma work as they are: `status` with anything but `up` reports a failure. The body is kept as the output of the job: the last 10 kB, whatever its type.",
                 "security": [],
                 "parameters": [
                     {
@@ -2026,8 +2040,25 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "description": "`up`, or anything else to report a failure.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/PushMessage"
+                    },
+                    {
+                        "$ref": "#/components/parameters/PushRunTime"
                     }
                 ],
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/PushOutput"
+                },
                 "responses": {
                     "200": {
                         "description": "The heartbeat was received.",
@@ -2053,6 +2084,220 @@
                     }
                 }
             }
+        },
+        "/api/push/{token}/start": {
+            "get": {
+                "tags": ["Push"],
+                "operationId": "pushStartWithGet",
+                "summary": "Report that the job started with a plain GET",
+                "description": "The same as the POST, for tools that can only fetch a URL.",
+                "security": [],
+                "parameters": [
+                    {
+                        "name": "token",
+                        "in": "path",
+                        "required": true,
+                        "description": "The push monitor's token.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/PushReceived"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                }
+            },
+            "post": {
+                "tags": ["Push"],
+                "operationId": "pushStart",
+                "summary": "Report that the job started",
+                "description": "Optional. The job then has the probe's `max_run_seconds` to report how it ended, and that report gets the time in between as its `run_ms`. Records no check result. A second start without an end begins the run again.",
+                "security": [],
+                "parameters": [
+                    {
+                        "name": "token",
+                        "in": "path",
+                        "required": true,
+                        "description": "The push monitor's token.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/PushReceived"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                }
+            }
+        },
+        "/api/push/{token}/fail": {
+            "get": {
+                "tags": ["Push"],
+                "operationId": "pushFailureWithGet",
+                "summary": "Report that the job failed with a plain GET",
+                "description": "The same as the POST, for tools that can only fetch a URL.",
+                "security": [],
+                "parameters": [
+                    {
+                        "name": "token",
+                        "in": "path",
+                        "required": true,
+                        "description": "The push monitor's token.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/PushMessage"
+                    },
+                    {
+                        "$ref": "#/components/parameters/PushRunTime"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/PushReceived"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                }
+            },
+            "post": {
+                "tags": ["Push"],
+                "operationId": "pushFailure",
+                "summary": "Report that the job failed",
+                "description": "Counts as a failed check, so the monitor goes down once its `retries` are used up; by default that is right away. Ignored while the monitor is paused or under maintenance.",
+                "security": [],
+                "parameters": [
+                    {
+                        "name": "token",
+                        "in": "path",
+                        "required": true,
+                        "description": "The push monitor's token.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/PushMessage"
+                    },
+                    {
+                        "$ref": "#/components/parameters/PushRunTime"
+                    }
+                ],
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/PushOutput"
+                },
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/PushReceived"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                }
+            }
+        },
+        "/api/push/{token}/{exit_code}": {
+            "get": {
+                "tags": ["Push"],
+                "operationId": "pushExitCodeWithGet",
+                "summary": "Report the exit code of the job with a plain GET",
+                "description": "The same as the POST, for tools that can only fetch a URL.",
+                "security": [],
+                "parameters": [
+                    {
+                        "name": "token",
+                        "in": "path",
+                        "required": true,
+                        "description": "The push monitor's token.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "exit_code",
+                        "in": "path",
+                        "required": true,
+                        "description": "How the job ended, such as the `$?` of a shell.",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 255
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/PushMessage"
+                    },
+                    {
+                        "$ref": "#/components/parameters/PushRunTime"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/PushReceived"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                }
+            },
+            "post": {
+                "tags": ["Push"],
+                "operationId": "pushExitCode",
+                "summary": "Report the exit code of the job",
+                "description": "`0` is a success, anything else a failure.",
+                "security": [],
+                "parameters": [
+                    {
+                        "name": "token",
+                        "in": "path",
+                        "required": true,
+                        "description": "The push monitor's token.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "exit_code",
+                        "in": "path",
+                        "required": true,
+                        "description": "How the job ended, such as the `$?` of a shell.",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 255
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/PushMessage"
+                    },
+                    {
+                        "$ref": "#/components/parameters/PushRunTime"
+                    }
+                ],
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/PushOutput"
+                },
+                "responses": {
+                    "200": {
+                        "$ref": "#/components/responses/PushReceived"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -2065,6 +2310,22 @@
             }
         },
         "parameters": {
+            "PushMessage": {
+                "name": "msg",
+                "in": "query",
+                "description": "What happened, up to 500 characters. For a failure it becomes the cause of the incident, so it shows in alerts and to viewers.",
+                "schema": {
+                    "type": "string"
+                }
+            },
+            "PushRunTime": {
+                "name": "ping",
+                "in": "query",
+                "description": "How long the job took in milliseconds. Left out of account when the job reported its start.",
+                "schema": {
+                    "type": "number"
+                }
+            },
             "Monitor": {
                 "name": "monitor",
                 "in": "path",
@@ -2196,6 +2457,16 @@
             }
         },
         "requestBodies": {
+            "PushOutput": {
+                "description": "What the job printed. The last 10 kB are kept, and reading stops after 20 MB. Whatever the body is, the report counts, unless a proxy in front of uppybase refuses it for its size.",
+                "content": {
+                    "text/plain": {
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                }
+            },
             "MonitorInput": {
                 "required": true,
                 "content": {
@@ -2528,6 +2799,25 @@
             }
         },
         "responses": {
+            "PushReceived": {
+                "description": "The report was received.",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "required": ["ok"],
+                            "properties": {
+                                "ok": {
+                                    "const": true
+                                }
+                            }
+                        },
+                        "example": {
+                            "ok": true
+                        }
+                    }
+                }
+            },
             "BadRequest": {
                 "description": "The body is not valid JSON.",
                 "content": {
@@ -3358,6 +3648,12 @@
                         "minimum": 60,
                         "maximum": 86400,
                         "description": "How late the job may be. `null` uses the monitor's `timeout_seconds`."
+                    },
+                    "max_run_seconds": {
+                        "type": ["integer", "null"],
+                        "minimum": 60,
+                        "maximum": 604800,
+                        "description": "How long the job may take once it reported its start. `null` allows it the grace period."
                     }
                 }
             },
@@ -3374,6 +3670,7 @@
                     "dns_ms",
                     "connect_ms",
                     "tls_ms",
+                    "run_ms",
                     "degraded",
                     "checked_at"
                 ],
@@ -3394,9 +3691,13 @@
                         "type": ["string", "null"],
                         "description": "What the check found, such as `200 OK` or `Unexpected status 503`."
                     },
+                    "run_ms": {
+                        "type": ["integer", "null"],
+                        "description": "How long the job behind a push monitor took, when it reported its start or its own `ping`."
+                    },
                     "response": {
                         "type": ["string", "null"],
-                        "description": "What a failed HTTP check got back: the status line and the first 4000 characters of the body. `null` for a passing check and for a failure without a response, such as a timeout."
+                        "description": "For a push monitor, the last 10 kB of what its job sent along; `null` unless the key has write access, as it can hold secrets. Otherwise what a failed HTTP check got back: the status line and the first 4000 characters of the body. `null` for a passing check and for a failure without a response, such as a timeout."
                     },
                     "status_code": {
                         "type": ["integer", "null"],

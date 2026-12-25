@@ -55,6 +55,9 @@ pub struct Monitor {
     /// When a push monitor should next hear from its job, before the grace period; `None` until that is known.
     #[serde(skip)]
     pub expected_at: Option<Timestamp>,
+    /// When the job behind a push monitor said it started, for as long as it has not said it is done.
+    #[serde(skip)]
+    pub run_started_at: Option<Timestamp>,
     pub last_checked_at: Option<Timestamp>,
     pub status_changed_at: Option<Timestamp>,
     /// When false, only the channels in `notification_channels` are alerted.
@@ -271,6 +274,9 @@ pub struct PushProbe {
     /// How late the job may be before its silence counts as a failure. `None` allows the monitor's timeout.
     #[serde(default)]
     pub grace_seconds: Option<i32>,
+    /// How long the job may take once it said it started. `None` allows it the grace period.
+    #[serde(default)]
+    pub max_run_seconds: Option<i32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

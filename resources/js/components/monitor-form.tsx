@@ -101,6 +101,7 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
         record_type: 'A',
         expected: '',
         min_days_remaining: 14,
+        max_run_seconds: '',
         ...pushDefaults,
         ...withoutNulls(monitor),
     });
@@ -542,6 +543,20 @@ export function MonitorForm({ monitor, tagOptions, groupOptions, environmentOpti
                             />
                         </Suffixed>
                     </div>
+                    <details open={monitor.max_run_seconds ? true : undefined}>
+                        <summary className="cursor-pointer text-sm font-medium">{t('monitors.form.running')}</summary>
+                        <div className="mt-4 sm:max-w-[calc(50%-0.5rem)]">
+                            <DurationField
+                                name="max_run_seconds"
+                                label={t('monitors.form.maxRun')}
+                                hint={t('monitors.form.maxRunHint')}
+                                error={errors.max_run_seconds}
+                                value={data.max_run_seconds ?? ''}
+                                units={['minute', 'hour', 'day']}
+                                onChange={(value) => form.setData('max_run_seconds', value)}
+                            />
+                        </div>
+                    </details>
                 </Section>
             ) : (
                 <Section title={t('monitors.form.schedule')}>

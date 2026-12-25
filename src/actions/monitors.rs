@@ -243,7 +243,15 @@ pub async fn update(mut monitor: Monitor, settings: MonitorSettings) -> laravel:
         (Probe::Push(_), None) => Some(laravel::str::random(32)),
         (_, existing) => existing,
     };
-    let (expected_at, next_check_at) = settings.first_expectation();
+    let (expected_at, mut next_check_at) = settings.first_expectation();
+    // A job that is running does not start over because a setting changed.
+    let run_started_at = match &settings.probe {
+        Probe::Push(push) => monitor.run_started_at.inspect(|started_at| {
+            next_check_at =
+                Rhythm::new(push, settings.interval_seconds, settings.timeout_seconds).run_deadline(*started_at);
+        }),
+        _ => None,
+    };
     let group_id = match settings.group {
         Some(name) => groups::resolve(name.as_deref()).await?,
         None => monitor.group_id,
@@ -273,6 +281,7 @@ pub async fn update(mut monitor: Monitor, settings: MonitorSettings) -> laravel:
         push_token,
         next_check_at,
         expected_at,
+        run_started_at,
         alert_all_channels: settings.alert_all_channels.unwrap_or(monitor.alert_all_channels),
         group_id,
         environment_id,
@@ -392,6 +401,7 @@ pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<M
             dns_ms: connection.dns_ms,
             connect_ms: connection.connect_ms,
             tls_ms: connection.tls_ms,
+            run_ms: outcome.run_ms,
             degraded: is_degraded,
             checked_at: now.clone(),
         })

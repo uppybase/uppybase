@@ -7,7 +7,8 @@ use serde_json::json;
 use crate::actions::engine;
 use crate::config::proxies::Proxies;
 use crate::http::middleware::{
-    HandleInertiaRequests, encrypt_history, host_of, pass_on_after_a_move, serve_custom_domains, wait_out_a_copy,
+    HandleInertiaRequests, encrypt_history, host_of, pass_on_after_a_move, read_job_output, serve_custom_domains,
+    wait_out_a_copy,
 };
 use crate::models::User;
 use crate::routes;
@@ -41,6 +42,8 @@ pub fn configure() -> ApplicationBuilder {
                 .remove::<TrustHosts>()
                 .remove::<SecurityHeaders>()
                 .prepend(pass_on_after_a_move)
+                // Before the framework reads the body, and for heartbeats that are passed on too.
+                .prepend(read_job_output)
                 .prepend(serve_custom_domains)
                 // Before anything that reads a table, the list of custom domains included.
                 .prepend(wait_out_a_copy)

@@ -15,9 +15,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::actions::heartbeats::{self, Report};
 use crate::actions::logs::{self, Event};
 use crate::actions::takeover::{self, Link};
-use crate::actions::{heartbeats, installation, moves};
+use crate::actions::{installation, moves};
 use crate::http::middleware::host_of;
 use crate::models::{InstallationRole, Monitor, MoveStatus, ServerMove, StatusPage};
 use crate::support::move_channel::Keys;
@@ -101,12 +102,24 @@ pub enum Passed {
     Lost,
 }
 
+/// A heartbeat as one server hands it to the other.
+#[derive(Serialize, Deserialize)]
+struct Heartbeat {
+    token: String,
+    #[serde(flatten)]
+    report: Report,
+}
+
 /// Sends a heartbeat that reached this server to the one that does the work. The token travels
 /// sealed, so it is not readable in an address when the servers talk over plain HTTP.
-pub async fn pass_on_heartbeat(destination: &Destination, token: &str) -> Passed {
-    let body = destination.keys.seal(json!({ "token": token }).to_string().as_bytes());
+pub async fn pass_on_heartbeat(destination: &Destination, token: &str, report: Report) -> Passed {
+    let heartbeat = Heartbeat {
+        token: token.to_owned(),
+        report,
+    };
 
     let answer = async {
+        let body = destination.keys.seal(&serde_json::to_vec(&heartbeat)?);
         let response = signed(&destination.address, &destination.keys, "heartbeat", body)
             .timeout(10.seconds())
             .await?;
@@ -131,11 +144,6 @@ pub async fn pass_on_heartbeat(destination: &Destination, token: &str) -> Passed
 
 /// Records a heartbeat the other server passed on and says whether its monitor exists here.
 pub async fn receive_heartbeat(keys: &Keys, request: &Request) -> laravel::Result<Value> {
-    #[derive(Deserialize)]
-    struct Heartbeat {
-        token: String,
-    }
-
     let body = request.content().map(|body| body.as_ref()).unwrap_or_default();
     let Some(heartbeat) = keys
         .open(body)
@@ -152,7 +160,7 @@ pub async fn receive_heartbeat(keys: &Keys, request: &Request) -> laravel::Resul
     let found = monitor.is_some();
 
     if let Some(monitor) = monitor {
-        heartbeats::record(monitor).await?;
+        heartbeats::receive(monitor, heartbeat.report).await?;
     }
 
     Ok(json!({ "found": found }))

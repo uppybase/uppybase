@@ -246,7 +246,8 @@ async fn every_probe_kind_can_be_created(app: Application) -> laravel::Result<()
     assert_eq!(
         *push.probe,
         Probe::Push(PushProbe {
-            grace_seconds: Some(60)
+            grace_seconds: Some(60),
+            ..PushProbe::default()
         })
     );
     assert!(push.push_token.is_some_and(|token| token.len() == 32));

@@ -10,8 +10,9 @@ use crate::http::handlers::api::{
     notification_channel_tests, notification_channels, openapi, service_incidents, service_mutes, service_pauses,
     services, status_pages,
 };
-use crate::http::handlers::heartbeats;
-use crate::http::handlers::{move_link, takeover_progress};
+use crate::http::handlers::{
+    heartbeat_exits, heartbeat_failures, heartbeat_starts, heartbeats, move_link, takeover_progress,
+};
 use crate::http::middleware::{identify_api_key, require_write_access};
 
 pub fn routes(route: &mut Router) {
@@ -22,6 +23,12 @@ pub fn routes(route: &mut Router) {
     // Cron jobs and shell scripts usually end in a bare `curl <url>`, which is a GET.
     route.get("/push/{token}", heartbeats::store);
     route.post("/push/{token}", heartbeats::store);
+    route.get("/push/{token}/start", heartbeat_starts::store);
+    route.post("/push/{token}/start", heartbeat_starts::store);
+    route.get("/push/{token}/fail", heartbeat_failures::store);
+    route.post("/push/{token}/fail", heartbeat_failures::store);
+    route.get("/push/{token}/{exit_code}", heartbeat_exits::store);
+    route.post("/push/{token}/{exit_code}", heartbeat_exits::store);
     route.get("/v1/openapi.json", openapi::show);
 
     route.get("/move/progress", takeover_progress::show);

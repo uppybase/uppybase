@@ -4,10 +4,12 @@ import {
     ArrowRight,
     ChevronLeft,
     CircleCheck,
+    Clock,
     Copy,
     ExternalLink,
     Boxes,
     FolderClosed,
+    Loader,
     MoreHorizontal,
     Pause,
     Pencil,
@@ -64,6 +66,7 @@ import type {
     LogEntry,
     MonitorSettings,
     MonitorSummary,
+    PushSettings,
     Range,
     SelectedBucket,
     Timings,
@@ -106,7 +109,7 @@ export default function Show({
     alerting,
     activity,
 }: Props) {
-    useLive(['monitor', 'results', 'selected', 'timings', 'incidents', 'maintenance', 'activity']);
+    useLive(['monitor', 'settings', 'results', 'selected', 'timings', 'incidents', 'maintenance', 'activity']);
 
     const [hovered, setHovered] = useState<number | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
@@ -116,6 +119,8 @@ export default function Show({
     const ongoing = incidents.find((incident) => incident.resolved_at === null);
     const uptime = formatUptime(monitor.uptime);
     const url = `/monitors/${monitor.id}`;
+    const isPush = monitor.kind === 'push';
+    const timeLabel = t(isPush ? 'monitors.show.runTime' : 'monitors.show.responseTime');
 
     const length = bucketLength(monitor.buckets);
     const pinned = pinnedBuckets(monitor.buckets, selected, length);
@@ -265,6 +270,8 @@ export default function Show({
 
             {maintenance.length > 0 && <PlannedMaintenance windows={maintenance} />}
 
+            {settings.push && !monitor.paused && <Expected push={settings.push} />}
+
             <dl className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <Stat
                     label={t('monitors.show.status')}
@@ -279,7 +286,7 @@ export default function Show({
                 />
                 <Stat label={t('monitors.show.uptime')} value={uptime} />
                 <Stat
-                    label={t('monitors.show.response')}
+                    label={t(isPush ? 'monitors.show.averageRun' : 'monitors.show.response')}
                     value={formatDuration(monitor.avg_response_ms)}
                     detail={
                         timings.p95_ms === null
@@ -301,7 +308,7 @@ export default function Show({
             <section className="mt-3 rounded-xl border bg-card">
                 <div className="p-5">
                     <div className="flex items-center justify-between gap-4">
-                        <h2 className="text-sm font-semibold">{t('monitors.show.responseTime')}</h2>
+                        <h2 className="text-sm font-semibold">{timeLabel}</h2>
                         <Segmented<Range>
                             label={t('monitors.show.range.label')}
                             value={range}
@@ -319,12 +326,14 @@ export default function Show({
                     <div className="mt-4">
                         <ResponseChart
                             buckets={monitor.buckets}
-                            label={t('monitors.show.responseTime')}
+                            label={timeLabel}
                             hovered={hovered}
                             onHover={setHovered}
                             selected={pinned}
                             onSelect={pick}
-                            threshold={monitor.degraded_after_ms}
+                            threshold={isPush ? null : monitor.degraded_after_ms}
+                            connected={isPush}
+                            empty={isPush ? t('monitors.show.noRunTimes') : undefined}
                         />
                         <UptimeBar
                             buckets={monitor.buckets}
@@ -345,6 +354,7 @@ export default function Show({
                         selected={selected}
                         buckets={monitor.buckets.slice(pinned[0], pinned[1] + 1)}
                         isStretch={hasStretch}
+                        isPush={isPush}
                         onClear={() => select(null)}
                     />
                 ) : (
@@ -369,6 +379,7 @@ export default function Show({
                     ) : (
                         <CheckList
                             results={results}
+                            isPush={isPush}
                             collapseRepeats
                             rowClassName={(result) =>
                                 cn(
@@ -423,12 +434,14 @@ function Selection({
     selected,
     buckets,
     isStretch,
+    isPush,
     onClear,
 }: {
     selected: SelectedBucket;
     buckets: Bucket[];
     /** More than one bucket: the list then stands in for the recent checks and gets their room. */
     isStretch: boolean;
+    isPush: boolean;
     onClear: () => void;
 }) {
     const bucket = combine(buckets);
@@ -479,7 +492,7 @@ function Selection({
                 </p>
             ) : (
                 <div className={cn('isolate overflow-y-auto border-t', isStretch ? 'max-h-[36rem]' : 'max-h-72')}>
-                    <CheckList results={results} isScrolling />
+                    <CheckList results={results} isScrolling isPush={isPush} />
                     {results.length >= SELECTED_LIMIT && bucket.checks > results.length && (
                         <p className="border-t px-5 py-2.5 text-xs text-subtle">
                             {t('monitors.show.selection.capped', { count: results.length })}
@@ -799,8 +812,8 @@ function Details({ monitor, settings }: { monitor: MonitorSummary; settings: Mon
                         </span>
                     </Detail>
                 )}
-                {monitor.kind === 'push' ? (
-                    <PushDetails monitor={monitor} settings={settings} />
+                {settings.push ? (
+                    <PushDetails monitor={monitor} settings={settings} push={settings.push} />
                 ) : (
                     <>
                         <Detail label={t('monitors.show.details.interval')}>
@@ -850,13 +863,20 @@ function Details({ monitor, settings }: { monitor: MonitorSummary; settings: Mon
 }
 
 /** When the job is expected, and what it takes to be alerted. */
-function PushDetails({ monitor, settings }: { monitor: MonitorSummary; settings: MonitorSettings }) {
+function PushDetails({
+    monitor,
+    settings,
+    push,
+}: {
+    monitor: MonitorSummary;
+    settings: MonitorSettings;
+    push: PushSettings;
+}) {
     return (
         <>
             <Detail label={t('monitors.show.details.expectedEvery')}>{formatInterval(monitor.interval_seconds)}</Detail>
-            {settings.grace_seconds !== null && (
-                <Detail label={t('monitors.show.details.grace')}>{formatInterval(settings.grace_seconds)}</Detail>
-            )}
+            <Detail label={t('monitors.show.details.grace')}>{formatInterval(push.grace_seconds)}</Detail>
+            <Detail label={t('monitors.show.details.maxRun')}>{formatInterval(push.max_run_seconds)}</Detail>
             <Detail label={t('monitors.show.details.alertAfter')}>
                 {settings.retries === 0
                     ? t('monitors.show.details.failures.one')
@@ -926,6 +946,24 @@ function Outage({ incident }: { incident: Incident }) {
                 </Link>
             </Button>
         </section>
+    );
+}
+
+/** What the page of a push monitor is waiting for: a job that runs now, or the next time it should. */
+function Expected({ push }: { push: PushSettings }) {
+    const at = push.run_started_at ?? push.expected_at;
+
+    if (!at) {
+        return null;
+    }
+
+    return (
+        <p className="mt-6 flex items-center gap-2 text-sm text-muted-foreground">
+            {push.run_started_at ? <Loader className="size-4 text-brand" /> : <Clock className="size-4" />}
+            <Time value={at}>
+                {(time) => t(push.run_started_at ? 'monitors.show.running' : 'monitors.show.expected', { time })}
+            </Time>
+        </p>
     );
 }
 

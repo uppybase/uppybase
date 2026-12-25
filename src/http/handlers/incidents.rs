@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::actions::incident_reports::can_close;
 use crate::actions::services::{self, ServiceRef};
 use crate::automations::events::EventType;
+use crate::http::handlers::monitors::readable_by;
 use crate::models::{
     AffectedService, AlertDelivery, ChannelKind, CheckResult, DeliveryKind, DeliveryStatus, Incident, IncidentMessage,
     Monitor, RecordedEvent, ReportedStatus, ServiceStatus, User,
@@ -263,7 +264,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut incident: Incide
             parent => parent(&incident).await?,
             affected => affected(&incident).await?,
             timeline => timeline(&incident, user.is_admin()).await?,
-            results,
+            results => readable_by(&user, results),
         },
     ))
 }

@@ -1,7 +1,7 @@
 import { router } from '@inertiajs/react';
-import { Check, Copy } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
+import { CopyField } from '@/components/copy-field';
 import { MonitorForm } from '@/components/monitor-form';
 import { Section } from '@/components/section';
 import {
@@ -106,26 +106,39 @@ export default function Edit({
 
 Edit.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
 
+/** Where the job reports to, with lines that can be pasted as they are. */
 function PushUrl({ url }: { url: string }) {
-    const [copied, setCopied] = useState(false);
-
-    async function copy() {
-        await navigator.clipboard.writeText(url);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-    }
+    const examples = [
+        { name: 'failures', code: `0 3 * * * /path/to/job.sh; curl -fsS -m 10 --retry 3 -o /dev/null ${url}/$?` },
+        {
+            name: 'output',
+            code: [
+                '/path/to/job.sh > /tmp/job.log 2>&1',
+                `tail -c 10000 /tmp/job.log | curl -fsS -m 10 --retry 3 -o /dev/null --data-binary @- ${url}/$?`,
+            ].join('; '),
+        },
+        {
+            name: 'start',
+            code: [
+                `curl -fsS -m 10 --retry 3 -o /dev/null ${url}/start`,
+                '/path/to/job.sh',
+                `curl -fsS -m 10 --retry 3 -o /dev/null ${url}/$?`,
+            ].join('\n'),
+        },
+    ] as const;
 
     return (
         <Section title={t('monitors.push.title')} description={t('monitors.push.description')}>
-            <div className="flex items-center gap-2">
-                <code className="min-w-0 flex-1 truncate rounded-md border bg-background px-3 py-2 font-mono text-sm">
-                    {url}
-                </code>
-                <Button variant="outline" onClick={() => void copy()}>
-                    {copied ? <Check /> : <Copy />}
-                    {t(copied ? 'monitors.push.copied' : 'monitors.push.copy')}
-                </Button>
-            </div>
+            <CopyField value={url} />
+            {examples.map(({ name, code }) => (
+                <div key={name} className="grid gap-2">
+                    <div className="grid gap-1">
+                        <h3 className="text-sm font-medium">{t(`monitors.push.${name}`)}</h3>
+                        <p className="text-sm text-muted-foreground">{t(`monitors.push.${name}Hint`)}</p>
+                    </div>
+                    <CopyField value={code} label={t('monitors.push.copy')} multiline />
+                </div>
+            ))}
         </Section>
     );
 }

@@ -118,14 +118,16 @@ export default function Show({ incident, service, parent, affected, timeline, re
                 <div className="flex flex-wrap items-center gap-2">
                     {isAdmin && isOpen && monitor && (
                         <>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={monitor.paused}
-                                onClick={() => checkNow(monitor)}
-                            >
-                                <RefreshCw /> {t('monitors.row.checkNow')}
-                            </Button>
+                            {monitor.kind !== 'push' && (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={monitor.paused}
+                                    onClick={() => checkNow(monitor)}
+                                >
+                                    <RefreshCw /> {t('monitors.row.checkNow')}
+                                </Button>
+                            )}
                             <Button variant="outline" size="sm" onClick={() => togglePause(monitor)}>
                                 {monitor.paused ? <Play /> : <Pause />}
                                 {t(monitor.paused ? 'monitors.row.resume' : 'monitors.row.pause')}
@@ -244,7 +246,11 @@ export default function Show({ incident, service, parent, affected, timeline, re
                         </p>
                     ) : (
                         // The checks outside the incident give its before and after, so they sit back a little.
-                        <CheckList results={results} rowClassName={(result) => cn(!isDuring(result) && 'opacity-60')} />
+                        <CheckList
+                            isPush={monitor?.kind === 'push'}
+                            results={results}
+                            rowClassName={(result) => cn(!isDuring(result) && 'opacity-60')}
+                        />
                     )}
                 </section>
             )}

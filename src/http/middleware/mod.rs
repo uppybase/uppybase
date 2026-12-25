@@ -1,5 +1,6 @@
 mod custom_domains;
 mod handle_inertia_requests;
+mod job_output;
 
 use laravel::auth::Auth;
 use laravel::http::{Method, Next, StatusCode, middleware};
@@ -8,10 +9,13 @@ use laravel::prelude::*;
 
 pub use custom_domains::{host_of, serve_custom_domains};
 pub use handle_inertia_requests::HandleInertiaRequests;
+pub use job_output::{JobOutput, read_job_output};
 
+use crate::actions::heartbeats::Report;
 use crate::actions::installation;
 use crate::actions::logs::Actor;
 use crate::actions::relay::{self, Passed};
+use crate::http::handlers::heartbeats::told;
 use crate::models::{ApiKey, User};
 
 /// Encrypts the pages kept in the browser history, so they cannot be read back after signing out.
@@ -114,9 +118,14 @@ pub async fn pass_on_after_a_move(request: Request, next: Next) -> laravel::Resu
     };
 
     if is_heartbeat {
-        let token = path.trim_start_matches("/api/push/");
+        let mut parts = path.trim_start_matches("/api/push/").splitn(2, '/');
+        let token = parts.next().unwrap_or_default();
+        let Some(report) = Report::named(parts.next()) else {
+            laravel::abort!(404);
+        };
+        let report = told(report, &request).await?;
 
-        return Ok(match relay::pass_on_heartbeat(&destination, token).await {
+        return Ok(match relay::pass_on_heartbeat(&destination, token, report).await {
             Passed::Recorded => Json(serde_json::json!({ "ok": true })).into_response(),
             Passed::Unknown => Err(laravel::abort(404))?,
             Passed::Lost => moved_and_unreachable(),

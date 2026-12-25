@@ -141,6 +141,81 @@ async fn a_heartbeat_that_reaches_the_old_server_is_passed_on_sealed(app: Applic
 }
 
 #[laravel::test]
+async fn a_failure_that_reaches_the_old_server_is_passed_on_as_a_failure(app: Application) -> laravel::Result<()> {
+    let _tools = postgres_tools();
+    let monitor = Monitor::factory().push().create().await?;
+    let token = monitor.push_token.clone().unwrap();
+    let code = left(&app).await?;
+    let keys = Keys::from_code(&code).unwrap();
+    let http = client::fake().with(
+        "192.0.2.10:8000/api/move/heartbeat",
+        client::response().body(keys.seal(br#"{"found":true}"#)),
+    );
+
+    app.post(format!("/api/push/{token}/3?msg=Disk%20full&ping=12"))
+        .body("no space left on device")
+        .await
+        .assert_ok();
+    app.get(format!("/api/push/{token}/start")).await.assert_ok();
+    app.get(format!("/api/push/{token}/filed")).await.assert_not_found();
+
+    let sent: Vec<Value> = http
+        .sent()
+        .iter()
+        .map(|sent| serde_json::from_slice(&keys.open(sent.body()).unwrap()).unwrap())
+        .collect();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(
+        sent[0],
+        json!({
+            "token": token,
+            "signal": "failed",
+            "exit_code": 3,
+            "message": "Disk full",
+            "took_ms": 12,
+            "output": "no space left on device",
+        })
+    );
+    assert_eq!(sent[1]["signal"], "started");
+    assert_eq!(CheckResult::query().count().await?, 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_failure_that_was_passed_on_counts_as_one(app: Application) -> laravel::Result<()> {
+    let _tools = postgres_tools();
+    let monitor = Monitor::factory().push().create().await?;
+    let token = monitor.push_token.clone().unwrap();
+    let code = arrived().await?;
+    let keys = Keys::from_code(&code).unwrap();
+
+    // A server that knows no signals sends just the token, for a job that succeeded.
+    for (heartbeat, found, status) in [
+        (json!({ "token": token }), true, MonitorStatus::Up),
+        (
+            json!({ "token": token, "signal": "failed", "exit_code": 3, "output": "no space" }),
+            true,
+            MonitorStatus::Down,
+        ),
+        // One that takes everything after the address for the token must hear that it does not exist.
+        (json!({ "token": format!("{token}/0") }), false, MonitorStatus::Down),
+    ] {
+        let response = signed(&app, "heartbeat", &code, keys.seal(heartbeat.to_string().as_bytes())).await;
+        response.assert_ok();
+        assert_eq!(opened(&response, &code)["found"], found);
+        assert_eq!(Monitor::find_or_fail(monitor.id).await?.status, status);
+    }
+    app.assert_database_has(
+        "check_results",
+        json!({ "message": "Reported a failure (exit code 3)", "response": "no space" }),
+    )
+    .await;
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_heartbeat_that_cannot_be_passed_on_fails_where_its_sender_sees_it(app: Application) -> laravel::Result<()> {
     let _tools = postgres_tools();
     let monitor = Monitor::factory().push().create().await?;

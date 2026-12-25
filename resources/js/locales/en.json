@@ -307,7 +307,10 @@
             "grace": "Grace period",
             "graceHint": "How late the job may be before that counts as a failure, up to 24 hours.",
             "alertAfter": "Alert after",
-            "alertAfterHint": "A missed heartbeat is a failure. With 1, the first one alerts.",
+            "alertAfterHint": "A missed heartbeat and a reported failure both count. With 1, the first one alerts.",
+            "running": "Jobs that also report their start",
+            "maxRun": "Maximum run time",
+            "maxRunHint": "A job that reported its start and is not done by then counts as failed. Leave empty to allow the grace period.",
             "failuresInARow": "failures in a row",
             "degradedAfter": "Slow above",
             "degradedAfterHint": "A passing check slower than this shows the monitor as degraded. Leave empty to never do that.",
@@ -317,9 +320,14 @@
         },
         "push": {
             "title": "Heartbeat URL",
-            "description": "Send a POST request to this URL after every successful run.",
-            "copy": "Copy",
-            "copied": "Copied"
+            "description": "Have your job call this URL after every successful run. Whoever knows it can report in, so keep it secret.",
+            "copy": "Copy the example",
+            "failures": "Report how it ended",
+            "failuresHint": "The exit code of your job goes at the end: 0 is a success, anything else alerts right away.",
+            "output": "Send its output along",
+            "outputHint": "The last 10 kB are kept with the run. Only admins can read them, and they are never part of an alert.",
+            "start": "Report the start as well",
+            "startHint": "Shows how long each run takes, and alerts when one does not finish."
         },
         "danger": {
             "pause": "Pause monitor",
@@ -347,6 +355,12 @@
             "recent": "Recent checks",
             "noResults": "No checks yet",
             "savedResponse": "Response",
+            "output": "Output",
+            "runTime": "Run time",
+            "averageRun": "Avg run time",
+            "noRunTimes": "No run times in this period. They appear once the job reports its start as well.",
+            "running": "Running since {time}",
+            "expected": "Next expected {time}",
             "noTimings": "No response times in this period",
             "range": {
                 "label": "Period",
@@ -357,7 +371,8 @@
             "columns": {
                 "time": "Time",
                 "result": "Result",
-                "response": "Response"
+                "response": "Response",
+                "runTime": "Run time"
             },
             "min": "Min: {duration}",
             "max": "Max: {duration}",
@@ -394,6 +409,7 @@
                 "retries": "Retries",
                 "expectedEvery": "Expected every",
                 "grace": "Grace period",
+                "maxRun": "Maximum run time",
                 "alertAfter": "Alerts after",
                 "failures": {
                     "one": "1 failure",

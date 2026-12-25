@@ -8,6 +8,15 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
         .alter("monitors", |table| {
             // The next moment a push monitor should hear from its job; `next_check_at` is when silence counts.
             table.timestamp("expected_at").nullable();
+            // Set while the job says it is running, and then `next_check_at` is when it should be done.
+            table.timestamp("run_started_at").nullable();
+        })
+        .await?;
+
+    // How long a job took. A backup of twenty minutes would make nonsense of the response times.
+    tx.schema()
+        .alter("check_results", |table| {
+            table.big_integer("run_ms").nullable();
         })
         .await?;
 
