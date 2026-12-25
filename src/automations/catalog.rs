@@ -38,6 +38,8 @@ pub enum NodeKind {
     NotifyAlerted,
     #[serde(rename = "action.remind")]
     Remind,
+    #[serde(rename = "action.notify_subscribers")]
+    NotifySubscribers,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -87,7 +89,7 @@ const NOTIFY_ENDS: &[Handle] = &[primary("next"), secondary("failed")];
 const DONE: &[Handle] = &[primary("done")];
 
 impl NodeKind {
-    pub const ALL: [NodeKind; 14] = [
+    pub const ALL: [NodeKind; 15] = [
         NodeKind::MonitorDown,
         NodeKind::MonitorUp,
         NodeKind::CertificateExpiring,
@@ -102,6 +104,7 @@ impl NodeKind {
         NodeKind::Notify,
         NodeKind::NotifyAlerted,
         NodeKind::Remind,
+        NodeKind::NotifySubscribers,
     ];
 
     /// The trigger that starts flows on an event.
@@ -138,6 +141,7 @@ impl NodeKind {
             NodeKind::Notify => "action.notify",
             NodeKind::NotifyAlerted => "action.notify_alerted",
             NodeKind::Remind => "action.remind",
+            NodeKind::NotifySubscribers => "action.notify_subscribers",
         }
     }
 
@@ -152,12 +156,19 @@ impl NodeKind {
             | NodeKind::ServiceDegraded
             | NodeKind::ServiceAtRisk => NodeCategory::Trigger,
             NodeKind::Condition | NodeKind::Delay | NodeKind::WaitForResolve => NodeCategory::Logic,
-            NodeKind::Notify | NodeKind::NotifyAlerted | NodeKind::Remind => NodeCategory::Action,
+            NodeKind::Notify | NodeKind::NotifyAlerted | NodeKind::Remind | NodeKind::NotifySubscribers => {
+                NodeCategory::Action
+            }
         }
     }
 
     pub fn is_trigger(self) -> bool {
         self.category() == NodeCategory::Trigger
+    }
+
+    /// Whether it tells the team something. Visitors who subscribed to a status page are not the team.
+    pub fn alerts_team(self) -> bool {
+        self.category() == NodeCategory::Action && self != NodeKind::NotifySubscribers
     }
 
     /// The event a trigger starts on.
@@ -191,7 +202,8 @@ impl NodeKind {
             | NodeKind::ServiceDegraded
             | NodeKind::ServiceAtRisk
             | NodeKind::Delay
-            | NodeKind::NotifyAlerted => NEXT,
+            | NodeKind::NotifyAlerted
+            | NodeKind::NotifySubscribers => NEXT,
             NodeKind::Condition => BRANCHES,
             NodeKind::WaitForResolve => WAIT_ENDS,
             NodeKind::Notify => NOTIFY_ENDS,
@@ -221,6 +233,8 @@ impl NodeKind {
                 NodeKind::ServiceDegraded,
                 NodeKind::ServiceAtRisk,
             ]),
+            // Pages tell subscribers of outages. The recovery follows by itself.
+            NodeKind::NotifySubscribers => Some(&[NodeKind::MonitorDown, NodeKind::ServiceDown]),
             _ => None,
         }
     }
@@ -248,6 +262,7 @@ impl NodeKind {
             NodeKind::WaitForResolve => json!({ "timeout_seconds": 900 }),
             NodeKind::Notify => json!({ "targets": { "kind": "monitor_channels" }, "message": null }),
             NodeKind::NotifyAlerted => json!({ "message": null }),
+            NodeKind::NotifySubscribers => json!({}),
             NodeKind::Remind => json!({
                 "targets": { "kind": "monitor_channels" },
                 "interval_seconds": 1800,
@@ -294,6 +309,7 @@ impl NodeKind {
             NodeKind::Notify => Config::Notify(read::<Notify>(config)?),
             NodeKind::NotifyAlerted => Config::NotifyAlerted(read::<NotifyAlerted>(config)?),
             NodeKind::Remind => Config::Remind(read::<Remind>(config)?),
+            NodeKind::NotifySubscribers => Config::NotifySubscribers,
         })
     }
 

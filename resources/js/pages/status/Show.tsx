@@ -1,8 +1,9 @@
-import { Head } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import { useTimePreferences } from '@/hooks/use-time-preferences';
 import { CircleAlert, CircleCheck, CircleHelp, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react';
 
 import { announcementLevels } from '@/components/announcements';
+import { GetUpdates } from '@/components/get-updates';
 import { Logo } from '@/components/logo';
 import { ServiceDaysBar } from '@/components/service-days-bar';
 import { ServiceStatusDot } from '@/components/service-status';
@@ -26,6 +27,8 @@ interface Props {
         logo_url: string | null;
         theme: PageTheme;
         footer_text: string | null;
+        /** Whether visitors can leave an email address. */
+        can_subscribe: boolean;
     };
     status: PublicStatus;
 }
@@ -60,6 +63,8 @@ export default function Show({ page, status }: Props) {
     useTimePreferences();
     useForcedTheme(page.theme === 'auto' ? null : page.theme);
 
+    // The page is at the root of its own domain and under /status/ everywhere else...
+    const address = usePage().url.split('?')[0].replace(/\/$/, '');
     const banner = banners[status.overall];
     const Icon = banner.icon;
     const affected = [
@@ -87,7 +92,10 @@ export default function Show({ page, status }: Props) {
                         {page.description && <p className="mt-1 text-muted-foreground">{page.description}</p>}
                     </div>
                 </div>
-                {page.theme === 'auto' && <ThemeToggle />}
+                <div className="flex shrink-0 items-center gap-2">
+                    <GetUpdates address={address} canSubscribe={page.can_subscribe} />
+                    {page.theme === 'auto' && <ThemeToggle />}
+                </div>
             </header>
 
             <div className={cn('mt-8 flex items-center gap-3 rounded-xl border px-5 py-4', banner.className)}>

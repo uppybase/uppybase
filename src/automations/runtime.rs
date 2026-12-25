@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use crate::actions::alerts::{Alert, Outage, ServiceNews};
 use crate::actions::logs::{self, Event};
 use crate::actions::maintenance::{self, Maintenance};
-use crate::actions::services;
+use crate::actions::{page_outages, page_subscribers, services};
 use crate::automations::effects::{self, Occurrence, Purpose};
 use crate::automations::events::{self, EventType, Payload};
 use crate::automations::graph::{
@@ -221,6 +221,7 @@ enum Work<'a> {
     AwaitResolve,
     StopWaiting(Option<Signal>),
     Announce(&'a Notify, u32),
+    TellSubscribers(u32),
     FollowUp(&'a NotifyAlerted),
     StartReminding(&'a Remind),
     RemindAgain(&'a Remind, u32),
@@ -239,6 +240,7 @@ fn work<'a>(at: &'a At<'a>, work: Work<'a>) -> BoxFuture<'a, laravel::Result<Out
         Work::AwaitResolve => Box::pin(await_resolve(at)),
         Work::StopWaiting(signal) => Box::pin(stop_waiting(at, signal)),
         Work::Announce(notify, round) => Box::pin(announce(at, notify, round)),
+        Work::TellSubscribers(round) => Box::pin(tell_subscribers(at, round)),
         Work::FollowUp(notify) => Box::pin(follow_up(at, notify)),
         Work::StartReminding(remind) => Box::pin(start_reminding(at, remind)),
         Work::RemindAgain(remind, round) => Box::pin(remind_again(at, remind, round)),
@@ -288,8 +290,12 @@ async fn visit(driver: &Driver<'_>, at: &At<'_>, steps: &mut usize) -> laravel::
                 .step(format!("{id}:left"), work(at, Work::StopWaiting(signal)))
                 .await
         }
-        Ok(Config::Notify(notify)) => {
-            let mut outcome = driver.step(id.to_owned(), work(at, Work::Announce(notify, 0))).await?;
+        Ok(config @ (Config::Notify(_) | Config::NotifySubscribers)) => {
+            let look = |round| match config {
+                Config::Notify(notify) => Work::Announce(notify, round),
+                _ => Work::TellSubscribers(round),
+            };
+            let mut outcome = driver.step(id.to_owned(), work(at, look(0))).await?;
             let mut round = 0;
 
             // Postponed while the monitor is left alone: it looks again when that should be over...
@@ -297,9 +303,7 @@ async fn visit(driver: &Driver<'_>, at: &At<'_>, steps: &mut usize) -> laravel::
                 round += 1;
                 driver.sleep(&format!("{id}#{round}"), seconds).await?;
 
-                outcome = driver
-                    .step(format!("{id}#{round}"), work(at, Work::Announce(notify, round)))
-                    .await?;
+                outcome = driver.step(format!("{id}#{round}"), work(at, look(round))).await?;
             }
 
             Ok(outcome)
@@ -805,37 +809,7 @@ async fn announce(at: &At<'_>, notify: &Notify, round: u32) -> laravel::Result<O
         }
 
         if let Some(quiet) = quiet {
-            if round >= MAX_POSTPONEMENTS {
-                return leave(
-                    &scene.run,
-                    at,
-                    StepStatus::Skipped,
-                    "next",
-                    Some(json!({ "reason": "quiet" })),
-                )
-                .await;
-            }
-
-            let output = json!({ "postponed_until": quiet.until, "reason": quiet.reason });
-            write_step(
-                &scene.run,
-                &at.node.id,
-                &at.node.id,
-                StepStatus::Waiting,
-                None,
-                Some(output),
-                None,
-            )
-            .await?;
-            update!(scene.run {
-                status: RunStatus::Waiting,
-                waiting_for: Some(at.node.id.clone()),
-            })
-            .await?;
-
-            return Ok(Outcome::Parked {
-                seconds: quiet.seconds(),
-            });
+            return postpone(&mut scene, at, &quiet, round).await;
         }
 
         let channels = effects::channels(&notify.targets, &scene.subject).await?;
@@ -865,6 +839,127 @@ async fn announce(at: &At<'_>, notify: &Notify, round: u32) -> laravel::Result<O
 
         leave(&scene.run, at, StepStatus::Succeeded, "next", Some(output)).await
     })
+    .await
+}
+
+/// Keeps what a node has to say for when its subject is no longer left alone.
+async fn postpone(scene: &mut Scene, at: &At<'_>, quiet: &Quiet, round: u32) -> laravel::Result<Outcome> {
+    if round >= MAX_POSTPONEMENTS {
+        return skip(scene, at, "quiet").await;
+    }
+
+    let output = json!({ "postponed_until": quiet.until, "reason": quiet.reason });
+    write_step(
+        &scene.run,
+        &at.node.id,
+        &at.node.id,
+        StepStatus::Waiting,
+        None,
+        Some(output),
+        None,
+    )
+    .await?;
+    update!(scene.run {
+        status: RunStatus::Waiting,
+        waiting_for: Some(at.node.id.clone()),
+    })
+    .await?;
+
+    Ok(Outcome::Parked {
+        seconds: quiet.seconds(),
+    })
+}
+
+/// Has the status pages that show the outage email their subscribers. They bundle it with what else goes down, so
+/// nothing leaves from here.
+async fn tell_subscribers(at: &At<'_>, round: u32) -> laravel::Result<Outcome> {
+    db::transaction(async |_| {
+        let Some(mut scene) = Scene::open(at, false).await? else {
+            return Ok(Outcome::Ended);
+        };
+
+        if let Some(recorded) = recorded(&scene.run, &at.node.id).await? {
+            return Ok(recorded);
+        }
+
+        if round > 0 {
+            unpark(&mut scene.run).await?;
+        }
+
+        if at.past_resolve || scene.is_resolved {
+            return skip(&scene, at, "resolved").await;
+        }
+
+        if scene.run.mode == RunMode::Test {
+            let mut names = Vec::new();
+            for page in page_outages::covering(&concerned(&scene).await?).await? {
+                let count = page_subscribers::count(&page).await?;
+                names.push(format!("{} ({count})", page.name));
+            }
+
+            return leave(
+                &scene.run,
+                at,
+                StepStatus::Succeeded,
+                "next",
+                Some(json!({ "would_email": names })),
+            )
+            .await;
+        }
+
+        if let Some(quiet) = Quiet::of(&scene.subject, at.plan.event).await? {
+            return postpone(&mut scene, at, &quiet, round).await;
+        }
+
+        let pages = page_outages::open(&concerned(&scene).await?).await?;
+        if pages.is_empty() {
+            return skip(&scene, at, "no_pages").await;
+        }
+
+        let names: Vec<&str> = pages.iter().map(|page| page.name.as_str()).collect();
+
+        leave(
+            &scene.run,
+            at,
+            StepStatus::Succeeded,
+            "next",
+            Some(json!({ "pages": names })),
+        )
+        .await
+    })
+    .await
+}
+
+/// What the outage is about: its monitor, or its service and those it took down with it. Nothing is said about a
+/// service that is muted, whatever dragged it along.
+async fn concerned(scene: &Scene) -> laravel::Result<Vec<Uuid>> {
+    let Subject::Service(service) = &scene.subject else {
+        return Ok(vec![scene.subject.id()]);
+    };
+    let mut ids = vec![service.id];
+    ids.extend(
+        Payload::of(&scene.event)
+            .service
+            .into_iter()
+            .flat_map(|service| service.affected)
+            .filter(|affected| affected.status == ServiceStatus::Down)
+            .map(|affected| affected.id),
+    );
+
+    Service::query()
+        .filter(Service::id.is_in(ids) & Service::muted_at.is_null())
+        .pluck(Service::id)
+        .await
+}
+
+async fn skip(scene: &Scene, at: &At<'_>, reason: &str) -> laravel::Result<Outcome> {
+    leave(
+        &scene.run,
+        at,
+        StepStatus::Skipped,
+        "next",
+        Some(json!({ "reason": reason })),
+    )
     .await
 }
 
@@ -1394,6 +1489,11 @@ async fn warn_if_silent(run: &FlowRun, error: &str) -> laravel::Result<()> {
     else {
         return Ok(());
     };
+    // One that only emails subscribers was never going to alert the team.
+    let version = FlowVersion::find(run.flow_version_id).await?;
+    if version.is_some_and(|version| !version.graph.alerts_team()) {
+        return Ok(());
+    }
 
     if event.kind != EventType::MonitorDown.name() {
         return Ok(());

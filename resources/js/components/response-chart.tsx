@@ -223,7 +223,7 @@ export function ResponseChart({
             )}
 
             {!hasTimings && (
-                <p className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-muted-foreground">
+                <p className="pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-muted-foreground">
                     {empty}
                 </p>
             )}

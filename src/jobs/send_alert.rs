@@ -2,9 +2,9 @@ use laravel::model::{create, update};
 use laravel::queue::{Attempt, Queueable, job};
 use laravel::str::Uuid;
 
-use crate::actions::alerts::{self, Alert};
-use crate::actions::installation;
+use crate::actions::alerts::Alert;
 use crate::actions::logs::{self, Event};
+use crate::actions::{deliveries, installation};
 use crate::automations::limits::Limits;
 use crate::automations::notices;
 use crate::mail::Fallback;
@@ -42,7 +42,7 @@ impl SendAlert {
             return self.forget().await;
         }
 
-        let Err(error) = alerts::deliver(&channel, &self.alert).await else {
+        let Err(error) = deliveries::deliver(&channel, &self.alert, self.delivery_id).await else {
             // The alert is out, so failing the job over its record would only send it a second time.
             if let Err(error) = self.finish(&channel, None).await {
                 laravel::report(error);
@@ -50,6 +50,9 @@ impl SendAlert {
 
             return Ok(());
         };
+
+        // The queue logs the error and keeps it with the failed job, so the secrets come out before it gets there...
+        let error = laravel::Error::msg(deliveries::explain(&channel, &error));
 
         if i64::from(attempt.number()) < i64::from(channel.retry_attempts) {
             return Err(error);
@@ -223,7 +226,7 @@ impl SendAlert {
 
     /// Logs how the alert ended, and keeps that on its record.
     async fn finish(&self, channel: &NotificationChannel, error: Option<&laravel::Error>) -> laravel::Result<()> {
-        let error = alerts::record(channel, &self.alert, error).await?;
+        let error = deliveries::record(channel, &self.alert, error).await?;
         let status = match error {
             Some(_) => DeliveryStatus::Failed,
             None => DeliveryStatus::Sent,

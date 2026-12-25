@@ -1,0 +1,15 @@
+{% extends "mail.page-layout" %}
+{% import "mail.components" as ui %}
+
+{% block title %}Confirm your subscription to {{ page }}{% endblock %}
+
+{% block preheader %}One click and you get the news of {{ page }} by email.{% endblock %}
+
+{% block content %}
+{{ ui.headline("Confirm your subscription") }}
+{% call ui.lead() %}Someone asked to get the news of {{ page }} at this address. If that was you, confirm it on the next page.{% endcall %}
+{{ ui.action("Confirm subscription", url) }}
+{% call ui.note() %}If it wasn't you, ignore this email. Without a confirmation the address is forgotten within two days.{% endcall %}
+{% endblock %}
+
+{% block reason %}You're getting this because someone entered this address on the page.{% endblock %}

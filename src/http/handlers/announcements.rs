@@ -14,6 +14,8 @@ pub struct AnnouncementForm {
     body: Option<String>,
     level: Option<AnnouncementLevel>,
     resolved: Option<bool>,
+    #[serde(default)]
+    notify_subscribers: bool,
 }
 
 pub async fn store(status_page: StatusPage, Valid(form): Valid<AnnouncementForm>) -> laravel::Result<Redirect> {
@@ -56,6 +58,7 @@ impl AnnouncementForm {
             body: self.body,
             level: self.level,
             resolved: self.resolved,
+            notify_subscribers: self.notify_subscribers,
         }
     }
 }

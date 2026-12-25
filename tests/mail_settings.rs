@@ -520,7 +520,30 @@ async fn mailersend_receives_the_email(_app: Application) -> laravel::Result<()>
             && data["subject"] == "API is down"
             && data["text"] == "API is down"
             && data["html"] == "<p>API is down</p>"
+            && data["headers"] == json!([{ "name": "X-Uppy-Monitor", "value": "api" }])
     });
+
+    Ok(())
+}
+
+/// Only its larger plans take headers.
+#[laravel::test]
+async fn mailersend_gets_the_email_without_headers_when_it_refuses_them(_app: Application) -> laravel::Result<()> {
+    let http = client::fake().with(
+        "*",
+        client::sequence()
+            .push(
+                client::response()
+                    .status(422)
+                    .json(json!({ "message": "Headers need another plan." })),
+            )
+            .push(client::response().status(202)),
+    );
+
+    MailerSendTransport { key: "mlsn.key".into() }.send(&email()?).await?;
+
+    http.assert_sent_count(2);
+    http.assert_sent(|request| request.data().get("headers").is_none() && request.data()["subject"] == "API is down");
 
     Ok(())
 }

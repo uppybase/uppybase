@@ -2,7 +2,7 @@ use laravel::db::{self, values};
 use laravel::str::Uuid;
 use laravel::workflow;
 
-use crate::actions::services;
+use crate::actions::{page_outages, services};
 use crate::automations::catalog::NodeKind;
 use crate::automations::events::{EventType, Payload};
 use crate::automations::graph::Graph;
@@ -40,13 +40,21 @@ pub async fn match_flows(event: &RecordedEvent) -> laravel::Result<()> {
         return Ok(());
     };
 
-    let triggers = match &subject {
+    let mut triggers = match &subject {
         Subject::Monitor(monitor) => triggers_for(event_type, monitor).await?,
         Subject::Service(service) => triggers_for_service(event_type, service, event).await?,
     };
+    // A flow that only emails subscribers does not alert the team, so it never makes an outage one that was heard of...
+    let alerting = that_alert_the_team(&triggers).await?;
+    let alerts_team = |trigger: &FlowTrigger| alerting.contains(&trigger.flow_version_id);
+
+    // ...and while no status page emails outages, it would only fill the list of runs.
+    if !triggers.iter().all(alerts_team) && page_outages::automatic_pages().await?.is_empty() {
+        triggers.retain(alerts_team);
+    }
 
     // A monitor that recovered before this ran needs no warning that nobody heard of the outage...
-    if triggers.is_empty() && event_type == EventType::MonitorDown && subject.is_down() {
+    if !triggers.iter().any(alerts_team) && event_type == EventType::MonitorDown && subject.is_down() {
         notices::nobody_alerted(event, "no enabled automation covers this monitor.").await;
     }
 
@@ -61,6 +69,7 @@ pub async fn match_flows(event: &RecordedEvent) -> laravel::Result<()> {
         seen.push(trigger.flow_id);
 
         match start(event, trigger).await? {
+            _ if !alerts_team(trigger) => {}
             Some(run) => turned_away.push(run),
             None => started += 1,
         }
@@ -86,7 +95,7 @@ pub async fn match_flows(event: &RecordedEvent) -> laravel::Result<()> {
 
 /// The triggers for this event whose scope takes the monitor in: all monitors, the monitor itself,
 /// its group, its environment, one of its tags or the service it plays a role in.
-pub async fn triggers_for(event: EventType, monitor: &Monitor) -> laravel::Result<Vec<FlowTrigger>> {
+async fn triggers_for(event: EventType, monitor: &Monitor) -> laravel::Result<Vec<FlowTrigger>> {
     let tags: Vec<Uuid> = monitor.tags().query().pluck(Tag::id).await?;
     let service = services::of_monitor(monitor.id).await?;
     let scoped = |kind: &'static str, id: Option<Uuid>| {
@@ -106,6 +115,27 @@ pub async fn triggers_for(event: EventType, monitor: &Monitor) -> laravel::Resul
     .collect();
 
     listening(event, scopes).await
+}
+
+/// The same, without the flows that tell only visitors.
+pub async fn alerting_triggers_for(event: EventType, monitor: &Monitor) -> laravel::Result<Vec<FlowTrigger>> {
+    let mut triggers = triggers_for(event, monitor).await?;
+    let alerting = that_alert_the_team(&triggers).await?;
+    triggers.retain(|trigger| alerting.contains(&trigger.flow_version_id));
+
+    Ok(triggers)
+}
+
+/// The ids of the flow versions among these from which the team hears something.
+async fn that_alert_the_team(triggers: &[FlowTrigger]) -> laravel::Result<Vec<Uuid>> {
+    let ids: Vec<Uuid> = triggers.iter().map(|trigger| trigger.flow_version_id).collect();
+
+    Ok(FlowVersion::find_many(ids)
+        .await?
+        .into_iter()
+        .filter(|version| version.graph.alerts_team())
+        .map(|version| version.id)
+        .collect())
 }
 
 /// The triggers whose scope takes in the service, or one that suffers from it: whoever watches the webshop wants to
@@ -155,7 +185,10 @@ pub async fn silent_monitors() -> laravel::Result<Vec<Monitor>> {
     let mut silent = Vec::new();
 
     for monitor in monitors {
-        if triggers_for(EventType::MonitorDown, &monitor).await?.is_empty() {
+        if alerting_triggers_for(EventType::MonitorDown, &monitor)
+            .await?
+            .is_empty()
+        {
             silent.push(monitor);
         }
     }

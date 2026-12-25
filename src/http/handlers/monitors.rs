@@ -341,7 +341,7 @@ pub fn readable_by(user: &User, results: Vec<CheckResult>) -> Vec<CheckResult> {
 /// the monitor's own, which those automations may alert. `names_channels` tells whether one of them alerts
 /// channels of its own choice, so an outage is heard of even when the monitor has none.
 async fn alerting(monitor: &Monitor) -> laravel::Result<Value> {
-    let flow_ids: Vec<Uuid> = matching::triggers_for(EventType::MonitorDown, monitor)
+    let flow_ids: Vec<Uuid> = matching::alerting_triggers_for(EventType::MonitorDown, monitor)
         .await?
         .iter()
         .map(|trigger| trigger.flow_id)

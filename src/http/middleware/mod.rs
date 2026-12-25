@@ -16,6 +16,7 @@ use crate::actions::installation;
 use crate::actions::logs::Actor;
 use crate::actions::relay::{self, Passed};
 use crate::http::handlers::heartbeats::told;
+use crate::http::handlers::subscriptions;
 use crate::models::{ApiKey, User};
 
 /// Encrypts the pages kept in the browser history, so they cannot be read back after signing out.
@@ -101,11 +102,16 @@ pub async fn wait_out_a_copy(request: Request, next: Next) -> laravel::Result<Re
 /// It runs after the custom domains, so a page on its own domain is passed on too.
 #[middleware]
 pub async fn pass_on_after_a_move(request: Request, next: Next) -> laravel::Result<Response> {
-    let path = request.path().to_owned();
+    // `Request::uri` is what the visitor asked for: `/` on a custom domain, which only the route turns into a page.
+    let request = request.into_http();
+    let route = request.uri().clone();
+    let request = Request::from_http(request);
+
+    let path = route.path().to_owned();
     let is_read = matches!(*request.method(), Method::GET | Method::HEAD);
     let is_heartbeat = path.starts_with("/api/push/");
     let is_api = path.starts_with("/api/v1/");
-    let is_page = is_read && path.starts_with("/status/");
+    let is_page = is_read && path.starts_with("/status/") && !relay::climbs(&path);
 
     // A page the other server asked for on behalf of a visitor is answered here, whatever the addresses say.
     let is_passed_on = request.header(relay::PASSED_ON).is_some();
@@ -141,13 +147,16 @@ pub async fn pass_on_after_a_move(request: Request, next: Next) -> laravel::Resu
         .into_response());
     }
 
-    let Ok(page) = relay::page(&destination, &request).await else {
+    let Ok(page) = relay::page(&destination, &request, &route).await else {
         return Ok(moved_and_unreachable());
     };
     let status = StatusCode::from_u16(page.status).unwrap_or(StatusCode::BAD_GATEWAY);
     let mut headers = vec![("Content-Type", page.content_type), ("Vary", "X-Inertia".to_owned())];
     if page.is_inertia {
         headers.push(("X-Inertia", "true".to_owned()));
+    }
+    if relay::is_private(&path) {
+        headers.extend(subscriptions::PRIVATE.map(|(name, value)| (name, value.to_owned())));
     }
     // The new server asks for a full reload when its assets differ; that reload must come back here.
     if status == StatusCode::CONFLICT {

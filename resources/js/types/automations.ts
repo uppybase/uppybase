@@ -25,7 +25,7 @@ export type ServiceTriggerType =
 
 export type LogicType = 'logic.condition' | 'logic.delay' | 'logic.wait_for_resolve';
 
-export type ActionType = 'action.notify' | 'action.notify_alerted' | 'action.remind';
+export type ActionType = 'action.notify' | 'action.notify_alerted' | 'action.remind' | 'action.notify_subscribers';
 
 export type NodeType = TriggerType | LogicType | ActionType;
 
@@ -92,6 +92,8 @@ export interface NodeConfigs {
         max_times: number | null;
         message: MessageOverride | null;
     };
+    /** The status pages that show the outage email their subscribers; the page decides what is said. */
+    'action.notify_subscribers': Record<string, never>;
 }
 
 export interface GraphNode<T extends NodeType = NodeType> {

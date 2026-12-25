@@ -31,9 +31,11 @@ interface Props {
     timeline: TimelineStep[];
     /** The monitor's checks from shortly before the incident to shortly after it, newest first. */
     results: CheckResult[];
+    /** How many subscribers of status pages an email about the service would reach. */
+    reach: number;
 }
 
-export default function Show({ incident, service, parent, affected, timeline, results }: Props) {
+export default function Show({ incident, service, parent, affected, timeline, results, reach }: Props) {
     useLive(['incident', 'parent', 'affected', 'timeline', 'results']);
     const isAdmin = useIsAdmin();
     const { monitor } = incident;
@@ -232,7 +234,7 @@ export default function Show({ incident, service, parent, affected, timeline, re
 
             <Timeline incident={incident} steps={timeline} canWrite={isAdmin} />
 
-            {isAdmin && isOpen && incident.service && <IncidentUpdateForm incidentId={incident.id} />}
+            {isAdmin && isOpen && incident.service && <IncidentUpdateForm incidentId={incident.id} reach={reach} />}
 
             {monitor && (
                 <section className="mt-3 rounded-xl border bg-card">

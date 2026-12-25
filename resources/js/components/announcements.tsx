@@ -3,6 +3,7 @@ import { CircleAlert, Info, TriangleAlert, type LucideIcon } from 'lucide-react'
 import { useState, type FormEvent } from 'react';
 
 import { Field } from '@/components/field';
+import { NotifySubscribers } from '@/components/notify-subscribers';
 import { Section } from '@/components/section';
 import { Segmented } from '@/components/segmented';
 import { TextAreaField } from '@/components/text-area-field';
@@ -38,10 +39,12 @@ const levels = (['info', 'warning', 'critical'] as const).map((value) => ({
 interface Props {
     pageId: string;
     announcements: Announcement[];
+    /** How many people an email about an announcement would reach. */
+    reach: number;
 }
 
 /** What the team tells visitors of one status page, managed next to the page's own settings. */
-export function Announcements({ pageId, announcements }: Props) {
+export function Announcements({ pageId, announcements, reach }: Props) {
     const [editing, setEditing] = useState<string | null>(null);
     const url = `/status-pages/${pageId}/announcements`;
 
@@ -69,6 +72,7 @@ export function Announcements({ pageId, announcements }: Props) {
                                     <AnnouncementForm
                                         url={`${url}/${announcement.id}`}
                                         announcement={announcement}
+                                        reach={announcement.resolved_at ? 0 : reach}
                                         onDone={() => setEditing(null)}
                                     />
                                 </li>
@@ -132,7 +136,7 @@ export function Announcements({ pageId, announcements }: Props) {
 
             <div className="grid gap-3 rounded-lg border bg-background p-4">
                 <h3 className="text-sm font-medium">{t('statusPages.announcements.new')}</h3>
-                <AnnouncementForm url={url} />
+                <AnnouncementForm url={url} reach={reach} />
             </div>
         </Section>
     );
@@ -142,14 +146,17 @@ interface FormData {
     title: string;
     body: string;
     level: AnnouncementLevel;
+    notify_subscribers: boolean;
 }
 
 function AnnouncementForm({
     url,
     announcement,
+    reach,
     onDone,
 }: {
     url: string;
+    reach: number;
     announcement?: Announcement;
     onDone?: () => void;
 }) {
@@ -157,6 +164,7 @@ function AnnouncementForm({
         title: announcement?.title ?? '',
         body: announcement?.body ?? '',
         level: announcement?.level ?? 'info',
+        notify_subscribers: false,
     });
     const { data, errors } = form;
     // Both forms can be on the page at once, so their fields need ids of their own...
@@ -191,6 +199,13 @@ function AnnouncementForm({
                 rows={3}
                 onChange={(event) => form.setData('body', event.target.value)}
             />
+            {reach > 0 && (
+                <NotifySubscribers
+                    count={reach}
+                    checked={data.notify_subscribers}
+                    onChange={(checked) => form.setData('notify_subscribers', checked)}
+                />
+            )}
             <div className="flex flex-wrap items-end justify-between gap-3">
                 <div className="grid gap-2">
                     <Label>{t('statusPages.announcements.level')}</Label>

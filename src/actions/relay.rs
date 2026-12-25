@@ -5,6 +5,7 @@
 use std::time::Instant;
 
 use hickory_resolver::Resolver;
+use laravel::axum::http::Uri;
 use laravel::cache;
 use laravel::http::client;
 use laravel::model::update;
@@ -175,13 +176,63 @@ pub struct Page {
     pub body: String,
 }
 
+impl Page {
+    /// Gives the page the address its visitor asked for. The browser takes over the URL in the page
+    /// and refreshes it from there, and `/status/{slug}` does not exist on a custom domain.
+    fn shown_at(mut self, address: &str) -> Self {
+        const DATA: &str = r#"type="application/json">"#;
+
+        let data = if self.is_inertia {
+            Some(0..self.body.len())
+        } else {
+            self.body.find(DATA).and_then(|at| {
+                let start = at + DATA.len();
+                let length = self.body[start..].find("</script>")?;
+
+                Some(start..start + length)
+            })
+        };
+
+        if let Some(data) = data
+            && let Ok(mut page) = serde_json::from_str::<Value>(&self.body[data.clone()])
+            && page["url"].is_string()
+        {
+            page["url"] = address.into();
+            // Escaped as Inertia does, so nothing in the page can end the script it is in.
+            self.body.replace_range(data, &page.to_string().replace('<', "\\u003c"));
+        }
+
+        self
+    }
+}
+
+/// Whether a path has dots that lead out of it once the address it is asked for at is resolved.
+pub fn climbs(path: &str) -> bool {
+    path.split(['/', '\\'])
+        .any(|part| matches!(part.to_ascii_lowercase().replace("%2e", ".").as_str(), "." | ".."))
+}
+
+/// Whether a path is about one subscriber, whose address and choices are nobody else's business.
+pub fn is_private(path: &str) -> bool {
+    path.contains("/subscription/")
+}
+
 /// Fetches a status page or badge from the new server, so visitors who still reach this one see
-/// what is true now. These pages are public, so they are fetched as any visitor would.
-pub async fn page(destination: &Destination, request: &Request) -> laravel::Result<Page> {
-    let path = request
-        .uri()
+/// what is true now. These pages are public, so they are fetched as any visitor would. The route
+/// is where the page lives on the new server, also when the visitor asked for it on its own domain.
+pub async fn page(destination: &Destination, request: &Request, route: &Uri) -> laravel::Result<Page> {
+    let page = fetch(destination, request, route).await?;
+
+    Ok(match request.uri().path_and_query() {
+        Some(asked) if request.uri() != route => page.shown_at(asked.as_str()),
+        _ => page,
+    })
+}
+
+async fn fetch(destination: &Destination, request: &Request, route: &Uri) -> laravel::Result<Page> {
+    let path = route
         .path_and_query()
-        .map_or_else(|| request.path().to_owned(), |path| path.as_str().to_owned());
+        .map_or_else(|| route.path().to_owned(), |path| path.as_str().to_owned());
     let headers: Vec<(&str, String)> = INERTIA_HEADERS
         .iter()
         .filter_map(|name| Some((*name, request.header(*name)?.to_owned())))
@@ -191,7 +242,10 @@ pub async fn page(destination: &Destination, request: &Request) -> laravel::Resu
         hex::encode(Sha256::digest(format!("{path}\n{headers:?}").as_bytes()))
     );
 
-    if let Some(page) = cache::get::<Page>(&key).await? {
+    // What someone did to their own subscription has to show at once too.
+    let is_shared = !is_private(route.path());
+
+    if is_shared && let Some(page) = cache::get::<Page>(&key).await? {
         return Ok(page);
     }
 
@@ -213,7 +267,7 @@ pub async fn page(destination: &Destination, request: &Request) -> laravel::Resu
         body: String::from_utf8_lossy(response.bytes()).into_owned(),
     };
 
-    if page.status == 200 {
+    if is_shared && page.status == 200 {
         cache::put(&key, &page, PAGE_SECONDS.seconds()).await?;
     }
 

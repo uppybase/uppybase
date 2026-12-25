@@ -293,7 +293,21 @@ export interface MonitorSettings {
     created_at: string;
 }
 
-export type ChannelKind = 'email' | 'slack' | 'discord' | 'telegram' | 'teams' | 'ntfy' | 'pagerduty' | 'webhook';
+export type ChannelKind =
+    | 'email'
+    | 'slack'
+    | 'discord'
+    | 'telegram'
+    | 'teams'
+    | 'ntfy'
+    | 'pagerduty'
+    | 'webhook'
+    | 'gotify'
+    | 'mattermost'
+    | 'google_chat'
+    | 'pushover'
+    | 'matrix'
+    | 'apprise';
 
 /** At most `count` alerts per `window_seconds` on one channel; the rest are held and summed up once the window ends. */
 export interface ChannelRateLimit {
@@ -327,6 +341,16 @@ export interface ChannelFormData {
     topic?: string | null;
     access_token?: string | null;
     routing_key?: string | null;
+    user_key?: string | null;
+    device?: string | null;
+    /** Whether Pushover repeats an outage until someone confirms it. */
+    emergency?: boolean;
+    homeserver?: string | null;
+    room_id?: string | null;
+    config_key?: string | null;
+    tags?: string | null;
+    username?: string | null;
+    password?: string | null;
     rate_limit: ChannelRateLimit | null;
     retry_attempts: number;
     /** Where an alert goes when this channel could not deliver it. */
@@ -374,6 +398,27 @@ export interface StatusPageFormData {
     logo_url: string | null;
     theme: PageTheme;
     footer_text: string | null;
+    subscriptions_enabled: boolean;
+    outage_mails_enabled: boolean;
+}
+
+export interface PageSubscriber {
+    id: string;
+    email: string;
+    confirmed_at: string | null;
+    created_at: string;
+}
+
+/** Something sent to the subscribers of a status page, with how that went. */
+export interface PageMailing {
+    id: string;
+    kind: 'announcement' | 'update' | 'outage' | 'recovery';
+    subject: string;
+    recipients: number;
+    sent: number;
+    failed: number;
+    waiting: number;
+    created_at: string;
 }
 
 /** A service on a status page, with the roles visitors may see. A blank public name shows the internal one. */

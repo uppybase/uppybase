@@ -455,6 +455,8 @@ export function summarizeNode(node: GraphNode, options: EditorOptions): string {
             return describeTargets((config as NodeConfigs['action.notify']).targets, options);
         case 'action.notify_alerted':
             return t('automations.summary.notifyAlerted');
+        case 'action.notify_subscribers':
+            return t('automations.summary.notifySubscribers');
         case 'action.remind': {
             const remind = config as RemindConfig;
             const every =

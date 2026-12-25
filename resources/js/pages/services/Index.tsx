@@ -20,7 +20,13 @@ import type { ServiceStatus, ServiceSummary } from '@/types/services';
 
 const healthy: ServiceStatus[] = ['up', 'pending'];
 
-export default function Index({ services }: { services: ServiceSummary[] }) {
+interface Props {
+    services: ServiceSummary[];
+    /** How many subscribers of status pages an email about each service would reach, where that is anyone. */
+    reach: Record<string, number>;
+}
+
+export default function Index({ services, reach }: Props) {
     useLive(['services']);
     const isAdmin = useIsAdmin();
     const [onlyProblems, setOnlyProblems] = useState(false);
@@ -90,7 +96,12 @@ export default function Index({ services }: { services: ServiceSummary[] }) {
                             {shown
                                 .filter((service) => service.group === group)
                                 .map((service) => (
-                                    <ServiceRow key={service.id} service={service} isAdmin={isAdmin} />
+                                    <ServiceRow
+                                        key={service.id}
+                                        service={service}
+                                        reach={reach[service.id] ?? 0}
+                                        isAdmin={isAdmin}
+                                    />
                                 ))}
                         </ul>
                     </section>
@@ -102,7 +113,7 @@ export default function Index({ services }: { services: ServiceSummary[] }) {
 
 Index.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
 
-function ServiceRow({ service, isAdmin }: { service: ServiceSummary; isAdmin: boolean }) {
+function ServiceRow({ service, reach, isAdmin }: { service: ServiceSummary; reach: number; isAdmin: boolean }) {
     const hasProblem = !healthy.includes(service.status);
     // A service with a problem opens by itself; a click after that is the person's own choice.
     const [choice, setChoice] = useState<boolean | null>(null);
@@ -161,7 +172,14 @@ function ServiceRow({ service, isAdmin }: { service: ServiceSummary; isAdmin: bo
                         />
                     </RowActions>
                 )}
-                {isAdmin && <ReportIncidentDialog service={service} open={isReporting} onOpenChange={setIsReporting} />}
+                {isAdmin && (
+                    <ReportIncidentDialog
+                        service={service}
+                        reach={reach}
+                        open={isReporting}
+                        onOpenChange={setIsReporting}
+                    />
+                )}
                 {isAdmin && <DeleteServiceDialog service={service} open={isDeleting} onOpenChange={setIsDeleting} />}
             </div>
             {isOpen && (
