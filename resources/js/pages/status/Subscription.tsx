@@ -23,7 +23,9 @@ export default function Subscription({ page, state, email }: Props) {
     const [isBusy, setIsBusy] = useState(false);
     const [error, setError] = useState<'expired' | 'failed' | null>(null);
     // `/subscription/{token}`, with or without what follows the token, below wherever the page itself is.
-    const [, home, token] = usePage().url.match(/^(.*)\/subscription\/([^/?]+)/) ?? [];
+    const [, home, token, action] = usePage().url.match(/^(.*)\/subscription\/([^/?]+)(?:\/([^/?]+))?/) ?? [];
+    // Whoever followed the unsubscribe link came for that button; to anyone else it is a way out on the side.
+    const wantsOut = action === 'cancellation';
 
     async function post(action: 'confirmation' | 'cancellation', next: Shown) {
         setIsBusy(true);
@@ -72,7 +74,7 @@ export default function Subscription({ page, state, email }: Props) {
                             {t('status.subscription.confirm')}
                         </Button>
                     )}
-                    {(shown === 'unconfirmed' || shown === 'confirmed') && (
+                    {(shown === 'unconfirmed' || (shown === 'confirmed' && wantsOut)) && (
                         <Button variant="outline" disabled={isBusy} onClick={() => post('cancellation', 'cancelled')}>
                             {t(
                                 shown === 'confirmed'
@@ -81,12 +83,23 @@ export default function Subscription({ page, state, email }: Props) {
                             )}
                         </Button>
                     )}
-                    {(shown === 'unknown' || shown === 'cancelled') && (
+                    {(shown === 'unknown' || shown === 'cancelled' || (shown === 'confirmed' && !wantsOut)) && (
                         <Button asChild variant="outline">
                             <a href={home || '/'}>{t('status.subscription.toPage')}</a>
                         </Button>
                     )}
                 </div>
+
+                {shown === 'confirmed' && !wantsOut && (
+                    <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => post('cancellation', 'cancelled')}
+                        className="justify-self-start text-sm text-muted-foreground underline underline-offset-4 outline-none hover:text-foreground focus-visible:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-50"
+                    >
+                        {t('status.subscription.unsubscribe')}
+                    </button>
+                )}
             </main>
         </div>
     );

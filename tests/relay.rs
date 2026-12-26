@@ -298,7 +298,14 @@ async fn status_pages_come_from_the_new_server_and_are_kept_for_a_moment(app: Ap
     Ok(())
 }
 
-#[laravel::test]
+/// The scheme of `APP_URL` is in the addresses the app gives, whatever the developer's own `.env` says.
+fn on_plain_http() -> Application {
+    app::testing::configure()
+        .with_env("APP_URL", "http://uptime.example.com")
+        .create()
+}
+
+#[laravel::test(app = on_plain_http)]
 async fn a_page_on_its_own_domain_is_asked_for_by_its_slug_and_keeps_its_address(
     app: Application,
 ) -> laravel::Result<()> {
