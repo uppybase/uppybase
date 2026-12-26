@@ -50,6 +50,9 @@ async fn restore_backup(
     /// Restore without asking for confirmation.
     #[arg(long)]
     force: bool,
+    /// Keep this server from checking and alerting afterwards, for a copy of an installation that still runs elsewhere.
+    #[arg(long)]
+    standby: bool,
     console: &mut Console,
 ) -> laravel::Result<u8> {
     if !file.is_file() {
@@ -70,13 +73,20 @@ async fn restore_backup(
         return Ok(1);
     }
 
-    backups::restore(&file).await?;
+    backups::restore(&file, standby).await?;
 
     console.success(format!("Restored {}.", file.display()));
     console.note(
         "APP_KEY",
         "Stored secrets are readable only with the APP_KEY the backup was made with.",
     );
+
+    if standby {
+        console.note(
+            "Standby",
+            "This server checks nothing and sends no alerts until you run installation:activate.",
+        );
+    }
 
     Ok(0)
 }

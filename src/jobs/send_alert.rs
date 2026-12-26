@@ -2,8 +2,9 @@ use laravel::model::{create, update};
 use laravel::queue::{Attempt, Queueable, job};
 use laravel::str::Uuid;
 
-use crate::actions::alerts::{self, Alert};
+use crate::actions::alerts::Alert;
 use crate::actions::logs::{self, Event};
+use crate::actions::{deliveries, installation};
 use crate::automations::limits::Limits;
 use crate::automations::notices;
 use crate::mail::Fallback;
@@ -26,6 +27,10 @@ impl SendAlert {
             return Ok(());
         };
 
+        if !installation::is_active().await? {
+            return self.withhold(&channel).await;
+        }
+
         // Turned off since the alert was recorded: nothing goes out, and the record should not say it did...
         if !channel.enabled {
             let error = laravel::Error::msg("The channel was turned off before the alert went out.");
@@ -37,7 +42,7 @@ impl SendAlert {
             return self.forget().await;
         }
 
-        let Err(error) = alerts::deliver(&channel, &self.alert).await else {
+        let Err(error) = deliveries::deliver(&channel, &self.alert, self.delivery_id).await else {
             // The alert is out, so failing the job over its record would only send it a second time.
             if let Err(error) = self.finish(&channel, None).await {
                 laravel::report(error);
@@ -45,6 +50,9 @@ impl SendAlert {
 
             return Ok(());
         };
+
+        // The queue logs the error and keeps it with the failed job, so the secrets come out before it gets there...
+        let error = laravel::Error::msg(deliveries::explain(&channel, &error));
 
         if i64::from(attempt.number()) < i64::from(channel.retry_attempts) {
             return Err(error);
@@ -82,7 +90,7 @@ impl SendAlert {
                 .by_system()
                 .on(channel)
                 .with("alert", &self.alert.event)
-                .with("monitor", &self.alert.monitor)
+                .with("monitor", self.alert.monitor.as_ref().or(self.alert.service.as_ref()))
                 .with("backup", backup)
                 .await?;
         }
@@ -164,11 +172,15 @@ impl SendAlert {
     /// A reminder still waiting for its turn (or a retry) when the outage ended; sent now, it would
     /// arrive next to, or after, the recovery and say the monitor is still down.
     async fn outlived_its_incident(&self) -> laravel::Result<bool> {
-        let Some(incident_id) = self
-            .alert
-            .incident_id
-            .filter(|_| ["monitor.still_down", "monitor.reminders_stopped"].contains(&self.alert.event.as_str()))
-        else {
+        let Some(incident_id) = self.alert.incident_id.filter(|_| {
+            [
+                "monitor.still_down",
+                "monitor.reminders_stopped",
+                "service.still_down",
+                "service.reminders_stopped",
+            ]
+            .contains(&self.alert.event.as_str())
+        }) else {
             return Ok(false);
         };
 
@@ -188,6 +200,22 @@ impl SendAlert {
             .await
     }
 
+    /// Another server holds the same data and alerts about it, so this one keeps quiet and says so.
+    async fn withhold(&self, channel: &NotificationChannel) -> laravel::Result<()> {
+        logs::record(Event::AlertWithheld)
+            .by_system()
+            .on(channel)
+            .with("alert", &self.alert.event)
+            .with("monitor", self.alert.monitor.as_ref().or(self.alert.service.as_ref()))
+            .await?;
+
+        self.mark(
+            DeliveryStatus::Failed,
+            Some("This server is not the active one, so it sent nothing.".into()),
+        )
+        .await
+    }
+
     async fn forget(&self) -> laravel::Result<()> {
         if let Some(id) = self.delivery_id {
             AlertDelivery::query().filter(AlertDelivery::id.eq(id)).delete().await?;
@@ -198,7 +226,7 @@ impl SendAlert {
 
     /// Logs how the alert ended, and keeps that on its record.
     async fn finish(&self, channel: &NotificationChannel, error: Option<&laravel::Error>) -> laravel::Result<()> {
-        let error = alerts::record(channel, &self.alert, error).await?;
+        let error = deliveries::record(channel, &self.alert, error).await?;
         let status = match error {
             Some(_) => DeliveryStatus::Failed,
             None => DeliveryStatus::Sent,

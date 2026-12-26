@@ -241,6 +241,11 @@ pub async fn stop_runs_about(monitor_id: Uuid) -> laravel::Result<()> {
     stop(FlowRun::monitor_id.eq(monitor_id), "monitor_deleted").await
 }
 
+/// The same for a service.
+pub async fn stop_runs_about_service(service_id: Uuid) -> laravel::Result<()> {
+    stop(FlowRun::service_id.eq(service_id), "service_deleted").await
+}
+
 async fn stop(which: db::Condition, reason: &str) -> laravel::Result<()> {
     let runs = scope::runs()
         .filter(which)

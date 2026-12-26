@@ -57,7 +57,15 @@ export interface ServiceSummary {
     cause: { id: string; name: string } | null;
     depends_on: ServiceNeighbour[];
     used_by: ServiceNeighbour[];
+    /** The share of the last 30 days that it was not down, from 0 to 1. */
+    uptime: number | null;
+    /** Since when its uptime is measured. */
+    measured_since: string;
     paused: boolean;
+    /** What someone reported about it, for as long as that incident is open. */
+    reported_status: 'degraded' | 'down' | null;
+    /** Since when nothing is sent about the service itself; null when it is not muted. */
+    muted_at: string | null;
     environments: string[];
     roles: ServiceRole[];
 }

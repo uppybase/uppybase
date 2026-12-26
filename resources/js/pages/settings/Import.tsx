@@ -33,6 +33,7 @@ interface Review {
     verdict: Verdict;
     problem: string | null;
     secrets_left_out: boolean;
+    keeps_push_token: boolean;
     unknown_channels: string[];
 }
 
@@ -255,6 +256,9 @@ function ReviewRow({ review }: { review: Review }) {
                 </p>
                 {review.verdict === 'new' && review.secrets_left_out && (
                     <p className="text-xs text-muted-foreground">{t('transfer.import.secretsLeftOut')}</p>
+                )}
+                {review.verdict === 'new' && review.keeps_push_token && (
+                    <p className="text-xs text-muted-foreground">{t('transfer.import.keepsPushToken')}</p>
                 )}
                 {review.verdict === 'new' && review.unknown_channels.length > 0 && (
                     <p className="text-xs text-muted-foreground">

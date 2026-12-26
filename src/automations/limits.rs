@@ -8,11 +8,12 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 
 use crate::actions::alerts::Alert;
+use crate::actions::installation;
 use crate::automations::{notices, scope};
 use crate::jobs::SendAlert;
 use crate::models::{
     AlertDelivery, AlertSummary, AlertingSettings, DeliveryKind, DeliveryStatus, Flow, FlowRun, HoldReason, Monitor,
-    NotificationChannel, RunMode, RunStatus,
+    NotificationChannel, RunMode, RunStatus, Service,
 };
 
 const AN_HOUR: i64 = 60 * 60;
@@ -264,6 +265,10 @@ pub async fn is_first_turned_away(run: &FlowRun) -> laravel::Result<bool> {
 /// from it and for which monitors. Scheduled every minute, so it does not depend on a delayed job
 /// surviving in the queue, and a summary is at most that late.
 pub async fn send_due_summaries() -> laravel::Result<()> {
+    if !installation::is_active().await? {
+        return Ok(());
+    }
+
     let due = AlertSummary::query()
         .filter(AlertSummary::pending.eq(true) & AlertSummary::due_at.le(laravel::now().timestamp()))
         .pluck(AlertSummary::id)
@@ -314,7 +319,7 @@ async fn send_summary(mut summary: AlertSummary) -> laravel::Result<()> {
         return Ok(());
     };
 
-    let alert = Alert::held_back(held.len(), &monitors_of(&held).await?)?;
+    let alert = Alert::held_back(held.len(), &subjects_of(&held).await?)?;
     let delivery = create!(AlertDelivery {
         team_id: summary.team_id,
         notification_channel_id: Some(channel.id),
@@ -338,24 +343,28 @@ async fn send_summary(mut summary: AlertSummary) -> laravel::Result<()> {
     Ok(())
 }
 
-/// The names of the monitors the held alerts were about, each once, in the order they were first held.
-async fn monitors_of(held: &[AlertDelivery]) -> laravel::Result<Vec<String>> {
+/// The names of the monitors and services the held alerts were about, each once, in the order they were first held.
+async fn subjects_of(held: &[AlertDelivery]) -> laravel::Result<Vec<String>> {
     let run_ids: Vec<_> = held.iter().filter_map(|delivery| delivery.flow_run_id).collect();
     let runs = scope::runs().filter(FlowRun::id.is_in(run_ids)).get().await?;
     let monitor_ids: Vec<_> = runs.iter().filter_map(|run| run.monitor_id).collect();
     let monitors = Monitor::query().filter(Monitor::id.is_in(monitor_ids)).get().await?;
+    let service_ids: Vec<_> = runs.iter().filter_map(|run| run.service_id).collect();
+    let services = Service::query().filter(Service::id.is_in(service_ids)).get().await?;
 
     let mut names: Vec<String> = Vec::new();
     for delivery in held {
-        let name = runs
-            .iter()
-            .find(|run| Some(run.id) == delivery.flow_run_id)
-            .and_then(|run| run.monitor_id)
-            .and_then(|id| monitors.iter().find(|monitor| monitor.id == id))
-            .map(|monitor| monitor.name.clone());
+        let Some(run) = runs.iter().find(|run| Some(run.id) == delivery.flow_run_id) else {
+            continue;
+        };
+        let monitor = monitors.iter().find(|monitor| Some(monitor.id) == run.monitor_id);
+        let service = services.iter().find(|service| Some(service.id) == run.service_id);
+        let name = monitor
+            .map(|monitor| &monitor.name)
+            .or(service.map(|service| &service.name));
 
         if let Some(name) = name.filter(|name| !names.contains(name)) {
-            names.push(name);
+            names.push(name.clone());
         }
     }
 

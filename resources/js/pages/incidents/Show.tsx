@@ -1,12 +1,14 @@
 import { Time } from '@/components/time';
-import { Head, Link } from '@inertiajs/react';
-import { Boxes, ChevronLeft, Pause, Play, RefreshCw, TriangleAlert, Wrench } from 'lucide-react';
+import { Head, Link, router } from '@inertiajs/react';
+import { Boxes, ChevronLeft, MessageSquare, Pause, Play, RefreshCw, Trash2, TriangleAlert, Wrench } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { channelIcons } from '@/components/channel-icon';
 import { CheckList } from '@/components/check-list';
+import { CloseIncident, IncidentUpdateForm } from '@/components/incident-report';
 import { IncidentChart } from '@/components/incident-chart';
 import { checkNow, togglePause } from '@/components/monitor-actions';
+import { ServiceStatusDot } from '@/components/service-status';
 import { StatusDot } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
@@ -21,18 +23,26 @@ interface Props {
     incident: IncidentSummary;
     /** The service the monitor sits in, if any. */
     service: { id: string; name: string } | null;
+    /** The service incident this one is part of. */
+    parent: { id: string; service: string } | null;
+    /** The other services a service incident dragged along, with the worst it did to them. */
+    affected: { id: string; name: string; status: 'down' | 'degraded' }[];
     /** What happened, from the first failed check to the recovery, oldest first. */
     timeline: TimelineStep[];
     /** The monitor's checks from shortly before the incident to shortly after it, newest first. */
     results: CheckResult[];
+    /** How many subscribers of status pages an email about the service would reach. */
+    reach: number;
 }
 
-export default function Show({ incident, service, timeline, results }: Props) {
-    useLive(['incident', 'timeline', 'results']);
+export default function Show({ incident, service, parent, affected, timeline, results, reach }: Props) {
+    useLive(['incident', 'parent', 'affected', 'timeline', 'results']);
     const isAdmin = useIsAdmin();
-    const monitorUrl = `/monitors/${incident.monitor.id}`;
+    const { monitor } = incident;
+    const cause = incident.cause ?? t('incidents.unknown');
 
     const isOpen = incident.resolved_at === null;
+    const isDegraded = incident.reported_as === 'degraded';
     const started = new Date(incident.started_at).getTime();
     const ended = incident.resolved_at ? new Date(incident.resolved_at).getTime() : Infinity;
     // A failed check belongs to the outage wherever it falls: the check that opens an incident is stamped just
@@ -46,7 +56,7 @@ export default function Show({ incident, service, timeline, results }: Props) {
 
     return (
         <>
-            <Head title={`${incident.monitor.name} · ${t('incidents.title')}`} />
+            <Head title={`${monitor?.name ?? incident.service?.name ?? cause} · ${t('incidents.title')}`} />
 
             <Link
                 href="/incidents"
@@ -58,13 +68,32 @@ export default function Show({ incident, service, timeline, results }: Props) {
             <div className="mt-2 flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0">
                     <h1 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
-                        <StatusDot status={isOpen ? 'down' : 'paused'} className="size-3" still={!isOpen} />
-                        <span className="truncate">{incident.cause ?? t('incidents.unknown')}</span>
+                        <StatusDot
+                            status={isOpen ? (incident.reported_as ?? 'down') : 'paused'}
+                            className="size-3"
+                            still={!isOpen}
+                        />
+                        {/* A person's own words are worth reading in full. */}
+                        <span className={cn(incident.reported_as ? 'break-words' : 'truncate')}>{cause}</span>
                     </h1>
                     <p className="mt-1 flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-                        <Link href={monitorUrl} className="truncate font-medium text-foreground hover:underline">
-                            {incident.monitor.name}
-                        </Link>
+                        {monitor && (
+                            <Link
+                                href={`/monitors/${monitor.id}`}
+                                className="truncate font-medium text-foreground hover:underline"
+                            >
+                                {monitor.name}
+                            </Link>
+                        )}
+                        {incident.service && (
+                            <Link
+                                href={`/services/${incident.service.id}`}
+                                className="inline-flex min-w-0 items-center gap-1 font-medium text-foreground hover:underline"
+                            >
+                                <Boxes className="size-3.5 shrink-0" />
+                                <span className="truncate">{incident.service.name}</span>
+                            </Link>
+                        )}
                         {service && (
                             <>
                                 <span aria-hidden className="text-subtle">
@@ -78,49 +107,69 @@ export default function Show({ incident, service, timeline, results }: Props) {
                                 </Link>
                             </>
                         )}
-                        {incident.monitor.target && (
+                        {monitor?.target && (
                             <>
                                 <span aria-hidden className="text-subtle">
                                     ·
                                 </span>
-                                <span className="truncate font-mono">{incident.monitor.target}</span>
+                                <span className="truncate font-mono">{monitor.target}</span>
                             </>
                         )}
                     </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                    {isAdmin && isOpen && (
+                    {isAdmin && isOpen && monitor && (
                         <>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={incident.monitor.paused}
-                                onClick={() => checkNow(incident.monitor)}
-                            >
-                                <RefreshCw /> {t('monitors.row.checkNow')}
-                            </Button>
-                            <Button variant="outline" size="sm" onClick={() => togglePause(incident.monitor)}>
-                                {incident.monitor.paused ? <Play /> : <Pause />}
-                                {t(incident.monitor.paused ? 'monitors.row.resume' : 'monitors.row.pause')}
+                            {monitor.kind !== 'push' && (
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={monitor.paused}
+                                    onClick={() => checkNow(monitor)}
+                                >
+                                    <RefreshCw /> {t('monitors.row.checkNow')}
+                                </Button>
+                            )}
+                            <Button variant="outline" size="sm" onClick={() => togglePause(monitor)}>
+                                {monitor.paused ? <Play /> : <Pause />}
+                                {t(monitor.paused ? 'monitors.row.resume' : 'monitors.row.pause')}
                             </Button>
                             <Button variant="outline" size="sm" asChild>
-                                <Link href={`/maintenance/create?monitors=${incident.monitor.id}`}>
+                                <Link href={`/maintenance/create?monitors=${monitor.id}`}>
                                     <Wrench /> {t('services.planMaintenance')}
                                 </Link>
                             </Button>
                         </>
                     )}
-                    <Button variant="outline" size="sm" asChild>
-                        <Link href={monitorUrl}>{t('incidents.show.monitor')}</Link>
-                    </Button>
+                    {isAdmin && incident.can_close && <CloseIncident incidentId={incident.id} />}
+                    {incident.service && (
+                        <Button variant="outline" size="sm" asChild>
+                            <Link href={`/services/${incident.service.id}`}>{t('incidents.show.service')}</Link>
+                        </Button>
+                    )}
+                    {monitor && (
+                        <Button variant="outline" size="sm" asChild>
+                            <Link href={`/monitors/${monitor.id}`}>{t('incidents.show.monitor')}</Link>
+                        </Button>
+                    )}
                 </div>
             </div>
+
+            {parent && (
+                <p className="mt-4 rounded-xl border bg-card px-5 py-3 text-sm text-muted-foreground">
+                    {t('incidents.show.partOf')}{' '}
+                    <Link href={`/incidents/${parent.id}`} className="font-medium text-foreground hover:underline">
+                        {parent.service}
+                    </Link>
+                </p>
+            )}
 
             <dl className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
                 <Fact
                     label={t('incidents.show.status')}
                     value={isOpen ? t('incidents.ongoing') : t('incidents.show.resolved')}
-                    className={isOpen ? 'text-status-down' : undefined}
+                    detail={incident.reported_as ? t(`incidents.reportedAs.${incident.reported_as}`) : undefined}
+                    className={cn(isOpen && (isDegraded ? 'text-status-degraded' : 'text-status-down'))}
                 />
                 <Fact
                     label={t('incidents.show.started')}
@@ -129,12 +178,16 @@ export default function Show({ incident, service, timeline, results }: Props) {
                 />
                 <Fact
                     label={t('incidents.show.ended')}
-                    value={incident.resolved_at ? formatDateTime(incident.resolved_at) : t('incidents.show.stillDown')}
+                    value={
+                        incident.resolved_at
+                            ? formatDateTime(incident.resolved_at)
+                            : t(isDegraded ? 'incidents.show.stillDegraded' : 'incidents.show.stillDown')
+                    }
                 />
                 <Fact
                     label={t('incidents.show.duration')}
                     value={formatSpan(incident.started_at, incident.resolved_at ?? new Date().toISOString())}
-                    detail={`${formatCount(failed)} ${t('incidents.show.failed').toLowerCase()}`}
+                    detail={monitor ? `${formatCount(failed)} ${t('incidents.show.failed').toLowerCase()}` : undefined}
                 />
             </dl>
 
@@ -155,30 +208,71 @@ export default function Show({ incident, service, timeline, results }: Props) {
                 </section>
             )}
 
-            <Timeline incident={incident} steps={timeline} />
+            {affected.length > 0 && (
+                <section aria-labelledby="affected" className="mt-3 rounded-xl border bg-card">
+                    <h2 id="affected" className="border-b px-5 py-3 text-sm font-semibold">
+                        {t('incidents.show.affected')}
+                    </h2>
+                    <ul className="divide-y">
+                        {affected.map((other) => (
+                            <li key={other.id} className="flex items-center gap-3 px-5 py-3 text-sm">
+                                <ServiceStatusDot status={other.status} />
+                                <Link
+                                    href={`/services/${other.id}`}
+                                    className="min-w-0 truncate font-medium hover:underline"
+                                >
+                                    {other.name}
+                                </Link>
+                                <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                                    {t(`incidents.show.affectedAs.${other.status}`)}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            )}
 
-            <section className="mt-3 rounded-xl border bg-card">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b px-5 py-3">
-                    <h2 className="text-sm font-semibold">{t('incidents.show.checks')}</h2>
-                    <span className="text-xs text-subtle">{t('incidents.show.checksHint')}</span>
-                </div>
-                {results.length === 0 ? (
-                    <p className="px-5 py-10 text-center text-sm text-muted-foreground">
-                        {t('incidents.show.noChecks')}
-                    </p>
-                ) : (
-                    // The checks outside the incident give its before and after, so they sit back a little.
-                    <CheckList results={results} rowClassName={(result) => cn(!isDuring(result) && 'opacity-60')} />
-                )}
-            </section>
+            <Timeline incident={incident} steps={timeline} canWrite={isAdmin} />
+
+            {isAdmin && isOpen && incident.service && <IncidentUpdateForm incidentId={incident.id} reach={reach} />}
+
+            {monitor && (
+                <section className="mt-3 rounded-xl border bg-card">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b px-5 py-3">
+                        <h2 className="text-sm font-semibold">{t('incidents.show.checks')}</h2>
+                        <span className="text-xs text-subtle">{t('incidents.show.checksHint')}</span>
+                    </div>
+                    {results.length === 0 ? (
+                        <p className="px-5 py-10 text-center text-sm text-muted-foreground">
+                            {t('incidents.show.noChecks')}
+                        </p>
+                    ) : (
+                        // The checks outside the incident give its before and after, so they sit back a little.
+                        <CheckList
+                            isPush={monitor?.kind === 'push'}
+                            results={results}
+                            rowClassName={(result) => cn(!isDuring(result) && 'opacity-60')}
+                        />
+                    )}
+                </section>
+            )}
         </>
     );
 }
 
 Show.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
 
-function Timeline({ incident, steps }: { incident: IncidentSummary; steps: TimelineStep[] }) {
+function Timeline({
+    incident,
+    steps,
+    canWrite,
+}: {
+    incident: IncidentSummary;
+    steps: TimelineStep[];
+    canWrite: boolean;
+}) {
     const isOpen = incident.resolved_at === null;
+    const isDegraded = incident.reported_as === 'degraded';
     const hasAlerts = steps.some((step) => step.kind === 'alert');
 
     return (
@@ -189,18 +283,26 @@ function Timeline({ incident, steps }: { incident: IncidentSummary; steps: Timel
             <ol className="px-5 py-4">
                 {steps.map((step, index) => (
                     <Step
-                        // Steps are only ever added, so their place in the list identifies them.
-                        key={index}
+                        // Of the other steps none ever leaves, so their place in the list identifies them.
+                        key={step.kind === 'update' ? step.id : index}
                         step={step}
                         incident={incident}
                         isLast={!isOpen && index === steps.length - 1}
+                        canWrite={canWrite}
                     />
                 ))}
                 {isOpen && (
                     <Row
-                        marker={<span className="size-2.5 rounded-full border-2 border-status-down" />}
-                        title={t('incidents.show.timeline.ongoing')}
-                        detail={t('incidents.show.timeline.ongoingFor', {
+                        marker={
+                            <span
+                                className={cn(
+                                    'size-2.5 rounded-full border-2',
+                                    isDegraded ? 'border-status-degraded' : 'border-status-down',
+                                )}
+                            />
+                        }
+                        title={t(`incidents.show.timeline.${isDegraded ? 'ongoingDegraded' : 'ongoing'}`)}
+                        detail={t(`incidents.show.timeline.${isDegraded ? 'ongoingDegradedFor' : 'ongoingFor'}`, {
                             duration: formatSpan(incident.started_at, new Date().toISOString()),
                         })}
                         isLast
@@ -208,7 +310,9 @@ function Timeline({ incident, steps }: { incident: IncidentSummary; steps: Timel
                 )}
             </ol>
             {!hasAlerts && (
-                <p className="border-t px-5 py-3 text-xs text-subtle">{t('incidents.show.timeline.noAlerts')}</p>
+                <p className="border-t px-5 py-3 text-xs text-subtle">
+                    {t(`incidents.show.timeline.${incident.service ? 'alertsPerMonitor' : 'noAlerts'}`)}
+                </p>
             )}
         </section>
     );
@@ -222,7 +326,17 @@ const alertKeys = {
     last_reminder: 'lastReminder',
 } as const;
 
-function Step({ step, incident, isLast }: { step: TimelineStep; incident: IncidentSummary; isLast: boolean }) {
+function Step({
+    step,
+    incident,
+    isLast,
+    canWrite,
+}: {
+    step: TimelineStep;
+    incident: IncidentSummary;
+    isLast: boolean;
+    canWrite: boolean;
+}) {
     switch (step.kind) {
         case 'failed_check':
             return (
@@ -243,6 +357,60 @@ function Step({ step, incident, isLast }: { step: TimelineStep; incident: Incide
                     at={step.at}
                     isLast={isLast}
                     className="font-semibold text-status-down"
+                />
+            );
+        case 'reported':
+            return (
+                <Row
+                    marker={
+                        <span
+                            className={cn(
+                                'size-2.5 rounded-full',
+                                step.status === 'degraded' ? 'bg-status-degraded' : 'bg-status-down',
+                            )}
+                        />
+                    }
+                    title={t(`incidents.show.timeline.reported.${step.status}`, {
+                        name: step.by ?? t('incidents.show.timeline.someone'),
+                    })}
+                    at={step.at}
+                    isLast={isLast}
+                    className={cn(
+                        'font-semibold',
+                        step.status === 'degraded' ? 'text-status-degraded' : 'text-status-down',
+                    )}
+                />
+            );
+        case 'update':
+            return (
+                <Row
+                    marker={<MessageSquare className="size-4 text-muted-foreground" aria-hidden="true" />}
+                    title={
+                        <span className="flex flex-wrap items-center gap-2">
+                            {step.author ?? t('incidents.show.timeline.someone')}
+                            <span className="rounded-full border px-1.5 text-[11px] leading-5 font-normal text-muted-foreground">
+                                {t(`incidents.updates.${step.public ? 'isPublic' : 'isInternal'}`)}
+                            </span>
+                            {canWrite && (
+                                <button
+                                    type="button"
+                                    aria-label={t('incidents.updates.delete')}
+                                    title={t('incidents.updates.delete')}
+                                    onClick={() =>
+                                        router.delete(`/incidents/${incident.id}/updates/${step.id}`, {
+                                            preserveScroll: true,
+                                        })
+                                    }
+                                    className="rounded-sm text-subtle outline-none hover:text-destructive focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                >
+                                    <Trash2 className="size-3.5" />
+                                </button>
+                            )}
+                        </span>
+                    }
+                    detail={<span className="whitespace-pre-line">{step.body}</span>}
+                    at={step.at}
+                    isLast={isLast}
                 />
             );
         case 'alert': {
@@ -275,14 +443,51 @@ function Step({ step, incident, isLast }: { step: TimelineStep; incident: Incide
                 />
             );
         }
+        case 'monitor':
+            return (
+                <Row
+                    marker={
+                        <span
+                            className={cn(
+                                'size-2.5 rounded-full border-2',
+                                step.recovered ? 'border-status-up' : 'border-status-down',
+                            )}
+                        />
+                    }
+                    title={
+                        <Link href={`/incidents/${step.incident_id}`} className="hover:underline">
+                            {t(`incidents.show.timeline.${step.recovered ? 'monitorUp' : 'monitorDown'}`, {
+                                name: step.name,
+                            })}
+                        </Link>
+                    }
+                    detail={step.cause}
+                    at={step.at}
+                    isLast={isLast}
+                />
+            );
+        case 'affected':
+            return (
+                <Row
+                    marker={<Boxes className="size-4 text-muted-foreground" aria-hidden="true" />}
+                    title={t(`incidents.show.timeline.${step.ended ? 'released' : 'affected'}.${step.status}`, {
+                        name: step.service.name,
+                    })}
+                    at={step.at}
+                    isLast={isLast}
+                />
+            );
         case 'recovered':
             return (
                 <Row
                     marker={<span className="size-2.5 rounded-full bg-status-up" />}
                     title={t('incidents.show.timeline.recovered')}
-                    detail={t('incidents.show.timeline.recoveredAfter', {
-                        duration: formatSpan(incident.started_at, step.at),
-                    })}
+                    detail={t(
+                        `incidents.show.timeline.${incident.reported_as === 'degraded' ? 'degradedFor' : 'recoveredAfter'}`,
+                        {
+                            duration: formatSpan(incident.started_at, step.at),
+                        },
+                    )}
                     at={step.at}
                     isLast={isLast}
                     className="font-semibold text-status-up"
@@ -300,8 +505,8 @@ function Row({
     className,
 }: {
     marker: ReactNode;
-    title: string;
-    detail?: string | null;
+    title: ReactNode;
+    detail?: ReactNode;
     at?: string;
     isLast: boolean;
     className?: string;

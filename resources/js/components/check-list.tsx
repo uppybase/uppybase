@@ -23,6 +23,11 @@ function total(result: Timed): number {
     return phases.reduce((sum, phase) => sum + (result[phase.key] ?? 0), 0);
 }
 
+/** A run is one step without the connection around it, so it is drawn as the request of a check is. */
+function timed(result: CheckResult): Timed {
+    return result.run_ms === null ? result : { ...result, response_time_ms: result.run_ms };
+}
+
 /** One bar cut into the steps that were measured, as wide as the check was slow next to `slowest`. */
 export function PhaseBar({
     result,
@@ -66,6 +71,8 @@ interface Props {
     isScrolling?: boolean;
     /** Fold a run of failures with the same outcome into one row that opens on a click. */
     collapseRepeats?: boolean;
+    /** The results are what a job reported about its runs, not checks from here. */
+    isPush?: boolean;
 }
 
 /** A run this long or longer folds; two in a row still read fine on their own. */
@@ -100,9 +107,15 @@ function repeats(a: CheckResult, b: CheckResult): boolean {
     );
 }
 
-export function CheckList({ results, rowClassName, isScrolling = false, collapseRepeats = false }: Props) {
+export function CheckList({
+    results,
+    rowClassName,
+    isScrolling = false,
+    collapseRepeats = false,
+    isPush = false,
+}: Props) {
     const [opened, setOpened] = useState<Set<string>>(new Set());
-    const slowest = Math.max(1, ...results.map(total));
+    const slowest = Math.max(1, ...results.map((result) => total(timed(result))));
     // The time and the outcome read from the left; the figures line up along the right edge.
     const columns =
         'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-4 px-5 sm:grid-cols-[auto_10.5rem_minmax(0,1fr)_5rem_4.5rem]';
@@ -122,7 +135,9 @@ export function CheckList({ results, rowClassName, isScrolling = false, collapse
                 <span aria-hidden className="size-2.5" />
                 <span>{t('monitors.show.columns.time')}</span>
                 <span className="max-sm:hidden">{t('monitors.show.columns.result')}</span>
-                <span className="text-right sm:col-span-2">{t('monitors.show.columns.response')}</span>
+                <span className="text-right sm:col-span-2">
+                    {t(isPush ? 'monitors.show.columns.runTime' : 'monitors.show.columns.response')}
+                </span>
             </div>
             <ul className="divide-y">
                 {(collapseRepeats ? runsOf(results) : results.map((result) => [result])).map((run) => {
@@ -181,8 +196,8 @@ export function CheckList({ results, rowClassName, isScrolling = false, collapse
                     up={result.up}
                     className={outcome}
                 />
-                {total(result) > 0 ? (
-                    <PhaseBar result={result} slowest={slowest} failed={!result.up} className="max-sm:hidden" />
+                {total(timed(result)) > 0 ? (
+                    <PhaseBar result={timed(result)} slowest={slowest} failed={!result.up} className="max-sm:hidden" />
                 ) : (
                     <span aria-hidden className="h-1.5 rounded-full bg-border max-sm:hidden" />
                 )}
@@ -193,12 +208,12 @@ export function CheckList({ results, rowClassName, isScrolling = false, collapse
                         result.degraded && 'text-status-degraded',
                     )}
                 >
-                    {formatDuration(result.response_time_ms)}
+                    {formatDuration(result.run_ms ?? result.response_time_ms)}
                 </span>
                 {result.response && (
                     <details className="col-span-full min-w-0">
                         <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
-                            {t('monitors.show.savedResponse')}
+                            {t(result.status_code === null ? 'monitors.show.output' : 'monitors.show.savedResponse')}
                         </summary>
                         <pre className="mt-2 max-h-64 overflow-auto rounded-md border bg-background p-3 font-mono text-xs break-all whitespace-pre-wrap">
                             {result.response}

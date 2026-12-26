@@ -14,7 +14,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdow
 import { Switch } from '@/components/ui/switch';
 import { WithTooltip } from '@/components/ui/tooltip';
 import { AppLayout } from '@/layouts/app-layout';
-import { describeScope, nodeTitle, plural } from '@/lib/automations';
+import { describeScope, isAboutService, nodeTitle, plural } from '@/lib/automations';
 import { formatCount } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
@@ -129,7 +129,11 @@ function Row({ automation }: { automation: AutomationSummary }) {
                             ? t('automations.list.when', {
                                   trigger: nodeTitle(automation.trigger_type),
                                   scope: automation.scope
-                                      ? describeScope(automation.scope, automation.scope_labels ?? [])
+                                      ? describeScope(
+                                            automation.scope,
+                                            automation.scope_labels ?? [],
+                                            isAboutService(automation.trigger_type),
+                                        )
                                       : t('automations.scope.summary.all'),
                               })
                             : t('automations.list.noTrigger')}

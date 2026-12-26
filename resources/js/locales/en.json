@@ -44,7 +44,26 @@
             "password": "Password",
             "passwordHint": "At least 8 characters.",
             "passwordConfirmation": "Confirm password",
-            "submit": "Create account"
+            "submit": "Create account",
+            "move": {
+                "choose": "I'm moving an existing installation",
+                "title": "Move an installation here",
+                "description": "This server copies everything from your old server and stands by until you let it take over.",
+                "address": "Address of the old server",
+                "addressHint": "Where you open uppybase today.",
+                "code": "Pairing code",
+                "codeHint": "On the old server: Settings, Move server, Prepare a move.",
+                "submit": "Copy the installation",
+                "back": "Set up a new installation instead",
+                "failed": "The copy could not be started. Try again.",
+                "tooMany": "Too many attempts. Wait a minute and try again.",
+                "runningTitle": "Copying your installation",
+                "runningDescription": "Keep this page open. The old server keeps working meanwhile.",
+                "doneTitle": "The copy is here",
+                "doneDescription": "This server stands by: it checks nothing and sends no alerts until you let it take over.",
+                "signIn": "Sign in with your account from the old server",
+                "retry": "Try again"
+            }
         },
         "invitation": {
             "title": "Join uppybase",
@@ -282,9 +301,25 @@
             "reminder": "Remind every",
             "reminderHint": "Repeats the alert while the monitor stays down. Leave empty to alert once.",
             "minutes": "minutes",
-            "pushHint": "After saving you get a URL. Call it on every successful run; the monitor goes down when it stays silent for longer than the interval plus the timeout.",
+            "pushHint": "After saving you get a URL. Have your job call it after every successful run. When no call comes in on time, the monitor goes down.",
+            "expect": "When the job runs",
+            "expectInterval": "At an interval",
+            "expectCron": "On a schedule",
+            "cron": "Cron expression",
+            "cronHint": "Five fields: minute, hour, day of the month, month and day of the week.",
+            "cronTimezone": "Time zone",
+            "cronTimezoneHint": "The one your job runs by, often that of its server.",
+            "cronUpcoming": "Next expected, in {zone}:",
             "pushInterval": "Expect a heartbeat every",
-            "pushTimeout": "Grace period",
+            "pushIntervalHint": "How often the job runs, up to 31 days.",
+            "grace": "Grace period",
+            "graceHint": "How late the job may be before that counts as a failure, up to 24 hours.",
+            "alertAfter": "Alert after",
+            "alertAfterHint": "A missed heartbeat and a reported failure both count. With 1, the first one alerts.",
+            "running": "Jobs that also report their start",
+            "maxRun": "Maximum run time",
+            "maxRunHint": "A job that reported its start and is not done by then counts as failed. Leave empty to allow the grace period.",
+            "failuresInARow": "failures in a row",
             "degradedAfter": "Slow above",
             "degradedAfterHint": "A passing check slower than this shows the monitor as degraded. Leave empty to never do that.",
             "milliseconds": "ms",
@@ -293,9 +328,14 @@
         },
         "push": {
             "title": "Heartbeat URL",
-            "description": "Send a POST request to this URL after every successful run.",
-            "copy": "Copy",
-            "copied": "Copied"
+            "description": "Have your job call this URL after every successful run. Whoever knows it can report in, so keep it secret.",
+            "copy": "Copy the example",
+            "failures": "Report how it ended",
+            "failuresHint": "The exit code of your job goes at the end: 0 is a success, anything else alerts right away.",
+            "output": "Send its output along",
+            "outputHint": "The last 10 kB are kept with the run. Only admins can read them, and they are never part of an alert.",
+            "start": "Report the start as well",
+            "startHint": "Shows how long each run takes, and alerts when one does not finish."
         },
         "danger": {
             "pause": "Pause monitor",
@@ -323,6 +363,12 @@
             "recent": "Recent checks",
             "noResults": "No checks yet",
             "savedResponse": "Response",
+            "output": "Output",
+            "runTime": "Run time",
+            "averageRun": "Avg run time",
+            "noRunTimes": "No run times in this period. They appear once the job reports its start as well.",
+            "running": "Running since {time}",
+            "expected": "Next expected {time}",
             "noTimings": "No response times in this period",
             "range": {
                 "label": "Period",
@@ -333,7 +379,8 @@
             "columns": {
                 "time": "Time",
                 "result": "Result",
-                "response": "Response"
+                "response": "Response",
+                "runTime": "Run time"
             },
             "min": "Min: {duration}",
             "max": "Max: {duration}",
@@ -368,6 +415,16 @@
                 "interval": "Checked every",
                 "timeout": "Times out after",
                 "retries": "Retries",
+                "expectedEvery": "Expected every",
+                "schedule": "Schedule",
+                "timezone": "Time zone",
+                "grace": "Grace period",
+                "maxRun": "Maximum run time",
+                "alertAfter": "Alerts after",
+                "failures": {
+                    "one": "1 failure",
+                    "other": "{count} failures in a row"
+                },
                 "inverted": "Mode",
                 "invertedValue": "Up when the check fails",
                 "group": "Group",
@@ -617,6 +674,7 @@
         "dismiss": "Dismiss",
         "status_page_created": "{name} created",
         "status_page_updated": "{name} saved",
+        "subscriber_removed": "{name} removed",
         "status_page_deleted": "{name} deleted",
         "announcement_created": "{name} posted",
         "announcement_updated": "{name} saved",
@@ -624,6 +682,9 @@
         "api_key_deleted": "{name} deleted",
         "backup_started": "Backup started",
         "backup_refused": "The backup was not started",
+        "move_cancelled": "The move is cancelled",
+        "move_cancelled_here": "The move is cancelled here, but the other server could not be told",
+        "move_closed": "The move is closed",
         "backup_settings_updated": "Backup settings saved",
         "user_updated": "{name} updated",
         "user_deleted": "{name} removed",
@@ -653,6 +714,8 @@
         "service_deleted": "{name} deleted",
         "service_paused": "Every monitor in {name} is paused and will not be checked",
         "service_resumed": "Monitors in {name} resumed",
+        "service_muted": "Nothing is sent about {name} until you unmute it",
+        "service_unmuted": "{name} sends messages again",
         "environment_updated": "{name} saved",
         "environment_deleted": "{name} deleted",
         "backup_bucket_reached": "The bucket accepts backups",
@@ -673,7 +736,12 @@
         "service_check_started": "Checking the monitors in {name}",
         "display_preferences_updated": "Preferences saved",
         "maintenance_finished": "{name} finished; its monitors are checked again",
-        "maintenance_extended": "{name} extended; its monitors stay unchecked until the new end"
+        "maintenance_extended": "{name} extended; its monitors stay unchecked until the new end",
+        "incident_reported": "Incident reported at {name}",
+        "incident_closed": "Incident at {name} closed",
+        "incident_goes_on": "The monitors of {name} say it is down, so the incident goes on until they recover",
+        "incident_update_posted": "Update posted",
+        "incident_update_deleted": "Update deleted"
     },
     "notifications": {
         "title": "Channels",
@@ -685,7 +753,7 @@
         "disabled": "Disabled",
         "empty": {
             "title": "No channels yet",
-            "description": "Add a channel to hear about downtime in Slack, Teams, Discord, Telegram, PagerDuty, by email, push notification or through a webhook."
+            "description": "Add a channel to hear about downtime in Slack, Teams, Discord, Telegram and other chat apps, as a push notification, by email or through a webhook."
         },
         "create": {
             "title": "New channel",
@@ -703,7 +771,18 @@
             "teams": "Teams",
             "ntfy": "ntfy",
             "pagerduty": "PagerDuty",
-            "webhook": "Webhook"
+            "webhook": "Webhook",
+            "gotify": "Gotify",
+            "mattermost": "Mattermost",
+            "google_chat": "Google Chat",
+            "pushover": "Pushover",
+            "matrix": "Matrix",
+            "apprise": "Apprise"
+        },
+        "kindGroup": {
+            "chat": "Chat",
+            "push": "Push and on call",
+            "other": "Other"
         },
         "kindDescription": {
             "email": "A message to an inbox",
@@ -713,7 +792,13 @@
             "teams": "A channel workflow webhook",
             "ntfy": "Push to your phone",
             "pagerduty": "Page whoever is on call",
-            "webhook": "JSON to your own URL"
+            "webhook": "JSON to your own URL",
+            "gotify": "Push from your own server",
+            "mattermost": "An incoming webhook",
+            "google_chat": "A webhook in a space",
+            "pushover": "Push to your phone",
+            "matrix": "A bot in a room",
+            "apprise": "Anything your Apprise server reaches"
         },
         "form": {
             "where": "Where to send",
@@ -725,6 +810,34 @@
             "slackHint": "Create an incoming webhook in Slack and paste its URL.",
             "discordHint": "Channel settings → Integrations → Webhooks → Copy webhook URL.",
             "teamsHint": "In Teams, add the workflow “Post to a channel when a webhook request is received” and paste its URL.",
+            "mattermostHint": "Create an incoming webhook under Integrations in Mattermost and paste its URL.",
+            "google_chatHint": "In the space: Apps & integrations → Webhooks. Google only offers webhooks to Google Workspace accounts.",
+            "ownServer": "Server",
+            "gotifyServerHint": "The address of your Gotify server.",
+            "appToken": "App token",
+            "gotifyTokenHint": "In Gotify, create an application under Apps and copy its token.",
+            "pushoverTokenHint": "Create an application on pushover.net and copy its API token.",
+            "userKey": "User or group key",
+            "userKeyHint": "On your pushover.net dashboard, or on the page of a delivery group.",
+            "device": "Device",
+            "deviceHint": "Leave empty to reach every device.",
+            "emergency": "Keep alerting until someone confirms",
+            "emergencyHint": "Pushover repeats an outage every minute until someone confirms it, for an hour at most. A recovery does not stop it.",
+            "homeserver": "Homeserver",
+            "homeserverHint": "The server the bot's account is on.",
+            "roomId": "Room ID",
+            "roomIdHint": "Starts with an exclamation mark. In Element: room settings → Advanced.",
+            "matrixToken": "Access token",
+            "matrixTokenHint": "Of the bot's account. The bot must have joined the room. Messages are not encrypted, so use a room without encryption.",
+            "appriseServerHint": "The address of your own Apprise API server.",
+            "configKey": "Configuration key",
+            "configKeyHint": "The key your services are saved under in Apprise.",
+            "tags": "Tags",
+            "tagsHint": "Empty reaches only services saved without a tag, and “all” reaches every one. A comma means any of the tags, a space means all of them.",
+            "username": "Username",
+            "usernameHint": "Only if your Apprise server asks you to sign in.",
+            "password": "Password",
+            "appriseNote": "If one of the services fails, Apprise reports the whole alert as failed, and the next attempt reaches the others twice. Prevent that with a channel per tag.",
             "botToken": "Bot token",
             "botTokenHint": "From @BotFather.",
             "chatId": "Chat ID",
@@ -770,7 +883,7 @@
     },
     "statusPages": {
         "title": "Status pages",
-        "description": "Public pages that show the state of the monitors you choose.",
+        "description": "Public pages that show the state of the services and monitors you choose.",
         "new": "New status page",
         "back": "Status pages",
         "view": "View page",
@@ -778,6 +891,18 @@
         "draft": "Draft",
         "monitor": "{count} monitor",
         "monitors": "{count} monitors",
+        "service": "{count} service",
+        "serviceCount": "{count} services",
+        "services": {
+            "title": "Services",
+            "hint": "Visitors see one line per service with its name, status and uptime. Its monitors, the cause of an outage and the services it depends on stay hidden.",
+            "publicName": "Public name",
+            "publicNameHint": "Leave empty to show visitors \"{name}\".",
+            "parts": "Visible parts",
+            "partsHint": "Visitors see the name and status of the parts you tick. The others stay hidden, also when one of them is the cause.",
+            "partName": "Public name of {name}",
+            "hidden": "Hidden"
+        },
         "empty": {
             "title": "No status pages yet",
             "description": "Create a page to share the status of your services with customers or your team."
@@ -840,6 +965,54 @@
             "confirm": "Delete"
         },
         "cancel": "Cancel",
+        "subscriptions": {
+            "title": "Subscriptions",
+            "description": "Let visitors hear from you without having to look. The RSS feed is always available.",
+            "enabled": "Let visitors subscribe by email",
+            "enabledHint": "Shows a button on the page. People confirm their address before they get anything.",
+            "noMail": "This needs working mail.",
+            "mailSettings": "Set up mail",
+            "mode": "What subscribers get",
+            "modes": {
+                "team": "Only what we send",
+                "outages": "Also send outages automatically"
+            },
+            "modeHints": {
+                "team": "You choose per announcement or incident update whether it is emailed.",
+                "outages": "They also get an email when something on this page is down for five minutes, and one when everything works again."
+            }
+        },
+        "subscribers": {
+            "title": "Subscribers of {name}",
+            "one": "1 subscriber",
+            "count": "{count} subscribers",
+            "hint": "People who get the news of this page by email.",
+            "manage": "View subscribers",
+            "off": "Visitors cannot subscribe to this page right now, and nobody on this list gets email.",
+            "search": "Search by address",
+            "unconfirmed": "Waiting for confirmation",
+            "remove": "Remove {email}",
+            "removeDescription": "They get no more email from this page. They can subscribe again themselves.",
+            "confirmRemove": "Remove",
+            "stuck": "Some email has been waiting for over 15 minutes. Most likely no worker looks after the queue for subscribers. Start the worker with {command}.",
+            "mailings": {
+                "title": "Latest emails",
+                "sent": "{sent} of {total} sent",
+                "waiting": "{count} waiting",
+                "failed": "{count} failed",
+                "kinds": {
+                    "announcement": "Announcement",
+                    "update": "Incident update",
+                    "outage": "Automatic: something is down",
+                    "recovery": "Automatic: everything works again"
+                }
+            },
+            "empty": {
+                "title": "No subscribers yet",
+                "searched": "No address matches",
+                "description": "Visitors subscribe with the button on the status page."
+            }
+        },
         "domain": {
             "title": "Custom domain",
             "description": "Optionally serve this page at its own address, such as status.example.com.",
@@ -851,6 +1024,11 @@
             "dns": "Add a DNS record for the domain: a CNAME pointing to {host}, or an A or AAAA record with this server's IP address.",
             "tls": "uppybase doesn't issue certificates. The reverse proxy in front of it, such as Caddy, must serve HTTPS for this domain.",
             "fallback": "{path} keeps working, also while the DNS record isn't in place yet."
+        },
+        "notify": {
+            "label": "Also email subscribers",
+            "one": "1 person gets it. An email cannot be taken back.",
+            "count": "{count} people get it. An email cannot be taken back."
         },
         "announcements": {
             "title": "Announcements",
@@ -986,6 +1164,11 @@
         "cancel": "Cancel",
         "pause": "Pause",
         "resume": "Resume",
+        "mute": "Mute",
+        "unmute": "Unmute",
+        "muted": "Muted",
+        "mutedSince": "Muted since",
+        "mutedExplain": "Nothing is sent about this service itself, also not to who follows a service that needs it. Its checks, incidents and uptime go on, and its monitors still alert. Trouble of its own that is still going on when you unmute it is told within five minutes, unless it began more than a week ago.",
         "actions": "Actions for {name}",
         "expand": "Show the roles of {name}",
         "collapse": "Hide the roles of {name}",
@@ -1019,7 +1202,8 @@
             "at_risk": "Everything works, but a monitor is out. Visitors notice nothing yet.",
             "maintenance": "A role is short of monitors because of planned maintenance.",
             "paused": "A role is short of monitors because they are paused.",
-            "pending": "The monitors of this service have not been checked yet."
+            "pending": "The monitors of this service have not been checked yet.",
+            "reported": "Someone on your team reported this. It stays until they close the incident."
         },
         "impact": {
             "critical": "Critical",
@@ -1103,6 +1287,8 @@
             "more": "{count} more monitors are out."
         },
         "stats": {
+            "uptime": "Uptime, 30 days",
+            "since": "since {date}",
             "working": "Monitors working",
             "workingValue": "{working} of {total}",
             "incidents": "Open incidents",
@@ -1144,6 +1330,15 @@
             "paused": "Paused"
         },
         "uptime": "{uptime} uptime",
+        "service": {
+            "degraded": "Degraded",
+            "bar": "Uptime over the last {count} days: {uptime}"
+        },
+        "day": {
+            "noData": "Not measured",
+            "up": "No downtime",
+            "down": "Down for {duration}"
+        },
         "daysAgo": "{count} days ago",
         "today": "Today",
         "incidents": "Incidents in the last 14 days",
@@ -1153,8 +1348,50 @@
         "empty": "No services are listed on this page yet.",
         "ungrouped": "Other services",
         "poweredBy": "Powered by",
+        "feed": "RSS feed",
+        "subscribe": {
+            "button": "Get updates",
+            "email": "Email address",
+            "hint": "You get an email when there is news on this page. Unsubscribe at any time.",
+            "submit": "Subscribe",
+            "feed": "Follow the RSS feed instead",
+            "sent": "Check your inbox",
+            "sentHint": "If this address is not subscribed yet, it gets an email with a link to confirm it.",
+            "invalid": "Enter a valid email address.",
+            "too_many": "That is a lot of attempts. Wait a minute and try again.",
+            "failed": "That did not work. Try again later."
+        },
+        "subscription": {
+            "unconfirmed": {
+                "title": "Confirm your subscription",
+                "description": "News of this page will be sent to {email}."
+            },
+            "confirmed": {
+                "title": "You are subscribed",
+                "description": "News of this page is sent to {email}."
+            },
+            "cancelled": {
+                "title": "You are unsubscribed",
+                "description": "Your address is removed and gets no more email from this page."
+            },
+            "unknown": {
+                "title": "This link no longer works",
+                "description": "The subscription was ended, or was not confirmed in time. You can subscribe again on the status page."
+            },
+            "confirm": "Confirm subscription",
+            "decline": "This wasn't me",
+            "unsubscribe": "Unsubscribe",
+            "toPage": "To the status page",
+            "expired": "This link no longer works. Subscribe again on the status page.",
+            "failed": "That did not work. Try again later."
+        },
         "announcement": {
             "posted": "Posted {time}"
+        },
+        "report": {
+            "down": "{name} is down",
+            "degraded": "{name} is degraded",
+            "other": "Update about {name}"
         }
     },
     "apiKeys": {
@@ -1316,6 +1553,205 @@
             "title": "Test the bucket",
             "description": "Writes a small file to the saved bucket and removes it again. Save your settings first.",
             "run": "Test connection"
+        }
+    },
+    "move": {
+        "title": "Move server",
+        "passingOn": {
+            "title": "Still passing on",
+            "description": "While DNS changes, heartbeats and status pages that still reach this server are sent on to {address}. The REST API answers that the installation moved.",
+            "until": "This stops by itself on {time}.",
+            "closedTitle": "This server can be switched off",
+            "closedDescription": "The move is closed and nothing is passed on any more. The data here stays as it was when the other server took over."
+        },
+        "close": {
+            "button": "Close the move",
+            "title": "Close the move?",
+            "origin": "This server stops passing on heartbeats and status pages. Do this once your DNS points to the new server everywhere; anything that still reaches this server afterwards gets what it has, which is old.",
+            "arrived": "The old server stops passing on heartbeats and status pages, and both servers forget the pairing code. Do this once every name below points to this server.",
+            "keep": "Not yet",
+            "submit": "Close the move"
+        },
+        "arrived": {
+            "title": "This server took over from {from}",
+            "description": "It checks and alerts. Until your DNS points here, {from} passes on the heartbeats and status pages that still reach it.",
+            "dns": {
+                "title": "Where your names point",
+                "description": "Point each name at this server. Asking again shows who answers now.",
+                "check": "Check the names",
+                "again": "Check again",
+                "checking": "Checking",
+                "failed": "The names could not be checked. Try again.",
+                "installation": "The installation",
+                "statusPage": "Status page",
+                "here": "Points to this server",
+                "there": "Still points to the old server",
+                "nobody": "Neither server answers here",
+                "addresses": "Resolves to {addresses}",
+                "unresolved": "Does not resolve",
+                "ttl": "A change shows within {time}",
+                "seconds": "{count} seconds",
+                "minutes": "{count} minutes",
+                "hours": "{count} hours",
+                "allHere": "Every name points to this server. The old server can be switched off; close the move first.",
+                "appUrl": "Once {name} points here, set APP_URL to {address} in this server's .env and restart it, so it answers on that address."
+            }
+        },
+        "description": "Move this installation to another server, with everything it holds, without sending an alert twice.",
+        "start": {
+            "title": "Move to a new server",
+            "description": "The new server copies everything from this one and waits. This one keeps working until you let the new one take over.",
+            "one": "Prepare the move here. You get a pairing code.",
+            "two": "Install uppybase on the new server and give it the code. It makes a copy and stands by.",
+            "three": "Take over from the new server when you are ready, then point your DNS at it."
+        },
+        "notActive": {
+            "active": "This server does the work.",
+            "standby": "This server is on standby: it is the copy in a move, or was restored as one. A move starts from the server that does the work.",
+            "retired": "This server is retired: it handed its work to another server. A move starts from the server that does the work."
+        },
+        "prepare": {
+            "button": "Prepare a move",
+            "title": "Prepare a move",
+            "confirm": "The pairing code lets another server copy everything this one holds, secrets included. Confirm that it is you.",
+            "password": "Your password",
+            "code": "Authentication code",
+            "codeHint": "From your authenticator app, or a recovery code.",
+            "cancel": "Cancel",
+            "submit": "Make the code",
+            "failed": "The move could not be prepared. Try again.",
+            "tooMany": "Too many attempts. Wait a minute and try again."
+        },
+        "pair": {
+            "title": "Pair the new server",
+            "description": "Give the new server this code. Nothing changes here until it takes over.",
+            "once": "The code is shown this once. Whoever holds it can copy this whole installation, so paste it only into the new server.",
+            "code": "Pairing code",
+            "copyCode": "Copy the pairing code",
+            "address": "Address of this server",
+            "copyAddress": "Copy the address of this server",
+            "way": "How to start on the new server",
+            "browser": "In the browser",
+            "terminal": "In the terminal",
+            "browserOne": "Install uppybase on the new server as usual.",
+            "browserTwo": "Open its setup page and choose \"I'm moving an existing installation\".",
+            "browserThree": "Enter the address of this server and the pairing code.",
+            "terminalIntro": "Run this on the new server. It asks for the pairing code.",
+            "copyCommand": "Copy the command",
+            "gone": "A pairing code was made, and it was shown only once. If you no longer have it, cancel this move and prepare a new one.",
+            "expires": "The code works until {time}, unless a server uses it before then."
+        },
+        "status": {
+            "connected": {
+                "title": "A new server stands by",
+                "description": "It holds a copy and checks nothing. This server still does all the work."
+            },
+            "handed_over": {
+                "title": "Handing over",
+                "description": "This server stopped and gave its last data to the new one. It waits for the new server to say it works."
+            },
+            "completed": {
+                "title": "The move is done",
+                "description": "The new server does the work. This one keeps its data to look at, and can be switched off once your DNS points to the new server."
+            },
+            "cancelled": {
+                "title": "The last move was cancelled",
+                "description": "Nothing changed here. You can prepare a new move."
+            },
+            "expired": {
+                "title": "The last move ran out of time",
+                "description": "Nobody finished it, so it was called off. You can prepare a new move."
+            }
+        },
+        "steps": {
+            "connected": "The new server connected",
+            "connectedAt": "From {address}, {time}",
+            "standby": "The new server holds a copy and stands by",
+            "standbyDetail": "Take over from the new server when you are ready.",
+            "handedOver": "This server handed its work over",
+            "handedOverAt": "Stopped checking at {time}",
+            "completed": "The new server took over",
+            "completedAt": "The installation now lives at {address}",
+            "completedNowhere": "The new server confirmed it works."
+        },
+        "progress": {
+            "received": "{size} received",
+            "copy": {
+                "connecting": "Connect to {from}",
+                "copying": "Copy its data",
+                "restoring": "Put the copy in place",
+                "done": "Stand by",
+                "failed": "The copy stopped. Nothing changed on the other server."
+            },
+            "takeover": {
+                "connecting": "Connect to {from}",
+                "stopping": "{from} stops checking",
+                "copying": "Copy its last data",
+                "restoring": "Put the data in place",
+                "activating": "Start checking here",
+                "done": "This server does the work",
+                "failed": "The takeover stopped. The other server was told to start working again."
+            }
+        },
+        "destination": {
+            "title": "This server holds a copy of {from}",
+            "description": "It stands by: it checks nothing and sends no alerts. The other server keeps working until you take over.",
+            "takeOver": "Take over",
+            "takeOverTitle": "Take over from {from}?",
+            "takeOverDescription": "{from} stops checking, its last data is copied here, and this server starts checking and alerting. This takes a moment, and you sign in again afterwards.",
+            "takeOverSubmit": "Take over now",
+            "address": "Address of this server",
+            "addressHint": "{from} sends the heartbeats and status pages that still reach it to this address until your DNS has changed. It must lead to this server, so not the name that still points to {from}.",
+            "withoutPassingOnHint": "No address {from} can reach? Then it passes nothing on, and heartbeats that still go there are lost until your DNS has changed.",
+            "withoutPassingOn": "Take over without passing on",
+            "keep": "Not yet",
+            "copyAgain": "Copy again",
+            "copyAgainHint": "The copy is from {time}. Taking over always copies once more, so you only need this to look at newer data first.",
+            "runningTitle": "Working on it",
+            "runningDescription": "Keep this page open.",
+            "doneTitle": "This server took over",
+            "doneDescription": "It checks and alerts from now on, and {from} stopped.",
+            "next": "Point your DNS at this server. Then set APP_URL to {from} in this server's .env and restart it, so it answers on that address.",
+            "signIn": "Sign in again",
+            "copiedTitle": "The copy is fresh",
+            "copiedDescription": "This server still stands by.",
+            "reload": "Continue",
+            "failed": "That could not be started. Try again.",
+            "rehearse": {
+                "title": "Rehearse",
+                "description": "Check every monitor once from this server. Nothing is recorded and no alert is sent.",
+                "button": "Check from this server",
+                "running": "Checking",
+                "again": "Check again",
+                "allWork": "All {count} monitors work from this server.",
+                "some": "{failing} of {count} monitors fail from this server.",
+                "hint": "A monitor that is up on the other server and fails here often means its target lets only that server's address in. Allow this server's address there before you take over.",
+                "upThere": "Up on the other server",
+                "downThere": "Not up on the other server either",
+                "none": "There are no monitors to check from here.",
+                "failed": "The rehearsal could not run. Try again."
+            }
+        },
+        "cancel": {
+            "button": "Cancel the move",
+            "title": "Cancel this move?",
+            "description": "The pairing code stops working and the new server can no longer copy from this one. This server keeps working as before.",
+            "handedOver": "This server starts checking and alerting again. Make sure the new server does not take over after this, or both will send alerts.",
+            "keep": "Keep the move",
+            "submit": "Cancel the move"
+        }
+    },
+    "installation": {
+        "standby": {
+            "title": "This server is on standby.",
+            "body": "It checks nothing and sends no alerts. Run {command} once the server it copies has stopped.",
+            "copy": "It holds a copy of {from} and checks nothing until you let it take over.",
+            "takeOver": "Open Move server"
+        },
+        "retired": {
+            "title": "This server is retired.",
+            "movedTo": "The installation moved to {address}",
+            "body": "It checks nothing and sends no alerts. Run {command} to let it work again."
         }
     },
     "users": {
@@ -1573,7 +2009,8 @@
         "apiKeys": "API keys",
         "security": "Security",
         "done": "Done",
-        "import": "Import & export"
+        "import": "Import & export",
+        "move": "Move server"
     },
     "onboarding": {
         "title": "Getting started",
@@ -1601,17 +2038,19 @@
     },
     "incidents": {
         "title": "Incidents",
-        "description": "Every stretch of downtime, newest first.",
+        "description": "Every stretch of downtime and every incident your team reported, newest first.",
+        "service": "Service",
+        "includes": "With {monitors}",
         "all": "All",
         "open": "Open",
         "filter": "Show",
         "empty": {
             "title": "No incidents",
-            "description": "Downtime shows up here from the moment a monitor goes down.",
+            "description": "Downtime shows up here from the moment a monitor or a service goes down.",
             "open": "Nothing is down right now."
         },
         "columns": {
-            "monitor": "Monitor",
+            "monitor": "Monitor or service",
             "cause": "Cause",
             "started": "Started",
             "duration": "Duration"
@@ -1649,6 +2088,13 @@
                 "failed": "Failed"
             },
             "monitor": "View monitor",
+            "service": "View service",
+            "partOf": "Part of the incident at",
+            "affected": "Also affected",
+            "affectedAs": {
+                "down": "Down because of this",
+                "degraded": "Degraded because of this"
+            },
             "stillDown": "Still down",
             "timeline": {
                 "title": "Timeline",
@@ -1660,6 +2106,17 @@
                 "ongoing": "Still down",
                 "ongoingFor": "Down for {duration} so far",
                 "noAlerts": "No alerts were recorded for this incident.",
+                "alertsPerMonitor": "Alerts about this incident are in the runs of your automations. A monitor's incident lists its own.",
+                "monitorDown": "{name} went down",
+                "monitorUp": "{name} recovered",
+                "affected": {
+                    "down": "{name} went down because of this",
+                    "degraded": "{name} became degraded because of this"
+                },
+                "released": {
+                    "down": "{name} is no longer down because of this",
+                    "degraded": "{name} is no longer degraded because of this"
+                },
                 "queued": {
                     "alert": "Alert to {channel} is being sent",
                     "reminder": "Reminder to {channel} is being sent",
@@ -1689,12 +2146,58 @@
                     "lastReminder": "Last reminder to {channel} held back"
                 },
                 "failedHint": "The channel could not be reached after all its tries.",
-                "heldHint": "An alert limit kept it back. The channel is told in a summary of what was held."
-            }
+                "heldHint": "An alert limit kept it back. The channel is told in a summary of what was held.",
+                "someone": "Someone",
+                "reported": {
+                    "down": "{name} reported the service as down",
+                    "degraded": "{name} reported the service as degraded"
+                },
+                "ongoingDegraded": "Still degraded",
+                "ongoingDegradedFor": "Degraded for {duration} so far",
+                "degradedFor": "Degraded for {duration}"
+            },
+            "stillDegraded": "Still degraded"
         },
         "showMore": "Show more",
         "restInDownload": "The download has them all.",
-        "download": "Download CSV"
+        "download": "Download CSV",
+        "reportedAs": {
+            "down": "Reported as down",
+            "degraded": "Reported as degraded"
+        },
+        "report": {
+            "action": "Report incident",
+            "title": "Report an incident at {name}",
+            "description": "For trouble the monitors do not see. It alerts like any other outage and changes the status on status pages.",
+            "muted": "This service is muted, so nobody is alerted until you unmute it.",
+            "status": "How bad is it?",
+            "statuses": {
+                "degraded": "Degraded",
+                "down": "Down"
+            },
+            "statusHints": {
+                "degraded": "It works, but not well. This does not count against the uptime.",
+                "down": "It does not work. This counts against the uptime until you close the incident."
+            },
+            "reason": "What is going on?",
+            "reasonPlaceholder": "Payments are being declined",
+            "submit": "Report incident"
+        },
+        "updates": {
+            "label": "Post an update",
+            "placeholder": "We found the problem and are working on it.",
+            "post": "Post update",
+            "public": "Show to visitors",
+            "publicHint": "On every status page with this service, until the incident is over. Otherwise only your team reads it.",
+            "isPublic": "Public",
+            "isInternal": "Team only",
+            "delete": "Delete this update"
+        },
+        "close": {
+            "action": "Close incident",
+            "title": "Close this incident?",
+            "description": "The service goes back to what its monitors say, and the public updates leave the status pages. If the monitors say it is down, the incident goes on until they recover."
+        }
     },
     "dashboard": {
         "title": "Dashboard",
@@ -1768,6 +2271,7 @@
                 "invalid": "Cannot be imported"
             },
             "unnamed": "Unnamed entry",
+            "keepsPushToken": "Keeps the token of its push URL, so your jobs only need the new address of the server.",
             "secretsLeftOut": "Comes in without its header values, password or token. Add them after importing.",
             "unknownChannels": "These alert channels do not exist here and are left out: {channels}",
             "submit": {
@@ -1892,6 +2396,7 @@
                 "sent": "Alert sent to {subject}",
                 "failed": "Alert to {subject} failed",
                 "passed_to_backup": "{subject} could not deliver an alert and passed it to its backup",
+                "withheld": "Alert to {subject} was not sent, because this server is not the active one",
                 "nobody_alerted": "Nobody was alerted that a monitor went down"
             },
             "monitors": {
@@ -1911,11 +2416,15 @@
                 "resumed": "Resumed group {subject}"
             },
             "service": {
+                "down": "{subject} went down",
+                "recovered": "{subject} recovered",
                 "created": "Created service {subject}",
                 "updated": "Changed service {subject}",
                 "deleted": "Deleted service {subject}",
                 "paused": "Paused service {subject}",
                 "resumed": "Resumed service {subject}",
+                "muted": "Muted service {subject}",
+                "unmuted": "Unmuted service {subject}",
                 "checked": "Started a check of {subject}"
             },
             "tag": {
@@ -1930,7 +2439,11 @@
             "status_page": {
                 "created": "Created status page {subject}",
                 "updated": "Changed status page {subject}",
-                "deleted": "Deleted status page {subject}"
+                "deleted": "Deleted status page {subject}",
+                "subscriptions_enabled": "Let visitors of {subject} subscribe by email",
+                "subscriptions_disabled": "Stopped visitors of {subject} from subscribing by email",
+                "subscriber_removed": "Removed a subscriber of {subject}",
+                "subscribers_mailed": "Emailed the {count} subscribers of {subject}"
             },
             "announcement": {
                 "created": "Posted announcement {subject}",
@@ -1990,6 +2503,25 @@
                 "settings_updated": "Changed the backup settings",
                 "recovery_key_revealed": "Revealed the backup recovery key"
             },
+            "installation": {
+                "activated": "This server took over: it checks and alerts again",
+                "stood_by": "This server was put on standby: it checks nothing and sends no alerts",
+                "retired": "This server was retired: it checks nothing and sends no alerts"
+            },
+            "move": {
+                "prepared": "Prepared a move to another server",
+                "connected": "Another server connected for the move",
+                "key_sent": "Sent the application key to the new server",
+                "secrets_sent": "Sent the stored secrets to the new server",
+                "handed_over": "Handed the work over to the new server",
+                "completed": "The move is complete: the new server took over",
+                "cancelled": "Cancelled the move to another server",
+                "expired": "The move ran out of time and was called off",
+                "code_revoked": "Withdrew the pairing code after wrong attempts",
+                "copied": "Copied the installation from another server; this one stands by",
+                "taken_over": "Took the work over from the server the installation moved from",
+                "closed": "Closed the move; the two servers no longer pass anything on"
+            },
             "mail": {
                 "settings_updated": "Changed the mail settings",
                 "settings_removed": "Removed the mail settings",
@@ -2014,6 +2546,12 @@
             "rule": {
                 "created": "Created alert rule {subject}",
                 "updated": "Changed alert rule {subject}"
+            },
+            "incident": {
+                "reported": "Reported an incident at {subject}",
+                "closed": "Closed the incident at {subject}",
+                "update_posted": "Posted an update about the incident at {subject}",
+                "update_deleted": "Deleted an update about the incident at {subject}"
             }
         },
         "live": "Live",
@@ -2164,6 +2702,10 @@
             "certificate_expiring": {
                 "title": "Certificate expiring",
                 "description": "A heads-up before a TLS certificate runs out."
+            },
+            "service_down_and_up": {
+                "title": "Service down and back up",
+                "description": "One alert when a service goes down, naming the part that failed, and one when it recovers."
             }
         },
         "rule": {
@@ -2252,7 +2794,7 @@
             "description": "Description",
             "descriptionPlaceholder": "What this automation is for",
             "stopOnResolve": "Stop when the incident resolves",
-            "stopOnResolveHint": "A run ends once its monitor recovers, unless a step is waiting for exactly that.",
+            "stopOnResolveHint": "A run ends once its monitor or service recovers, unless a step is waiting for exactly that.",
             "stopOnResolvePublish": "Takes effect when you publish. Runs already under way keep what they started with.",
             "limits": "Limits",
             "limitsHint": "Brakes for when something goes wrong. They apply as soon as they are saved, to runs under way too. Alerts over a limit are held and summed up later.",
@@ -2280,7 +2822,7 @@
             "unknown_variable": "The message uses {variable}, which this trigger does not have.",
             "no_trigger": "Add a trigger to start the flow.",
             "several_triggers": "A flow starts with one trigger.",
-            "empty_scope": "Pick at least one monitor, group, tag or environment.",
+            "empty_scope": "Pick at least one monitor, group, tag, environment or service.",
             "empty_condition": "Add at least one rule to check.",
             "unknown_channel": "A channel this sends to no longer exists.",
             "disabled_channel": "A channel this sends to is turned off.",
@@ -2306,6 +2848,9 @@
                 "group": "A group this step names no longer exists.",
                 "tag": "A tag this step names no longer exists.",
                 "environment": "An environment this step names no longer exists.",
+                "service": "A service this step names no longer exists.",
+                "scope": "A trigger about services listens to all of them, to chosen services or to groups.",
+                "field": "A flow about services can only check the service, its group or how long it has lasted.",
                 "monitor_kind": "A monitor type this step names is not known."
             }
         },
@@ -2369,6 +2914,8 @@
             "delete": "Delete",
             "scope": "Monitors",
             "scopeHint": "Which monitors start this flow.",
+            "services": "Services",
+            "servicesHint": "Which services start this flow. An outage also starts it when it drags one of these along.",
             "delay": "Wait for",
             "delayHint": "The flow pauses this long, then carries on. Type 15m, 1h 30m or 2d.",
             "timeout": "Give up after",
@@ -2379,6 +2926,7 @@
             "maxTimes": "At most",
             "noLimit": "No limit",
             "remindHint": "Reminders stop as soon as the incident resolves.",
+            "notifySubscribersHint": "Only status pages with automatic outage emails turned on take part. They email what the page itself shows, gather outages for 2 minutes, and email once more when everything has worked again for 5 minutes. This does not alert your team.",
             "notifyAlertedHint": "Sends to every channel that heard about this incident so far, such as a recovery note to the people who were paged.",
             "outcomes": {
                 "label": "Ways out",
@@ -2389,7 +2937,7 @@
             },
             "intervalMonitor": "Monitor's setting",
             "intervalCustom": "Every…",
-            "intervalMonitorHint": "Follows each monitor's own reminder interval. A monitor without reminders gets none."
+            "intervalMonitorHint": "Follows each monitor's own reminder interval. A monitor without reminders gets none. A service follows the shortest among its monitors."
         },
         "pickers": {
             "search": "Search",
@@ -2399,34 +2947,41 @@
         },
         "scope": {
             "label": "Which monitors",
+            "serviceLabel": "Which services",
             "allHint": "Every monitor, including ones added later.",
+            "allServicesHint": "Every service, including ones added later.",
             "kinds": {
                 "all": "All",
                 "monitor": "Monitors",
                 "group": "Groups",
                 "tag": "Tags",
-                "environment": "Environments"
+                "environment": "Environments",
+                "service": "Services"
             },
             "empty": {
                 "monitor": "There are no monitors yet.",
                 "group": "There are no groups yet.",
                 "tag": "There are no tags yet.",
-                "environment": "There are no environments yet."
+                "environment": "There are no environments yet.",
+                "service": "There are no services yet."
             },
             "summary": {
                 "all": "All monitors",
+                "allServices": "All services",
                 "none": "No monitors chosen",
+                "noServices": "No services chosen",
                 "group": "Group: {names}",
                 "tag": "Tag: {names}",
-                "environment": "Environment: {names}"
+                "environment": "Environment: {names}",
+                "service": "Service: {names}"
             }
         },
         "targets": {
             "label": "Send to",
-            "monitorChannels": "The monitor's own channels",
-            "monitorChannelsHint": "Whatever each monitor is set to alert.",
+            "monitorChannels": "The monitors' own channels",
+            "monitorChannelsHint": "Whatever each monitor is set to alert. For a service: the channels of all its monitors.",
             "chosen": "Chosen channels",
-            "chosenHint": "The same channels for every monitor.",
+            "chosenHint": "The same channels every time.",
             "channels": "Channels",
             "none": "No channels chosen",
             "disabled": "Off",
@@ -2457,6 +3012,7 @@
                 "group": "Group",
                 "tag": "Tag",
                 "environment": "Environment",
+                "service": "Service",
                 "monitor_kind": "Monitor type",
                 "down_for_seconds": "Down for"
             },
@@ -2508,12 +3064,28 @@
                 "certificate_renewed": {
                     "title": "Certificate renewed",
                     "description": "Starts when an expiring certificate is replaced."
+                },
+                "service_down": {
+                    "title": "Service goes down",
+                    "description": "Starts when a service stops working, once per outage and at the service that caused it."
+                },
+                "service_up": {
+                    "title": "Service recovers",
+                    "description": "Starts when a service that was down works again."
+                },
+                "service_degraded": {
+                    "title": "Service degraded",
+                    "description": "Starts when a service still works, but not fully."
+                },
+                "service_at_risk": {
+                    "title": "Service at risk",
+                    "description": "Starts when a service lost its spare: it works, but the next failure can take it down."
                 }
             },
             "logic": {
                 "condition": {
                     "title": "Check a condition",
-                    "description": "Goes one way or the other depending on the monitor."
+                    "description": "Goes one way or the other depending on what it is about."
                 },
                 "delay": {
                     "title": "Wait",
@@ -2536,6 +3108,10 @@
                 "remind": {
                     "title": "Remind until resolved",
                     "description": "Sends again on a schedule until the incident resolves."
+                },
+                "notify_subscribers": {
+                    "title": "Email page subscribers",
+                    "description": "Has status pages that show the outage tell their subscribers."
                 }
             }
         },
@@ -2559,6 +3135,7 @@
             "delay": "Wait {duration}",
             "waitForResolve": "Up to {duration}",
             "notifyAlerted": "Every channel alerted so far",
+            "notifySubscribers": "Status pages that email outages",
             "remind": "{targets}, {every}, {count}×",
             "remindForever": "{targets}, {every}",
             "every": "every {duration}",
@@ -2573,10 +3150,13 @@
         "output": {
             "sent_to": "Sent to",
             "would_send_to": "Would send to",
+            "pages": "Status pages:",
+            "would_email": "Would email the subscribers of",
             "outcome": "Outcome:",
             "waited": "Waited",
             "matched": "Matched:",
             "monitor": "Monitor:",
+            "service": "Service:",
             "incident": "Cause:",
             "times": "Times:",
             "suppressed": "Held back to avoid flooding",
@@ -2611,6 +3191,7 @@
             "openEditor": "Open the editor",
             "ongoing": "Still going",
             "incident": "Incident",
+            "service": "Service",
             "viewIncident": "View the incident",
             "removedStep": "A step that was removed",
             "leftBy": "Went on by {handle}",
@@ -2629,6 +3210,7 @@
                 "disabled": "the automation was turned off",
                 "archived": "the automation was archived",
                 "monitor_deleted": "the monitor was deleted",
+                "service_deleted": "the service was deleted",
                 "step_limit": "the run reached its step limit",
                 "flow_limit": "the automation hit its runs-per-hour limit"
             },
@@ -2642,7 +3224,7 @@
             "columns": {
                 "status": "Status",
                 "version": "Version",
-                "monitor": "Monitor",
+                "monitor": "Monitor or service",
                 "event": "Event",
                 "started": "Started",
                 "duration": "Duration",
@@ -2650,7 +3232,7 @@
             },
             "empty": {
                 "title": "No runs yet",
-                "description": "Runs show up here once a monitor this automation listens to has an event."
+                "description": "Runs show up here once a monitor or service this automation listens to has an event."
             }
         },
         "held": {
@@ -2739,5 +3321,12 @@
         "choose": "Choose a time zone",
         "search": "Search a city or region…",
         "none": "No time zone by that name."
+    },
+    "duration": {
+        "unit": "Unit of {field}",
+        "second": "seconds",
+        "minute": "minutes",
+        "hour": "hours",
+        "day": "days"
     }
 }

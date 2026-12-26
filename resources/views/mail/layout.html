@@ -3,7 +3,8 @@
 
     Styles are inline so the layout holds when a client strips `<style>`; the style block only adds
     dark mode and the narrow-screen tweaks. Colors are the hex values of `resources/css/tokens.css`.
-    Children fill `preheader`, `content`, and `reason`, and pass `installation` (the APP_URL host).
+    Children fill `preheader`, `content`, and `reason`, and pass `installation` (the APP_URL host). Email to visitors
+    of a status page extends `mail.page-layout` instead, which names the page and not the installation.
 -#}
 <!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml">
@@ -71,14 +72,14 @@ a { text-decoration: none; }
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; max-width: 560px; font-family: Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
 <tr>
 <td class="u-chrome" style="padding: 0 4px 20px;">
-<a href="{{ app_url }}" target="_blank" style="text-decoration: none;">
+{% block brand %}<a href="{{ app_url }}" target="_blank" style="text-decoration: none;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0">
 <tr>
 <td width="32" height="32" align="center" valign="middle" bgcolor="#2563eb" style="width: 32px; height: 32px; border-radius: 9px; background-color: #2563eb; background-image: linear-gradient(160deg, #4f93f8 0%, #1d4ed8 100%); color: #ffffff; font-family: Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 19px; font-weight: 800; line-height: 32px; text-align: center; mso-line-height-rule: exactly;"><span style="color: #ffffff;">U</span><span style="display: inline-block; width: 5px; height: 5px; margin: 0 0 0 1px; border-radius: 3px; background-color: #6ee7b7; vertical-align: 12px; font-size: 0; line-height: 0;"></span></td>
 <td class="u-text" style="padding-left: 10px; color: #0b1020; font-family: Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; line-height: 32px; mso-line-height-rule: exactly;">uppybase</td>
 </tr>
 </table>
-</a>
+</a>{% endblock %}
 </td>
 </tr>
 <tr>
@@ -94,7 +95,7 @@ a { text-decoration: none; }
 </tr>
 <tr>
 <td class="u-chrome u-subtle" style="padding: 24px 4px 0; color: #7c88a6; font-family: Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; font-size: 12px; line-height: 19px; text-align: left;">
-Sent by the uppybase installation at <a class="u-subtle u-link" href="{{ app_url }}" target="_blank" style="color: #7c88a6; text-decoration: underline;">{{ installation }}</a>.<br>
+{% block origin %}Sent by the uppybase installation at <a class="u-subtle u-link" href="{{ app_url }}" target="_blank" style="color: #7c88a6; text-decoration: underline;">{{ installation }}</a>.<br>{% endblock %}
 {% block reason %}{% endblock %}
 </td>
 </tr>

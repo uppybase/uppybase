@@ -6,7 +6,7 @@ use laravel::time::Timestamp;
 use laravel::time::ToSpan;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Incident, Monitor};
+use crate::models::{AffectedService, Incident, Monitor, Service, ServiceStatus};
 
 const DAY: i64 = 24 * 60 * 60;
 
@@ -33,8 +33,28 @@ struct BucketRow {
     max_ms: Option<i64>,
 }
 
+/// Which time of a check the figures are about.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Measure {
+    /// How long the target took to answer.
+    Response,
+    /// How long the job behind a push monitor ran. Kept apart, so a long backup does not pass for a slow site.
+    /// A run that failed says nothing about how long the job takes, so only the others count.
+    Run,
+}
+
 /// The last `count` buckets of `bucket_seconds` each, for every given monitor.
 pub async fn history(
+    monitor_ids: &[Uuid],
+    bucket_seconds: i64,
+    count: i64,
+) -> laravel::Result<HashMap<Uuid, Vec<Bucket>>> {
+    history_of(Measure::Response, monitor_ids, bucket_seconds, count).await
+}
+
+/// The same buckets, with the times of this measure in them.
+pub async fn history_of(
+    measure: Measure,
     monitor_ids: &[Uuid],
     bucket_seconds: i64,
     count: i64,
@@ -47,16 +67,21 @@ pub async fn history(
         return Ok(HashMap::new());
     }
 
+    let of_runs = measure == Measure::Run;
     let rows = db::query!(
         "SELECT monitor_id,
                 floor(extract(epoch from checked_at) / {bucket_seconds})::bigint AS bucket,
                 count(*) AS checks,
                 count(*) FILTER (WHERE NOT up) AS failures,
-                avg(response_time_ms)::float8 AS avg_ms,
-                min(response_time_ms)::bigint AS min_ms,
-                max(response_time_ms)::bigint AS max_ms
-         FROM check_results
-         WHERE checked_at >= {since} AND monitor_id IN ({...monitor_ids})
+                avg(took_ms)::float8 AS avg_ms,
+                min(took_ms)::bigint AS min_ms,
+                max(took_ms)::bigint AS max_ms
+         FROM (
+             SELECT monitor_id, checked_at, up,
+                    CASE WHEN NOT {of_runs} THEN response_time_ms WHEN up THEN run_ms END AS took_ms
+             FROM check_results
+             WHERE checked_at >= {since} AND monitor_id IN ({...monitor_ids})
+         ) AS results
          GROUP BY 1, 2"
     )
     .select_as::<BucketRow>()
@@ -122,19 +147,25 @@ pub struct Timings {
 }
 
 /// The timings of every passing check since the given Unix second.
-pub async fn timings(monitor_id: Uuid, since: i64) -> laravel::Result<Timings> {
+pub async fn timings(measure: Measure, monitor_id: Uuid, since: i64) -> laravel::Result<Timings> {
     let since = Timestamp::from_second(since)?;
+    let of_runs = measure == Measure::Run;
 
     let rows = db::query!(
-        "SELECT (percentile_cont(0.5) WITHIN GROUP (ORDER BY response_time_ms))::bigint AS p50_ms,
-                (percentile_cont(0.95) WITHIN GROUP (ORDER BY response_time_ms))::bigint AS p95_ms,
-                (percentile_cont(0.99) WITHIN GROUP (ORDER BY response_time_ms))::bigint AS p99_ms,
+        "SELECT (percentile_cont(0.5) WITHIN GROUP (ORDER BY took_ms))::bigint AS p50_ms,
+                (percentile_cont(0.95) WITHIN GROUP (ORDER BY took_ms))::bigint AS p95_ms,
+                (percentile_cont(0.99) WITHIN GROUP (ORDER BY took_ms))::bigint AS p99_ms,
                 avg(dns_ms)::bigint AS dns_ms,
                 avg(connect_ms)::bigint AS connect_ms,
                 avg(tls_ms)::bigint AS tls_ms,
-                (avg(response_time_ms) FILTER (WHERE dns_ms IS NOT NULL))::bigint AS request_ms
-         FROM check_results
-         WHERE monitor_id = {monitor_id} AND checked_at >= {since} AND up AND response_time_ms IS NOT NULL"
+                (avg(took_ms) FILTER (WHERE dns_ms IS NOT NULL))::bigint AS request_ms
+         FROM (
+             SELECT dns_ms, connect_ms, tls_ms,
+                    CASE WHEN {of_runs} THEN run_ms ELSE response_time_ms END AS took_ms
+             FROM check_results
+             WHERE monitor_id = {monitor_id} AND checked_at >= {since} AND up
+         ) AS results
+         WHERE took_ms IS NOT NULL"
     )
     .select_as::<Timings>()
     .await?;
@@ -191,10 +222,13 @@ pub async fn downtime(monitor_ids: &[Uuid], since: i64) -> laravel::Result<HashM
     let mut downtime: HashMap<Uuid, i64> = HashMap::new();
 
     for incident in incidents {
+        let Some(monitor_id) = incident.monitor_id else {
+            continue;
+        };
         let started_at = incident.started_at.as_second().max(since);
         let ended_at = incident.resolved_at.map_or(now, |resolved_at| resolved_at.as_second());
 
-        *downtime.entry(incident.monitor_id).or_default() += (ended_at - started_at).max(0);
+        *downtime.entry(monitor_id).or_default() += (ended_at - started_at).max(0);
     }
 
     Ok(downtime)
@@ -210,6 +244,151 @@ pub async fn downtime_of(monitor: &Monitor, buckets: &[Bucket]) -> laravel::Resu
         .await?
         .remove(&monitor.id)
         .unwrap_or(0))
+}
+
+/// A stretch in which a service was down, for whatever reason.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Outage {
+    pub started_at: Timestamp,
+    pub ended_at: Option<Timestamp>,
+}
+
+/// One UTC day of a service.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ServiceDay {
+    /// Unix seconds at which the day starts.
+    pub starts_at: i64,
+    /// How much of the day the service was measured; none of it before its incidents were first recorded.
+    pub measured_seconds: i64,
+    pub down_seconds: i64,
+}
+
+/// When each service was down since then, oldest first. A service is down during its own incidents and while an
+/// incident elsewhere takes it down; where those overlap they are one outage.
+pub async fn service_outages(ids: Vec<Uuid>, since: i64) -> laravel::Result<HashMap<Uuid, Vec<Outage>>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let since = Timestamp::from_second(since)?;
+    let incidents = Incident::query()
+        .filter(
+            Incident::service_id.is_in(ids.clone())
+                & Incident::is_downtime()
+                & (Incident::resolved_at.is_null() | Incident::resolved_at.gt(since)),
+        )
+        .get()
+        .await?;
+    let affected = AffectedService::query()
+        .filter(
+            AffectedService::service_id.is_in(ids)
+                & AffectedService::status.eq(ServiceStatus::Down)
+                & (AffectedService::ended_at.is_null() | AffectedService::ended_at.gt(since)),
+        )
+        .get()
+        .await?;
+
+    let mut outages: HashMap<Uuid, Vec<Outage>> = HashMap::new();
+
+    for incident in &incidents {
+        if let Some(id) = incident.service_id {
+            outages.entry(id).or_default().push(Outage {
+                started_at: incident.started_at,
+                ended_at: incident.resolved_at,
+            });
+        }
+    }
+    for row in &affected {
+        outages.entry(row.service_id).or_default().push(Outage {
+            started_at: row.started_at,
+            ended_at: row.ended_at,
+        });
+    }
+
+    Ok(outages.into_iter().map(|(id, outages)| (id, merged(outages))).collect())
+}
+
+/// These outages with the ones that touch each other joined, oldest first.
+pub fn merged(mut outages: Vec<Outage>) -> Vec<Outage> {
+    outages.sort_by_key(|outage| outage.started_at);
+
+    let mut merged: Vec<Outage> = Vec::new();
+
+    for outage in outages {
+        match merged.last_mut() {
+            Some(last) if last.ended_at.is_none_or(|ended_at| outage.started_at <= ended_at) => {
+                last.ended_at = last.ended_at.zip(outage.ended_at).map(|(a, b)| a.max(b));
+            }
+            _ => merged.push(outage),
+        }
+    }
+
+    merged
+}
+
+/// How many seconds of these merged outages fall between two moments, both Unix times that are not in the future.
+fn down_between(outages: &[Outage], from: i64, until: i64) -> i64 {
+    outages
+        .iter()
+        .map(|outage| {
+            let ended_at = outage.ended_at.map_or(until, |at| at.as_second().min(until));
+
+            (ended_at - outage.started_at.as_second().max(from)).max(0)
+        })
+        .sum()
+}
+
+/// The share of the last `days` days that each service was not down, from 0 to 1, measured from when its incidents
+/// were first recorded.
+pub async fn of_services(services: &[&Service], days: i64) -> laravel::Result<HashMap<Uuid, f64>> {
+    let now = laravel::now().timestamp().as_second();
+    let since = now - days * DAY;
+    let outages = service_outages(services.iter().map(|service| service.id).collect(), since).await?;
+
+    Ok(services
+        .iter()
+        .map(|service| {
+            let since = since.max(service.measured_since.as_second());
+            let observed = (now - since).max(1);
+            let down = outages
+                .get(&service.id)
+                .map_or(0, |outages| down_between(outages, since, now));
+
+            (service.id, 1.0 - down.min(observed) as f64 / observed as f64)
+        })
+        .collect())
+}
+
+/// The last `days` UTC days of every given service, with today up to now.
+pub async fn daily_service_history(
+    services: &[&Service],
+    days: i64,
+) -> laravel::Result<HashMap<Uuid, Vec<ServiceDay>>> {
+    let now = laravel::now().timestamp().as_second();
+    let oldest = (now.div_euclid(DAY) - days + 1) * DAY;
+    let outages = service_outages(services.iter().map(|service| service.id).collect(), oldest).await?;
+
+    Ok(services
+        .iter()
+        .map(|service| {
+            let outages = outages.get(&service.id).map_or(&[][..], Vec::as_slice);
+            let history = (0..days)
+                .map(|day| {
+                    let starts_at = oldest + day * DAY;
+                    let from = starts_at.max(service.measured_since.as_second());
+                    let until = (starts_at + DAY).min(now);
+
+                    ServiceDay {
+                        starts_at,
+                        measured_seconds: (until - from).max(0),
+                        down_seconds: down_between(outages, from, until),
+                    }
+                })
+                .collect();
+
+            (service.id, history)
+        })
+        .collect())
 }
 
 /// When the buckets of a history begin, as a Unix time. Every monitor's buckets cover the same stretch.

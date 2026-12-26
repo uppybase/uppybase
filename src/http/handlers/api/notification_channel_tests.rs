@@ -2,12 +2,13 @@ use laravel::http::client;
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use crate::actions::alerts::{self, Alert};
+use crate::actions::alerts::Alert;
+use crate::actions::deliveries;
 use crate::actions::logs::{self, Event};
 use crate::models::NotificationChannel;
 
 pub async fn store(notification_channel: NotificationChannel) -> laravel::Result<(StatusCode, Json<Value>)> {
-    let result = alerts::deliver(&notification_channel, &Alert::test()).await;
+    let result = deliveries::deliver(&notification_channel, &Alert::test(), None).await;
     logs::record(Event::ChannelTested)
         .on(&notification_channel)
         .with("delivered", result.is_ok())

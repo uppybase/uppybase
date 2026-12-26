@@ -14,23 +14,32 @@ export type TriggerType =
     | 'trigger.monitor_down'
     | 'trigger.monitor_up'
     | 'trigger.certificate_expiring'
-    | 'trigger.certificate_renewed';
+    | 'trigger.certificate_renewed'
+    | ServiceTriggerType;
+
+export type ServiceTriggerType =
+    | 'trigger.service_down'
+    | 'trigger.service_up'
+    | 'trigger.service_degraded'
+    | 'trigger.service_at_risk';
 
 export type LogicType = 'logic.condition' | 'logic.delay' | 'logic.wait_for_resolve';
 
-export type ActionType = 'action.notify' | 'action.notify_alerted' | 'action.remind';
+export type ActionType = 'action.notify' | 'action.notify_alerted' | 'action.remind' | 'action.notify_subscribers';
 
 export type NodeType = TriggerType | LogicType | ActionType;
 
-/** Which monitors a trigger listens to. Several ids match any of them. */
+/** Which monitors or services a trigger listens to. Several ids match any of them. */
 export type Scope =
     | { kind: 'all' }
     | { kind: 'monitor'; ids: string[] }
     | { kind: 'group'; ids: string[] }
     | { kind: 'tag'; ids: string[] }
-    | { kind: 'environment'; ids: string[] };
+    | { kind: 'environment'; ids: string[] }
+    /** On a trigger about monitors: the monitors that play a role in these services. */
+    | { kind: 'service'; ids: string[] };
 
-/** Where a notify or remind node sends: chosen channels, or the channels set on the monitor itself. */
+/** Where a notify or remind node sends: chosen channels, or the channels set on the monitor itself (for a service: on its monitors). */
 export type Targets = { kind: 'channels'; channel_ids: string[] } | { kind: 'monitor_channels' };
 
 /** Optional override of the standard text. `{{ monitor.name }}`-style variables from the trigger's catalog entry. */
@@ -39,7 +48,14 @@ export interface MessageOverride {
     body: string | null;
 }
 
-export type ConditionField = 'monitor' | 'group' | 'tag' | 'environment' | 'monitor_kind' | 'down_for_seconds';
+export type ConditionField =
+    | 'monitor'
+    | 'group'
+    | 'tag'
+    | 'environment'
+    | 'service'
+    | 'monitor_kind'
+    | 'down_for_seconds';
 
 export type ConditionOperator = 'in' | 'not_in' | 'gte' | 'lte';
 
@@ -55,6 +71,10 @@ export interface NodeConfigs {
     'trigger.monitor_up': { scope: Scope };
     'trigger.certificate_expiring': { scope: Scope };
     'trigger.certificate_renewed': { scope: Scope };
+    'trigger.service_down': { scope: Scope };
+    'trigger.service_up': { scope: Scope };
+    'trigger.service_degraded': { scope: Scope };
+    'trigger.service_at_risk': { scope: Scope };
     'logic.condition': { match: 'all' | 'any'; rules: ConditionRule[] };
     'logic.delay': { seconds: number };
     /** Waits until the incident resolves or `timeout_seconds` passes. */
@@ -72,6 +92,8 @@ export interface NodeConfigs {
         max_times: number | null;
         message: MessageOverride | null;
     };
+    /** The status pages that show the outage email their subscribers; the page decides what is said. */
+    'action.notify_subscribers': Record<string, never>;
 }
 
 export interface GraphNode<T extends NodeType = NodeType> {
@@ -145,6 +167,11 @@ export interface MonitorRef {
     name: string;
 }
 
+export interface ServiceRef {
+    id: string;
+    name: string;
+}
+
 export interface RunSummary {
     id: string;
     flow_version_number: number;
@@ -152,7 +179,9 @@ export interface RunSummary {
     status: RunStatus;
     /** The trigger the event fires, such as `trigger.monitor_down`. */
     event_type: TriggerType;
+    /** Null when the event is about a service, as `service` is when it is about a monitor. */
     monitor: MonitorRef | null;
+    service: ServiceRef | null;
     incident_id: string | null;
     /** Such as `resolved` when a run was cancelled because its incident recovered. */
     reason: string | null;
@@ -260,7 +289,9 @@ export interface EventSample {
     id: string;
     /** The trigger the event fires, such as `trigger.monitor_down`; test runs send it back as `event_type`. */
     type: TriggerType;
+    /** Null when the event is about a service, as `service` is when it is about a monitor. */
     monitor: MonitorRef | null;
+    service: ServiceRef | null;
     occurred_at: string;
     /** Values for the trigger's variables, keyed by path. */
     variables: Record<string, string>;
@@ -272,10 +303,17 @@ export interface EditorOptions {
     groups: { id: string; name: string }[];
     tags: { id: string; name: string; color: TagColor }[];
     environments: { id: string; name: string; color: TagColor }[];
+    services: { id: string; name: string }[];
     samples: EventSample[];
 }
 
-export type TemplateKey = 'blank' | 'down_and_up' | 'remind_until_resolved' | 'escalate_after' | 'certificate_expiring';
+export type TemplateKey =
+    | 'blank'
+    | 'down_and_up'
+    | 'remind_until_resolved'
+    | 'escalate_after'
+    | 'certificate_expiring'
+    | 'service_down_and_up';
 
 // ---------------------------------------------------------------------------------------------
 // Page props

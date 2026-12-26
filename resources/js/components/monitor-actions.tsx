@@ -88,9 +88,11 @@ export function MonitorRowActions({
                     {isAdmin && (
                         <>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem disabled={monitor.paused} onSelect={() => checkNow(monitor)}>
-                                <RefreshCw /> {t('monitors.row.checkNow')}
-                            </DropdownMenuItem>
+                            {monitor.kind !== 'push' && (
+                                <DropdownMenuItem disabled={monitor.paused} onSelect={() => checkNow(monitor)}>
+                                    <RefreshCw /> {t('monitors.row.checkNow')}
+                                </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem onSelect={() => router.visit(`${url}/edit`)}>
                                 <Pencil /> {t('monitors.row.edit')}
                             </DropdownMenuItem>

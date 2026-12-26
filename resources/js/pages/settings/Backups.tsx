@@ -23,6 +23,7 @@ import { SettingsLayout } from '@/layouts/settings-layout';
 import { formatBytes } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { xsrfToken } from '@/lib/xsrf';
 import type { Backup, BackupSettings, BackupStatus } from '@/types/backups';
 
 interface Props {
@@ -190,12 +191,6 @@ function RecoveryKey({ confirmsWithCode }: { confirmsWithCode: boolean }) {
 }
 
 // The framework hands the CSRF token to scripts in this cookie; Inertia reads it the same way for its own requests.
-function xsrfToken(): string {
-    const cookie = document.cookie.split('; ').find((entry) => entry.startsWith('XSRF-TOKEN='));
-
-    return cookie ? decodeURIComponent(cookie.slice('XSRF-TOKEN='.length)) : '';
-}
-
 function BucketTest() {
     const [testing, setTesting] = useState(false);
 

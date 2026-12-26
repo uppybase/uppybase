@@ -8,23 +8,31 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
+use crate::actions::logs::{self, Event};
+use crate::actions::mail_settings;
 use crate::actions::maintenance::{self, Maintenance};
+use crate::actions::page_services::{self, PageServices, Placement, PublicReport, PublicService};
 use crate::actions::uptime::{self, Bucket};
 use crate::http::middleware::host_of;
 use laravel::model::joined;
 
 use crate::models::{
-    Announcement, AnnouncementLevel, Incident, Monitor, MonitorStatus, PagePlacement, PageTheme, Recurrence, StatusPage,
+    Announcement, AnnouncementLevel, Incident, Monitor, MonitorStatus, PagePlacement, PageTheme, Recurrence,
+    ServiceStatus, StatusPage,
 };
 
 const HISTORY_DAYS: i64 = 90;
 const INCIDENT_DAYS: i64 = 14;
+const INCIDENTS: u64 = 20;
 
-/// What a visitor sees. It deliberately leaves out targets, check messages and incident causes.
+/// What a visitor sees. It deliberately leaves out targets, check messages, incident causes, and which monitors and
+/// other services are behind a service.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PublicStatus {
     pub overall: Overall,
     pub announcements: Vec<PublicAnnouncement>,
+    pub reports: Vec<PublicReport>,
+    pub services: Vec<PublicService>,
     pub monitors: Vec<PublicMonitor>,
     pub incidents: Vec<PublicIncident>,
     pub maintenance: Vec<PublicMaintenance>,
@@ -64,22 +72,26 @@ pub struct PublicMonitor {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PublicIncident {
-    pub monitor: String,
+    /// The monitor or the service that was down.
+    pub name: String,
     pub started_at: Timestamp,
     pub resolved_at: Option<Timestamp>,
 }
 
-/// Planned work that touches at least one monitor on the page, named only by the page's own monitors.
+/// Planned work on something the page shows, named only by what the page itself lists.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct PublicMaintenance {
-    pub title: String,
+    /// Left out, like the description, when the work is only on parts inside a service: it is written for the team
+    /// and may name what the page hides.
+    pub title: Option<String>,
     pub description: Option<String>,
     /// The occurrence in progress, or else the next one.
     pub starts_at: Timestamp,
     pub ends_at: Timestamp,
     pub recurrence: Option<Recurrence>,
     pub active: bool,
-    pub monitors: Vec<String>,
+    /// The monitors and services it touches.
+    pub affects: Vec<String>,
 }
 
 /// A public page can be hit by anyone, so its 90-day aggregation is computed at most twice a minute.
@@ -89,10 +101,13 @@ pub async fn public_status(page: &StatusPage) -> laravel::Result<PublicStatus> {
 
 /// The headline state of a page without the history behind it, for listing many pages at once.
 pub async fn current_overall(page: &StatusPage, maintenance: &Maintenance) -> laravel::Result<Overall> {
-    Ok(overall(&in_page_order(page).await?, maintenance))
+    let services = PageServices::of(page).await?;
+
+    Ok(overall(&states(&in_page_order(page).await?, &services, maintenance)))
 }
 
-/// Planned maintenance changes what every page shows, so all cached payloads are dropped.
+/// Planned maintenance and incidents people report can change what every page shows, so all cached payloads are
+/// dropped.
 pub async fn forget_all() -> laravel::Result<()> {
     for page in StatusPage::query().get().await? {
         cache::forget(&page.cache_key()).await?;
@@ -107,10 +122,12 @@ async fn summarize(page: &StatusPage) -> laravel::Result<PublicStatus> {
 
     let mut history = uptime::daily_history(&ids, HISTORY_DAYS).await?;
     let downtime = uptime::downtime(&ids, uptime::starts_at(&history)).await?;
-    let incidents = recent_incidents(&monitors, &ids).await?;
+    let page_services = PageServices::of(page).await?;
+    let incidents = recent_incidents(&monitors, &ids, &page_services).await?;
     let current = maintenance::current().await?;
-    let overall = overall(&monitors, &current);
-    let maintenance = planned_maintenance(&monitors).await?;
+    let overall = overall(&states(&monitors, &page_services, &current));
+    let maintenance = planned_maintenance(&monitors, &page_services).await?;
+    let services = page_services.public(&current, HISTORY_DAYS).await?;
     let announcements = page
         .announcements()
         .filter(Announcement::resolved_at.is_null())
@@ -148,6 +165,8 @@ async fn summarize(page: &StatusPage) -> laravel::Result<PublicStatus> {
     Ok(PublicStatus {
         overall,
         announcements,
+        reports: page_services.reports(&current).await?,
+        services,
         monitors,
         incidents,
         maintenance,
@@ -179,31 +198,58 @@ pub async fn in_page_order(page: &StatusPage) -> laravel::Result<Vec<Monitor>> {
     Ok(monitors.into_iter().map(|(_, monitor)| monitor).collect())
 }
 
-async fn recent_incidents(monitors: &[Monitor], ids: &[Uuid]) -> laravel::Result<Vec<PublicIncident>> {
+/// The incidents the page lists, newest first.
+pub async fn incidents(page: &StatusPage) -> laravel::Result<Vec<PublicIncident>> {
+    let monitors = in_page_order(page).await?;
+    let ids: Vec<Uuid> = monitors.iter().map(|monitor| monitor.id).collect();
+
+    recent_incidents(&monitors, &ids, &PageServices::of(page).await?).await
+}
+
+async fn recent_incidents(
+    monitors: &[Monitor],
+    ids: &[Uuid],
+    services: &PageServices,
+) -> laravel::Result<Vec<PublicIncident>> {
     let since = laravel::now().minus(INCIDENT_DAYS.days()).timestamp();
 
     let incidents = Incident::query()
         .filter(Incident::monitor_id.is_in(ids.to_vec()) & Incident::started_at.ge(since))
         .order_by(Incident::started_at.desc())
-        .limit(20)
+        .limit(INCIDENTS)
         .get()
         .await?;
 
-    Ok(incidents
-        .into_iter()
-        .filter_map(|incident| {
-            let monitor = monitors.iter().find(|monitor| monitor.id == incident.monitor_id)?;
+    let of_monitors = incidents.into_iter().filter_map(|incident| {
+        let monitor = monitors
+            .iter()
+            .find(|monitor| Some(monitor.id) == incident.monitor_id)?;
 
-            Some(PublicIncident {
-                monitor: monitor.name.clone(),
-                started_at: incident.started_at,
-                resolved_at: incident.resolved_at,
-            })
+        Some(PublicIncident {
+            name: monitor.name.clone(),
+            started_at: incident.started_at,
+            resolved_at: incident.resolved_at,
         })
-        .collect())
+    });
+    let of_services = services
+        .outages(since.as_second())
+        .await?
+        .into_iter()
+        .filter(|(_, outage)| outage.started_at >= since)
+        .map(|(name, outage)| PublicIncident {
+            name,
+            started_at: outage.started_at,
+            resolved_at: outage.ended_at,
+        });
+
+    let mut incidents: Vec<PublicIncident> = of_monitors.chain(of_services).collect();
+    incidents.sort_by_key(|incident| std::cmp::Reverse(incident.started_at));
+    incidents.truncate(INCIDENTS as usize);
+
+    Ok(incidents)
 }
 
-async fn planned_maintenance(monitors: &[Monitor]) -> laravel::Result<Vec<PublicMaintenance>> {
+async fn planned_maintenance(monitors: &[Monitor], services: &PageServices) -> laravel::Result<Vec<PublicMaintenance>> {
     let now = laravel::now().timestamp();
     let windows = maintenance::ahead().await?;
 
@@ -216,40 +262,87 @@ async fn planned_maintenance(monitors: &[Monitor]) -> laravel::Result<Vec<Public
                 .map(|monitor| monitor.name.clone())
                 .collect();
 
-            (!covered.is_empty()).then(|| PublicMaintenance {
-                title: window.title.clone(),
-                description: window.description.clone(),
+            let is_public = !covered.is_empty();
+            let affects = [services.touched_by(window), covered].concat();
+
+            (!affects.is_empty()).then(|| PublicMaintenance {
+                title: is_public.then(|| window.title.clone()),
+                description: window.description.clone().filter(|_| is_public),
                 starts_at: next.starts_at,
                 ends_at: next.ends_at,
                 recurrence: window.recurrence.clone(),
                 active: next.starts_at <= now,
-                monitors: covered,
+                affects,
             })
         })
         .take(10)
         .collect())
 }
 
-// Monitors under maintenance are left out like paused ones, so planned work never reads as an outage...
-fn overall(monitors: &[Monitor], maintenance: &Maintenance) -> Overall {
-    let (under_maintenance, active): (Vec<&Monitor>, Vec<&Monitor>) = monitors
+/// How everything on the page stands, to visitors.
+fn states(monitors: &[Monitor], services: &PageServices, maintenance: &Maintenance) -> Vec<ServiceStatus> {
+    monitors
         .iter()
-        .filter(|monitor| !monitor.paused)
-        .partition(|monitor| maintenance.covers(monitor.id));
-    let down = active
-        .iter()
-        .filter(|monitor| monitor.status == MonitorStatus::Down)
-        .count();
-    let up = active
-        .iter()
-        .filter(|monitor| monitor.status == MonitorStatus::Up)
-        .count();
+        .map(|monitor| state(monitor, maintenance))
+        .chain(services.shown(maintenance).into_iter().map(|shown| shown.status))
+        .collect()
+}
 
-    match (down, up) {
-        (0, 0) if !under_maintenance.is_empty() => Overall::Maintenance,
-        (0, 0) => Overall::Unknown,
-        (0, _) => Overall::Operational,
-        (down, _) if down == active.len() => Overall::MajorOutage,
+fn state(monitor: &Monitor, maintenance: &Maintenance) -> ServiceStatus {
+    match monitor.status {
+        _ if monitor.paused => ServiceStatus::Paused,
+        _ if maintenance.covers(monitor.id) => ServiceStatus::Maintenance,
+        MonitorStatus::Down => ServiceStatus::Down,
+        MonitorStatus::Up => ServiceStatus::Up,
+        MonitorStatus::Pending => ServiceStatus::Pending,
+    }
+}
+
+/// A monitor or a service on a page, by the name and state visitors read.
+#[derive(Clone, Debug)]
+pub struct Shown {
+    pub monitor_id: Option<Uuid>,
+    pub service_id: Option<Uuid>,
+    pub name: String,
+    pub status: ServiceStatus,
+}
+
+impl Shown {
+    /// The id of the monitor or the service.
+    pub fn id(&self) -> Uuid {
+        self.monitor_id.or(self.service_id).unwrap_or_default()
+    }
+}
+
+/// Everything the page shows, services first, as the page itself does.
+pub async fn shown(page: &StatusPage, maintenance: &Maintenance) -> laravel::Result<Vec<Shown>> {
+    let monitors = in_page_order(page).await?;
+    let mut shown = PageServices::of(page).await?.shown(maintenance);
+    shown.extend(monitors.into_iter().map(|monitor| Shown {
+        monitor_id: Some(monitor.id),
+        service_id: None,
+        status: state(&monitor, maintenance),
+        name: monitor.name,
+    }));
+
+    Ok(shown)
+}
+
+// What is under maintenance is left out like what is paused, so planned work never reads as an outage...
+fn overall(states: &[ServiceStatus]) -> Overall {
+    let count = |status| states.iter().filter(|state| **state == status).count();
+    let (down, degraded, up) = (
+        count(ServiceStatus::Down),
+        count(ServiceStatus::Degraded),
+        count(ServiceStatus::Up),
+    );
+    let active = down + degraded + up + count(ServiceStatus::Pending);
+
+    match (down, degraded, up) {
+        (0, 0, 0) if count(ServiceStatus::Maintenance) > 0 => Overall::Maintenance,
+        (0, 0, 0) => Overall::Unknown,
+        (0, 0, _) => Overall::Operational,
+        (down, _, _) if down == active => Overall::MajorOutage,
         _ => Overall::PartialOutage,
     }
 }
@@ -262,16 +355,24 @@ pub struct StatusPageSettings {
     pub published: Option<bool>,
     /// In the order the page lists them.
     pub monitor_ids: Option<Vec<Uuid>>,
+    /// In the order the page lists them, before the monitors.
+    pub services: Option<Vec<Placement>>,
     /// Like `description`, left out means none.
     pub custom_domain: Option<String>,
     pub logo_url: Option<String>,
     pub theme: Option<PageTheme>,
     pub footer_text: Option<String>,
+    pub subscriptions_enabled: Option<bool>,
+    pub outage_mails_enabled: Option<bool>,
 }
 
 pub async fn create(settings: StatusPageSettings) -> laravel::Result<StatusPage> {
     ensure_slug_is_free(&settings.slug, None).await?;
     ensure_domain_is_free(settings.custom_domain.as_deref(), None).await?;
+    let subscriptions_enabled = settings.subscriptions_enabled.unwrap_or(false);
+    if subscriptions_enabled {
+        ensure_mail_arrives().await?;
+    }
 
     let page = create!(StatusPage {
         name: settings.name,
@@ -282,10 +383,16 @@ pub async fn create(settings: StatusPageSettings) -> laravel::Result<StatusPage>
         logo_url: settings.logo_url,
         theme: settings.theme.unwrap_or_default(),
         footer_text: settings.footer_text,
+        subscriptions_enabled,
+        outage_mails_enabled: settings.outage_mails_enabled.unwrap_or(false),
     })
     .await?;
 
+    if subscriptions_enabled {
+        logs::record(Event::SubscriptionsEnabled).on(&page).await?;
+    }
     place(&page, settings.monitor_ids.unwrap_or_default()).await?;
+    page_services::place(&page, settings.services.unwrap_or_default()).await?;
 
     Ok(page)
 }
@@ -296,6 +403,13 @@ pub async fn update(mut page: StatusPage, settings: StatusPageSettings) -> larav
 
     let published = settings.published.unwrap_or(page.published);
     let theme = settings.theme.unwrap_or(page.theme);
+    let were_enabled = page.subscriptions_enabled;
+    let subscriptions_enabled = settings.subscriptions_enabled.unwrap_or(were_enabled);
+    let outage_mails_enabled = settings.outage_mails_enabled.unwrap_or(page.outage_mails_enabled);
+    // Only turning it on asks for mail, so a page stays editable when the mail settings go away.
+    if subscriptions_enabled && !were_enabled {
+        ensure_mail_arrives().await?;
+    }
     update!(page {
         name: settings.name,
         slug: settings.slug,
@@ -305,11 +419,25 @@ pub async fn update(mut page: StatusPage, settings: StatusPageSettings) -> larav
         logo_url: settings.logo_url,
         theme,
         footer_text: settings.footer_text,
+        subscriptions_enabled,
+        outage_mails_enabled,
     })
     .await?;
 
+    if subscriptions_enabled != were_enabled {
+        let event = match subscriptions_enabled {
+            true => Event::SubscriptionsEnabled,
+            false => Event::SubscriptionsDisabled,
+        };
+        logs::record(event).on(&page).await?;
+    }
+
     if let Some(monitor_ids) = settings.monitor_ids {
         place(&page, monitor_ids).await?;
+    }
+
+    if let Some(services) = settings.services {
+        page_services::place(&page, services).await?;
     }
 
     cache::forget(&page.cache_key()).await?;
@@ -320,6 +448,14 @@ pub async fn update(mut page: StatusPage, settings: StatusPageSettings) -> larav
 pub async fn delete(page: StatusPage) -> laravel::Result<()> {
     cache::forget(&page.cache_key()).await?;
     page.delete().await?;
+
+    Ok(())
+}
+
+async fn ensure_mail_arrives() -> laravel::Result<()> {
+    if !mail_settings::is_configured().await? {
+        invalid!(subscriptions_enabled => "Set up mail in the settings first, or nobody can confirm their address.");
+    }
 
     Ok(())
 }

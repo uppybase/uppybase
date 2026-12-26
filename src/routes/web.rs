@@ -8,14 +8,18 @@ use crate::http::handlers::{
     automation_activations, automation_publications, automation_rules, automation_runs, automation_test_runs,
     automation_version_restorations, automations, backup_bucket_tests, backup_downloads, backup_recovery_keys,
     backup_settings, backups, command_palette, command_palette_services, dashboard, display_preferences, environments,
-    group_pauses, groups, incident_exports, incidents, invitation_resends, invitations, log_exports, logs,
-    mail_settings, mail_settings_tests, maintenance_completions, maintenance_extensions, maintenance_windows,
-    monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
-    monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors,
-    notification_channel_tests, notification_channels, onboarding_dismissals, password_reset_links, password_resets,
-    passwords, profile, public_status_pages, recovery_codes, security, service_checks, service_pauses, services,
-    sessions, settings, setup, setup_backups, setup_mail, status_page_badges, status_page_monitor_badges, status_pages,
-    tags, two_factor, two_factor_challenges, two_factor_confirmations, user_two_factor, users,
+    group_pauses, groups, heartbeat_schedules, incident_exports, incident_resolutions, incident_updates, incidents,
+    invitation_resends, invitations, log_exports, logs, mail_settings, mail_settings_tests, maintenance_completions,
+    maintenance_extensions, maintenance_windows, monitor_checks, monitor_exports, monitor_import_previews,
+    monitor_imports, monitor_pauses, monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags,
+    monitor_selections, monitors, notification_channel_tests, notification_channels, onboarding_dismissals,
+    page_subscribers, password_reset_links, password_resets, passwords, profile, public_page_subscribers,
+    public_status_pages, recovery_codes, security, server_move_arrivals, server_move_closures, server_move_copies,
+    server_move_rehearsals, server_move_takeovers, server_moves, service_checks, service_incidents, service_mutes,
+    service_pauses, services, sessions, settings, setup, setup_backups, setup_mail, setup_moves, status_page_badges,
+    status_page_feeds, status_page_monitor_badges, status_pages, subscription_cancellations,
+    subscription_confirmations, subscriptions, tags, two_factor, two_factor_challenges, two_factor_confirmations,
+    user_two_factor, users,
 };
 use crate::http::middleware::{identify_user, require_admin};
 
@@ -33,6 +37,10 @@ pub fn routes(route: &mut Router) {
         route.post("/reset-password", password_resets::store);
         route.get("/setup", setup::create);
         route.post("/setup", setup::store);
+        // A pairing code is 256 random bits; this only keeps a stranger from making the server call around.
+        route
+            .post("/setup/move", setup_moves::store)
+            .middleware(Throttle::per_minute(10).bucket("setup-move"));
         route.get("/join/{token}", accepted_invitations::create);
         route.post("/join/{token}", accepted_invitations::store);
     });
@@ -82,6 +90,44 @@ pub fn routes(route: &mut Router) {
         .without_middleware::<StartSession>()
         .without_middleware::<PreventRequestForgery>();
     route
+        .get("/status/{status_page:slug}/feed.xml", status_page_feeds::show)
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
+
+    // Subscribing proves nothing about who asks, so it is only slowed down. The token in an email is the proof for
+    // the rest, which mail programs also post to without ever having opened the page.
+    route
+        .post("/status/{status_page:slug}/subscribers", public_page_subscribers::store)
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>()
+        .middleware(Throttle::per_minute(5).bucket("page-subscribers"));
+    route
+        .get("/status/{status_page:slug}/subscription/{token}", subscriptions::show)
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
+    route
+        .post(
+            "/status/{status_page:slug}/subscription/{token}/confirmation",
+            subscription_confirmations::store,
+        )
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
+    // Opened as a link by mail programs that know no one-click unsubscribing, it shows the page with the button.
+    route
+        .get(
+            "/status/{status_page:slug}/subscription/{token}/cancellation",
+            subscriptions::show,
+        )
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
+    route
+        .post(
+            "/status/{status_page:slug}/subscription/{token}/cancellation",
+            subscription_cancellations::store,
+        )
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
+    route
         .get(
             "/status/{status_page:slug}/monitors/{monitor}/badge.svg",
             status_page_monitor_badges::show,
@@ -94,6 +140,7 @@ pub fn routes(route: &mut Router) {
 
 fn admin_routes(route: &mut Router) {
     route.get("/monitors/create", monitors::create);
+    route.get("/heartbeat-schedules/preview", heartbeat_schedules::show);
     route.post("/monitors", monitors::store);
     route.get("/monitors/{monitor}/edit", monitors::edit);
     route.put("/monitors/{monitor}", monitors::update);
@@ -111,6 +158,15 @@ fn admin_routes(route: &mut Router) {
     route.post("/services/{service}/checks", service_checks::store);
     route.post("/services/{service}/pause", service_pauses::store);
     route.delete("/services/{service}/pause", service_pauses::destroy);
+    route.post("/services/{service}/mute", service_mutes::store);
+    route.delete("/services/{service}/mute", service_mutes::destroy);
+    route.post("/services/{service}/incidents", service_incidents::store);
+    route.post("/incidents/{incident}/resolution", incident_resolutions::store);
+    route.post("/incidents/{incident}/updates", incident_updates::store);
+    route.delete(
+        "/incidents/{incident}/updates/{incident_message}",
+        incident_updates::destroy,
+    );
     route.delete("/monitor-selection", monitor_selections::destroy);
     route.post("/monitor-selection/pause", monitor_selection_pauses::store);
     route.delete("/monitor-selection/pause", monitor_selection_pauses::destroy);
@@ -161,6 +217,11 @@ fn admin_routes(route: &mut Router) {
     route.get("/status-pages/{status_page}/edit", status_pages::edit);
     route.put("/status-pages/{status_page}", status_pages::update);
     route.delete("/status-pages/{status_page}", status_pages::destroy);
+    route.get("/status-pages/{status_page}/subscribers", page_subscribers::index);
+    route.delete(
+        "/status-pages/{status_page}/subscribers/{page_subscriber}",
+        page_subscribers::destroy,
+    );
     route.post("/status-pages/{status_page}/announcements", announcements::store);
     route.put(
         "/status-pages/{status_page}/announcements/{announcement}",
@@ -236,4 +297,20 @@ fn admin_routes(route: &mut Router) {
         .post("/settings/backups/recovery-key", backup_recovery_keys::store)
         .middleware(Throttle::per_minute(5).bucket("recovery-key"));
     route.get("/settings/backups/{backup}/download", backup_downloads::show);
+
+    route.get("/settings/move", server_moves::show);
+    // The code opens the whole database to whoever holds it, so it is slowed down like the recovery key.
+    route
+        .post("/settings/move", server_moves::store)
+        .middleware(Throttle::per_minute(5).bucket("move-code"));
+    route.delete("/settings/move", server_moves::destroy);
+    route.post("/settings/move/copy", server_move_copies::store);
+    route.post("/settings/move/takeover", server_move_takeovers::store);
+    route
+        .post("/settings/move/arrivals", server_move_arrivals::store)
+        .middleware(Throttle::per_minute(12).bucket("move-arrivals"));
+    route.post("/settings/move/closure", server_move_closures::store);
+    route
+        .post("/settings/move/rehearsal", server_move_rehearsals::store)
+        .middleware(Throttle::per_minute(6).bucket("move-rehearsal"));
 }

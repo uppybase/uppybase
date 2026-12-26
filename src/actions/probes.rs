@@ -27,6 +27,8 @@ pub struct Outcome {
     pub status_code: Option<i32>,
     /// How reaching the host went, for an HTTP check.
     pub connection: Connection,
+    /// How long the job behind a push monitor took.
+    pub run_ms: Option<i64>,
 }
 
 impl Outcome {
@@ -38,6 +40,7 @@ impl Outcome {
             response: None,
             status_code: None,
             connection: Connection::default(),
+            run_ms: None,
         }
     }
 
@@ -49,6 +52,7 @@ impl Outcome {
             response: None,
             status_code: None,
             connection: Connection::default(),
+            run_ms: None,
         }
     }
 
@@ -144,7 +148,7 @@ async fn attempt(probe: &Probe) -> (Verdict, HttpDetails) {
             domain,
             min_days_remaining,
         } => domain_registration(domain, *min_days_remaining).await,
-        Probe::Push => Err("No heartbeat received".into()),
+        Probe::Push(_) => Err("No heartbeat received".into()),
     };
 
     (verdict, HttpDetails::default())

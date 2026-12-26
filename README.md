@@ -31,7 +31,7 @@ The script asks for a port and your public URL, starts uppybase and waits until 
 
 - **Seven kinds of check**: HTTP, TCP, ping, DNS, TLS certificate, domain registration and push (heartbeat), each with its own interval, timeout and retries.
 - **Expiry warnings**: a certificate or domain monitor goes down a set number of days before the certificate or registration runs out.
-- **Push monitors for scheduled jobs**: your cron job or backup calls a URL when it finishes, and uppybase alerts you when the call doesn't come.
+- **Push monitors for scheduled jobs**: your cron job or backup calls a URL when it finishes, and uppybase alerts you when the call doesn't come. It knows cron schedules with their time zone, how late a job may be, how long it took and [how it ended](#push-monitors).
 - **Retries before an alert**: a monitor is down only after its retries are used up, so one slow response doesn't wake anyone.
 - **Uptime counted from outages**: uptime is the time outside incidents, and a failed check that recovers on a retry doesn't lower it.
 - **Inverted monitors** for something that should stay unreachable, such as a closed port or a retired URL.
@@ -46,12 +46,17 @@ A service bundles the monitors that keep one thing running, so you see whether t
 - **Critical or supporting**: a critical role that is down takes the service down, a supporting one only makes it **degraded**.
 - **Dependencies between services**: say that the webshop needs the database. When the database goes down, the webshop reads as down *because of* the database, also through several steps, so you see where to look.
 - **One place to act**: see which role is in trouble, check every monitor again, pause the service or plan maintenance for it.
+- **One incident per outage**: a service that goes down gets one incident, with a timeline of the monitors that failed and the other services it dragged along.
+- **One alert per outage**: "Checkout is down" with the part that failed and the services it drags along, next to the alerts of the monitors themselves. A service that is only degraded or at risk sends a warning instead, which looks different from an outage.
+- **Report an incident yourself** when customers notice something the checks do not see, such as declined payments. Say whether the service is down or degraded, post updates for your team or for visitors too, and close it when it is over.
+- **Mute a service** to stop the messages about it while its checks, incidents and uptime go on, and its monitors still alert.
+- **Uptime per service**, counted from those incidents and from outages elsewhere that took it down.
 
-A service shows a status. Incidents, uptime and alerts are still per monitor.
+Alerts are still per monitor.
 
 ### Alerts
 
-- **Eight channels**: email, Slack, Microsoft Teams, Discord, Telegram, PagerDuty, ntfy or a webhook.
+- **Fourteen channels**: email, Slack, Microsoft Teams, Discord, Telegram, Google Chat, Mattermost, Matrix, Pushover, ntfy, Gotify, PagerDuty, a webhook, or your own [Apprise](https://github.com/caronc/apprise-api) server for everything else.
 - **Routing per monitor**: alert every channel, or only the ones a monitor picks.
 - **Reminders** while a monitor stays down, at an interval you set.
 - **Maintenance windows**, once or on a schedule, that pause checks and alerts. Finish one early when the work is done, or extend it when it takes longer.
@@ -61,7 +66,9 @@ A service shows a status. Incidents, uptime and alerts are still per monitor.
 <img src=".github/assets/status-page.png" alt="A public status page with the overall state and 90 days of history for each service." width="100%">
 
 - **Public pages** with the current state and 90 days of history for each monitor.
+- **Services on a page**: show "Webshop" as one line, under a public name if you like. What is inside stays hidden, except the roles you choose to show.
 - **Announcements** for an outage or planned work.
+- **Subscribers**: visitors follow a page by RSS, or by email when you turn that on. They get the announcements and incident updates you choose to email, and outages automatically if you want that for the page.
 - **Your own look**: a logo, a theme and a footer text.
 - **Your own domain**, such as `status.example.com`.
 
@@ -118,7 +125,7 @@ Ping monitors use unprivileged ICMP sockets, so the containers run with every Li
 
 ### Custom status page domains
 
-A status page can have its own domain, such as `status.acme.com`, set in its form. That domain then shows the page at `/` and nothing else: the dashboard, login and API are not reachable on it. `/status/<address>` on your main URL keeps working.
+A status page can have its own domain, such as `status.acme.com`, set in its form. That domain then shows the page at `/`, with its feed and the links in subscriber emails, and nothing else: the dashboard, login and API are not reachable on it. `/status/<address>` on your main URL keeps working.
 
 1. **DNS**: add a `CNAME` record for the domain pointing to the host in `APP_URL`, or an `A`/`AAAA` record with your server's IP address.
 2. **Reverse proxy and HTTPS**: uppybase doesn't issue certificates, so the proxy in front of it must answer for the domain. With [Caddy](https://caddyserver.com), list it next to your main URL and Caddy fetches the certificates itself:
@@ -132,6 +139,12 @@ A status page can have its own domain, such as `status.acme.com`, set in its for
     Caddy passes the original `Host` along, which is how uppybase tells the domains apart. Set `TRUSTED_PROXIES` as described above so it also knows the visit used HTTPS.
 
 No extra environment variables are needed. In production uppybase answers only the host in `APP_URL`, its subdomains and the custom domains of status pages, and rejects other hosts with `400 Bad Request`. A domain whose page is unpublished answers `404`. Don't set `SESSION_DOMAIN` to a parent domain that a custom domain shares.
+
+### Email to status page subscribers
+
+Turn on **Let visitors subscribe by email** in a status page's form. It needs working mail under **Settings > Mail**. Subscribers confirm their address first, and every email has a link to unsubscribe. Admins see and remove addresses on the page's subscriber list; they are stored as plain text, so [backups](#backups) hold them too.
+
+These emails go through a queue of their own, `subscribers`, so a long list never delays a check or an alert. The worker in the current `compose.yaml` looks after it: re-running the install command brings that file up to date, and `docker compose pull` alone does not. A worker you start yourself needs `queue:work --queue=default,subscribers`, in that order; without it subscribers get nothing, and the subscriber list says so after 15 minutes. At most 60 emails leave per minute. Set `SUBSCRIBER_MAILS_PER_MINUTE` in `.env` when your mail provider allows more or less.
 
 ### Upgrading
 
@@ -154,7 +167,7 @@ Going back to an older version works the same way, as long as the newer one didn
 
 ### Running without Docker
 
-Each [release](https://github.com/uppybase/uppybase/releases) also has Linux builds for x86_64 and aarch64, with a `checksums.txt` to verify them. An archive holds the `uppybase` binary and the `public/`, `resources/views/` and `storage/` directories it reads, so start it from the extracted directory. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12) and the system's time zone data, the `tzdata` package, which minimal container images leave out. You bring PostgreSQL and its client tools for [backups](#without-docker), Redis if your `.env` uses it for the queue, cache or sessions, a `.env` based on the included `.env.example`, and a process manager such as systemd that keeps three processes running: `./uppybase`, `./uppybase queue:work` and `./uppybase schedule:work`. Run `./uppybase migrate --force` on every upgrade before starting them.
+Each [release](https://github.com/uppybase/uppybase/releases) also has Linux builds for x86_64 and aarch64, with a `checksums.txt` to verify them. An archive holds the `uppybase` binary and the `public/`, `resources/views/` and `storage/` directories it reads, so start it from the extracted directory. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12) and the system's time zone data, the `tzdata` package, which minimal container images leave out. You bring PostgreSQL and its client tools for [backups](#without-docker), Redis if your `.env` uses it for the queue, cache or sessions, a `.env` based on the included `.env.example`, and a process manager such as systemd that keeps three processes running: `./uppybase`, `./uppybase queue:work --queue=default,subscribers` and `./uppybase schedule:work`. Run `./uppybase migrate --force` on every upgrade before starting them.
 
 ### Backups
 
@@ -192,11 +205,91 @@ For a dump you downloaded, mount it into the container:
 docker compose run --rm -v "$PWD/uppybase.dump:/tmp/uppybase.dump:ro" app backup:restore /tmp/uppybase.dump
 ```
 
-The command asks for confirmation; `--force` skips the question in scripts. It runs `pg_restore --clean --if-exists`, and a dump is an ordinary `pg_dump` archive, so `pg_restore` itself can read it too. On a new server, install uppybase with the `.env` of the old one, let it start once so the database exists, and then restore.
+The command asks for confirmation; `--force` skips the question in scripts. It runs `pg_restore --clean --if-exists`, and a dump is an ordinary `pg_dump` archive, so `pg_restore` itself can read it too. On a new server, install uppybase with the `.env` of the old one, let it start once so the database exists, and then restore. To move a running installation without sending alerts twice, see [Moving to another server](#moving-to-another-server).
 
 #### Without Docker
 
 The image includes PostgreSQL's client tools. When you [run the binary yourself](#running-without-docker), install `pg_dump` and `pg_restore` where `./uppybase queue:work` runs, in a version that is not older than your PostgreSQL server: `pg_dump` refuses to dump a newer server. On Debian and Ubuntu that is the `postgresql-client-18` package from [apt.postgresql.org](https://wiki.postgresql.org/wiki/Apt) for PostgreSQL 18. When the tools are installed but not on the `PATH`, as with Homebrew's `postgresql@18` or Laravel Herd, set `PG_BIN_DIR` in `.env` to the directory that holds them. Until then a backup fails with a message that says which version is missing. Restore with `./uppybase backup:restore <file>`.
+
+### Moving to another server
+
+To move to a new server, such as one with a newer Ubuntu, set the new one up beside the old one and let it take over once it holds a copy that works. The new server fetches everything from the old one itself. Two servers with the same data would both check and send every alert twice, so the copy starts on **standby**: you can sign in and look around, but it checks nothing, sends no alerts and makes no scheduled backups. A bar at the top of every page says so.
+
+Both servers must run the same version of uppybase, and the new one must be able to reach the old one over HTTP or HTTPS.
+
+1. **Prepare the move on the old server.** Under **Settings > Move server**, choose **Prepare a move** and confirm with your password. You get a pairing code, shown once. Whoever holds it can copy the whole installation, secrets included, so paste it only into the new server. It works for an hour, and for seven days once a server has used it.
+2. **Copy to the new server**, in one of two ways:
+    - **In the browser.** [Install uppybase](#quick-install) on the new server as usual, open `<its URL>/setup`, choose **I'm moving an existing installation** and enter the address of the old server and the code. The new server keeps its own `APP_KEY`; the stored credentials are sent across and sealed again with that key.
+    - **In the terminal.** Run the install command with the address of the old server. It asks for the code, writes a `.env` with the `APP_KEY` and mail settings of the old server, and copies:
+
+        ```shell
+        curl -fsSL https://raw.githubusercontent.com/uppybase/uppybase/main/install.sh | sh -s -- --move-from https://status.example.com
+        ```
+
+    Either way the old server keeps working, and you sign in on the new one with your account from the old one. Give the new server an address of its own for now, such as its IP address with the port or a temporary name: the name of the installation still points to the old server.
+3. **Look before you switch.** On the new server, **Settings > Move server** has **Rehearse**: it checks every monitor once from the new server, records nothing, and lists what fails there. A monitor that is up on the old server and fails here usually has a firewall that lets only the old address in. Send a test email and a test notification, and add your custom status page domains to the new proxy. **Copy again** fetches newer data whenever you like.
+4. **Take over.** On the same page, choose **Take over** and check the address of the new server it shows. The old server sends what still reaches it to that address, so it first tries it; when it cannot reach the new server there, nothing is taken over and you are asked for another address. The old server then stops checking, its last data is copied, and the new server starts checking and alerting. Nothing is checked in between, which is as long as that last copy takes: seconds for most installations. That time does not count as downtime. Heartbeat monitors get one full interval, or until their next scheduled time, to report in again.
+5. **Point DNS at the new server**, for the address of the installation and for every custom status page domain. Until it has changed everywhere, the old server passes on the heartbeats and status pages that still reach it, so leave it running; its REST API answers that the installation moved. On the new server, **Settings > Move server** shows for each name which server answers there and how long a change takes to be seen. Once the installation's own name points to the new server, set `APP_URL` in its `.env` to that address and restart it (`docker compose up -d`).
+6. **Close the move** on that page when every name points to the new server. The old server stops passing things on and can be switched off. A move that nobody closes ends by itself after 30 days.
+
+Until you take over, **Cancel the move** on either server ends it and nothing has happened; the new server can be thrown away. If taking over fails half way, the old server goes back to work by itself. Afterwards the old server is **retired**: it keeps its data as it was and shows where the installation went. To go back, retire the new server and run `installation:activate` on the old one; what was recorded on the new server since is lost.
+
+After a move through the browser the new server has its own `APP_KEY`, so backups made from then on need the recovery key of the new server. Keep the old key for as long as you keep backups of the old server.
+
+The same steps exist as commands, for scripts or when the interface is out of reach: `move:pull --from <address>` copies (add `--own-key` to keep the key the server has), `move:finish` takes over (`--address` says where the old server reaches this one, when that is not `APP_URL`), `move:cancel` calls it off and `move:status` says where things stand, as in `docker compose exec app uppybase move:finish`. The pairing code is read from `UPPYBASE_MOVE_CODE` or asked for.
+
+#### Moving by hand
+
+When the new server cannot reach the old one, carry a backup across yourself:
+
+1. **Copy.** On the old server, make a backup under **Settings > Backups** and download it. Copy that dump and the old `.env` to the new server; put the `.env` in the directory you install into (`~/uppybase` by default) before you install, so the new server has the same `APP_KEY`.
+2. **Install and restore on standby.** Run the [install command](#quick-install), which keeps the `.env` it finds, then:
+
+    ```shell
+    docker compose stop app worker scheduler
+    docker compose run --rm -v "$PWD/uppybase.dump:/tmp/uppybase.dump:ro" app backup:restore /tmp/uppybase.dump --standby
+    docker compose up -d
+    ```
+
+3. **Look before you switch.** The new server answers only for the name in `APP_URL`, which still points at the old one. Point that name at the new server in the hosts file of your own computer to open it. Send a test email and a test notification, add your custom status page domains to the new proxy, and remember that the new server has another IP address: a firewall that lets the old one through will not let this one check.
+4. **Switch.** Retire the old server, so nothing changes there any more, and make the dump that goes across:
+
+    ```shell
+    docker compose run --rm app installation:retire
+    docker compose run --rm app backup:run
+    ```
+
+    Restore that dump on the new server as in step 2, and activate it:
+
+    ```shell
+    docker compose run --rm app installation:activate
+    ```
+
+    Nothing is checked between retiring and activating, which is as long as the copy and the restore take. That time does not count as downtime. After activating, every monitor is checked at once and heartbeat monitors get one full interval, or until their next scheduled time, to report in again.
+5. **Point DNS at the new server**, for `APP_URL` and for every custom status page domain. A heartbeat that still reaches the old server in the meantime is not passed on, so lower the TTL of those records a day ahead.
+
+Until you activate the new server, you can throw it away and nothing has happened. A dump made on a retired server restores as retired, so it never starts working by accident.
+
+Without Docker the commands are the same on the binary: `./uppybase backup:restore <file> --standby`, `./uppybase installation:retire` and `./uppybase installation:activate`.
+
+### Push monitors
+
+A push monitor has a URL that your job calls. Add the exit code and a failure alerts right away, instead of when the next run is overdue:
+
+```shell
+0 3 * * * /path/to/backup.sh; curl -fsS -m 10 --retry 3 -o /dev/null https://status.example.com/api/push/<token>/$?
+```
+
+| Call | Meaning |
+| --- | --- |
+| `/api/push/<token>` | The job succeeded. |
+| `/api/push/<token>/0` to `/255` | The job ended with this exit code; anything but 0 is a failure. |
+| `/api/push/<token>/fail` | The job failed. |
+| `/api/push/<token>/start` | The job began. uppybase then shows how long it took and alerts when it does not finish. |
+
+- `GET` and `POST` both work. `?msg=` adds a short message, which is part of an alert.
+- What you send as the body is kept as the output of the run: the last 10 kB, readable by admins only and never part of an alert. Send only the end of a long log, as in `tail -c 10000 job.log | curl --data-binary @- …`; a proxy in front of uppybase may refuse a large body.
+- Coming from Uptime Kuma, an import keeps the tokens and `?status=&msg=&ping=` works as it did, so your scripts only need the new host.
 
 ### REST API
 

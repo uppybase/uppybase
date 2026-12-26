@@ -8,7 +8,9 @@ use crate::actions::logs::{self, Event};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
 use crate::actions::tags::TagChoice;
 use crate::http::handlers::heartbeats;
-use crate::models::{Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus, NotificationChannel, Probe, Tag};
+use crate::models::{
+    Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus, NotificationChannel, Probe, ProbeKind, Tag,
+};
 
 #[derive(Serialize)]
 pub struct MonitorResource {
@@ -58,7 +60,7 @@ impl MonitorResource {
             .await?;
 
         let push_url = match &monitor.push_token {
-            Some(token) if *monitor.probe == Probe::Push => Some(route!(heartbeats::store, token)?),
+            Some(token) if monitor.probe.kind() == ProbeKind::Push => Some(route!(heartbeats::store, token)?),
             _ => None,
         };
 
@@ -180,9 +182,12 @@ impl MonitorInput {
             None => self.probe,
         };
 
+        // A push monitor alerts at the first failure: a retry of a daily job is a day later.
+        let is_push = probe.kind() == ProbeKind::Push;
         // The quick retry belongs to the default retries; retries someone chose wait the normal interval unless told otherwise.
         let retry_interval_seconds = match self.retries {
             Some(_) => self.retry_interval_seconds,
+            None if is_push => self.retry_interval_seconds,
             None => self.retry_interval_seconds.or(Some(15)),
         };
 
@@ -191,7 +196,7 @@ impl MonitorInput {
             probe,
             interval_seconds: self.interval_seconds.unwrap_or(60),
             timeout_seconds: self.timeout_seconds.unwrap_or(10),
-            retries: self.retries.unwrap_or(2),
+            retries: self.retries.unwrap_or(if is_push { 0 } else { 2 }),
             retry_interval_seconds,
             reminder_minutes: self.reminder_minutes,
             degraded_after_ms: self.degraded_after_ms,

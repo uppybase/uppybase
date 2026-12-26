@@ -1,7 +1,8 @@
 use std::path::PathBuf;
 
 use app::actions::backups::{self, Settings};
-use app::models::{Backup, BackupFrequency, BackupStatus, DayOfWeek};
+use app::actions::installation;
+use app::models::{Backup, BackupFrequency, BackupStatus, DayOfWeek, InstallationRole};
 use laravel::model::create;
 use laravel::process::{self, ProcessFake};
 use laravel::storage;
@@ -126,6 +127,27 @@ async fn backup_restore_with_force_runs_pg_restore_without_asking(app: Applicati
             && process.arguments()[5] == path.as_str()
             && process.timeout().is_none()
     });
+    std::fs::remove_file(file)?;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn backup_restore_on_standby_keeps_the_copy_from_acting(app: Application) -> laravel::Result<()> {
+    let _processes = postgres_tools();
+    let file = dump_file("standby")?;
+    let path = file.to_string_lossy().into_owned();
+
+    app.command_args(["backup:restore", &path, "--force"])
+        .await
+        .assert_successful();
+    assert_eq!(installation::role().await?, InstallationRole::Active);
+
+    app.command_args(["backup:restore", &path, "--force", "--standby"])
+        .await
+        .assert_successful()
+        .assert_error_output_contains("installation:activate");
+    assert_eq!(installation::role().await?, InstallationRole::Standby);
     std::fs::remove_file(file)?;
 
     Ok(())

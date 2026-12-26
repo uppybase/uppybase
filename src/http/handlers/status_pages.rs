@@ -4,12 +4,16 @@ use laravel::str::Uuid;
 use serde_json::{Value, json};
 
 use crate::actions::logs::{self, Event};
+use crate::actions::mail_settings;
 use crate::actions::maintenance;
+use crate::actions::page_services::{self, Placement, RolePlacement};
+use crate::actions::page_subscribers;
+use crate::actions::services;
 use crate::actions::status_pages::{self as status_page_actions, StatusPageSettings};
 use crate::http::handlers::{status_page_badges, status_page_monitor_badges};
 use crate::http::middleware::host_of;
 use crate::http::toast;
-use crate::models::{Announcement, Monitor, PageTheme, StatusPage};
+use crate::models::{Announcement, Monitor, PageService, PageTheme, StatusPage};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -23,6 +27,8 @@ pub struct StatusPageForm {
     description: Option<String>,
     published: Option<bool>,
     monitor_ids: Option<Vec<Uuid>>,
+    #[validate(max_items(200))]
+    services: Option<Vec<PageServiceForm>>,
     #[transform(lowercase)]
     #[validate(
         max_length(253),
@@ -39,11 +45,31 @@ pub struct StatusPageForm {
     theme: Option<PageTheme>,
     #[validate(max_length(500))]
     footer_text: Option<String>,
+    subscriptions_enabled: Option<bool>,
+    outage_mails_enabled: Option<bool>,
+}
+
+#[laravel::input]
+pub struct PageServiceForm {
+    id: Uuid,
+    #[validate(max_length(64), label = "public name")]
+    public_name: Option<String>,
+    /// The roles visitors may see.
+    #[serde(default)]
+    #[validate(max_items(50))]
+    roles: Vec<PageServiceRoleForm>,
+}
+
+#[laravel::input]
+pub struct PageServiceRoleForm {
+    id: Uuid,
+    #[validate(max_length(64), label = "public name")]
+    public_name: Option<String>,
 }
 
 pub async fn index() -> laravel::Result<Page> {
     let pages = StatusPage::query()
-        .with_count(StatusPage::monitors)
+        .with_count((StatusPage::monitors, StatusPage::services))
         .order_by(StatusPage::name.asc())
         .order_by(StatusPage::id.asc())
         .get()
@@ -59,6 +85,7 @@ pub async fn index() -> laravel::Result<Page> {
             "published": page.published,
             "custom_domain": page.custom_domain,
             "monitors_count": page.monitors.count(),
+            "services_count": page.services.count(),
             "overall": status_page_actions::current_overall(page, &maintenance).await?,
         }));
     }
@@ -71,9 +98,11 @@ pub async fn create() -> laravel::Result<Page> {
     Ok(inertia::render(
         "status-pages/Create",
         props! {
-            page => json!({ "name": "", "slug": "", "description": "", "published": true, "monitor_ids": [], "custom_domain": "", "logo_url": "", "theme": "auto", "footer_text": "" }),
+            page => json!({ "name": "", "slug": "", "description": "", "published": true, "monitor_ids": [], "services": [], "custom_domain": "", "logo_url": "", "theme": "auto", "footer_text": "", "subscriptions_enabled": false, "outage_mails_enabled": false }),
             monitors => monitor_options().await?,
+            services => service_options().await?,
             app_host => host_of(&laravel::config().app.url),
+            mail_configured => mail_settings::is_configured().await?,
         },
     ))
 }
@@ -87,8 +116,9 @@ pub async fn store(Valid(form): Valid<StatusPageForm>) -> laravel::Result<Redire
     Ok(redirect!(index))
 }
 
-pub async fn edit(status_page: StatusPage) -> laravel::Result<Page> {
+pub async fn edit(mut status_page: StatusPage) -> laravel::Result<Page> {
     let placed = status_page_actions::in_page_order(&status_page).await?;
+    status_page.load(StatusPage::services.with(PageService::roles)).await?;
     let monitor_ids: Vec<Uuid> = placed.iter().map(|monitor| monitor.id).collect();
     let mut monitor_badges = Vec::with_capacity(placed.len());
     for monitor in &placed {
@@ -115,13 +145,19 @@ pub async fn edit(status_page: StatusPage) -> laravel::Result<Page> {
                 "description": status_page.description,
                 "published": status_page.published,
                 "monitor_ids": monitor_ids,
+                "services": page_services::placements(&status_page),
                 "custom_domain": status_page.custom_domain,
                 "logo_url": status_page.logo_url,
                 "theme": status_page.theme,
                 "footer_text": status_page.footer_text,
+                "subscriptions_enabled": status_page.subscriptions_enabled,
+                "outage_mails_enabled": status_page.outage_mails_enabled,
             }),
             monitors => monitor_options().await?,
+            services => service_options().await?,
             app_host => host_of(&laravel::config().app.url),
+            mail_configured => mail_settings::is_configured().await?,
+            subscribers => page_subscribers::count(&status_page).await?,
             announcements,
             badges => json!({
                 "page": route!(status_page_badges::show, &status_page.slug)?,
@@ -157,12 +193,52 @@ impl StatusPageForm {
             description: self.description,
             published: self.published,
             monitor_ids: self.monitor_ids,
+            services: self.services.map(|services| {
+                services
+                    .into_iter()
+                    .map(|service| Placement {
+                        id: service.id,
+                        public_name: service.public_name,
+                        roles: service
+                            .roles
+                            .into_iter()
+                            .map(|role| RolePlacement {
+                                id: role.id,
+                                public_name: role.public_name,
+                            })
+                            .collect(),
+                    })
+                    .collect()
+            }),
             custom_domain: self.custom_domain,
             logo_url: self.logo_url,
             theme: self.theme,
             footer_text: self.footer_text,
+            subscriptions_enabled: self.subscriptions_enabled,
+            outage_mails_enabled: self.outage_mails_enabled,
         }
     }
+}
+
+async fn service_options() -> laravel::Result<Vec<Value>> {
+    let services = services::all().await?;
+
+    Ok(services
+        .iter()
+        .map(|service| {
+            let mut roles: Vec<_> = service.roles.iter().collect();
+            roles.sort_by_key(|role| (role.position, role.id));
+
+            json!({
+                "id": service.id,
+                "name": service.name,
+                "roles": roles
+                    .iter()
+                    .map(|role| json!({ "id": role.id, "name": role.name }))
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect())
 }
 
 pub async fn monitor_options() -> laravel::Result<Vec<Value>> {

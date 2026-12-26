@@ -13,15 +13,17 @@ pub enum TemplateKey {
     RemindUntilResolved,
     EscalateAfter,
     CertificateExpiring,
+    ServiceDownAndUp,
 }
 
 impl TemplateKey {
-    pub const ALL: [TemplateKey; 5] = [
+    pub const ALL: [TemplateKey; 6] = [
         TemplateKey::Blank,
         TemplateKey::DownAndUp,
         TemplateKey::RemindUntilResolved,
         TemplateKey::EscalateAfter,
         TemplateKey::CertificateExpiring,
+        TemplateKey::ServiceDownAndUp,
     ];
 
     pub fn name(self) -> &'static str {
@@ -31,6 +33,7 @@ impl TemplateKey {
             TemplateKey::RemindUntilResolved => "remind_until_resolved",
             TemplateKey::EscalateAfter => "escalate_after",
             TemplateKey::CertificateExpiring => "certificate_expiring",
+            TemplateKey::ServiceDownAndUp => "service_down_and_up",
         }
     }
 
@@ -40,8 +43,12 @@ impl TemplateKey {
 
         match self {
             TemplateKey::Blank => {}
-            TemplateKey::DownAndUp => {
-                chain.add("trigger", NodeKind::MonitorDown, None);
+            TemplateKey::DownAndUp | TemplateKey::ServiceDownAndUp => {
+                let trigger = match self {
+                    TemplateKey::ServiceDownAndUp => NodeKind::ServiceDown,
+                    _ => NodeKind::MonitorDown,
+                };
+                chain.add("trigger", trigger, None);
                 chain.add("notify", NodeKind::Notify, Some(monitor_channels));
                 chain.add(
                     "wait",

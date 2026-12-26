@@ -4,11 +4,16 @@ import {
     BellRing,
     Clock,
     Hourglass,
+    Layers,
+    LayersPlus,
+    Mail,
     Repeat,
     Send,
     ShieldAlert,
     ShieldCheck,
     Split,
+    TrendingDown,
+    TriangleAlert,
     type LucideIcon,
 } from 'lucide-react';
 
@@ -19,12 +24,17 @@ export const nodeIcons: Record<NodeType, LucideIcon> = {
     'trigger.monitor_up': ArrowUpFromLine,
     'trigger.certificate_expiring': ShieldAlert,
     'trigger.certificate_renewed': ShieldCheck,
+    'trigger.service_down': Layers,
+    'trigger.service_up': LayersPlus,
+    'trigger.service_degraded': TrendingDown,
+    'trigger.service_at_risk': TriangleAlert,
     'logic.condition': Split,
     'logic.delay': Clock,
     'logic.wait_for_resolve': Hourglass,
     'action.notify': Send,
     'action.notify_alerted': BellRing,
     'action.remind': Repeat,
+    'action.notify_subscribers': Mail,
 };
 
 /** Category colors come from the tag palette: they sort the cards and never signal state. */

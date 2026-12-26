@@ -5,11 +5,14 @@ use serde_json::json;
 
 use crate::http::guards::ApiKeys;
 use crate::http::handlers::api::{
-    announcements, backups, check_results, incidents, maintenance_completions, maintenance_extensions,
-    maintenance_windows, monitor_incidents, monitor_pauses, monitor_uptime, monitors, notification_channel_tests,
-    notification_channels, openapi, service_pauses, services, status_pages,
+    announcements, backups, check_results, incident_resolutions, incident_updates, incidents, maintenance_completions,
+    maintenance_extensions, maintenance_windows, monitor_incidents, monitor_pauses, monitor_uptime, monitors,
+    notification_channel_tests, notification_channels, openapi, service_incidents, service_mutes, service_pauses,
+    services, status_pages,
 };
-use crate::http::handlers::heartbeats;
+use crate::http::handlers::{
+    heartbeat_exits, heartbeat_failures, heartbeat_starts, heartbeats, move_link, takeover_progress,
+};
 use crate::http::middleware::{identify_api_key, require_write_access};
 
 pub fn routes(route: &mut Router) {
@@ -20,7 +23,34 @@ pub fn routes(route: &mut Router) {
     // Cron jobs and shell scripts usually end in a bare `curl <url>`, which is a GET.
     route.get("/push/{token}", heartbeats::store);
     route.post("/push/{token}", heartbeats::store);
+    route.get("/push/{token}/start", heartbeat_starts::store);
+    route.post("/push/{token}/start", heartbeat_starts::store);
+    route.get("/push/{token}/fail", heartbeat_failures::store);
+    route.post("/push/{token}/fail", heartbeat_failures::store);
+    route.get("/push/{token}/{exit_code}", heartbeat_exits::store);
+    route.post("/push/{token}/{exit_code}", heartbeat_exits::store);
     route.get("/v1/openapi.json", openapi::show);
+
+    route.get("/move/progress", takeover_progress::show);
+    // As often as heartbeats come in, so not held to the limit of the routes below.
+    route.post("/move/heartbeat", move_link::heartbeat::store);
+
+    // Signed with the pairing code of a move, which is all the proof these ask for.
+    route
+        .prefix("/move")
+        .middleware(Throttle::per_minute(30).bucket("move"))
+        .group(|route| {
+            route.post("/manifest", move_link::manifest::store);
+            route.post("/key", move_link::key::store);
+            route.post("/secrets", move_link::secrets::store);
+            route.post("/dump", move_link::dump::store);
+            route.post("/reach", move_link::reach::store);
+            route.post("/handover", move_link::handover::store);
+            route.post("/completion", move_link::completion::store);
+            route.post("/cancellation", move_link::cancellation::store);
+            route.post("/arrival", move_link::arrival::store);
+            route.post("/closure", move_link::closure::store);
+        });
     route.fallback(async || laravel::abort(404));
 
     route
@@ -37,6 +67,7 @@ pub fn routes(route: &mut Router) {
             route.get("/services", services::index);
             route.get("/services/{service}", services::show);
             route.get("/incidents", incidents::index);
+            route.get("/incidents/{incident}/updates", incident_updates::index);
             route.get("/status-pages", status_pages::index);
             route.get("/status-pages/{status_page}", status_pages::show);
             route.get("/status-pages/{status_page}/announcements", announcements::index);
@@ -66,6 +97,15 @@ pub fn routes(route: &mut Router) {
                 route.delete("/services/{service}", services::destroy);
                 route.post("/services/{service}/pause", service_pauses::store);
                 route.delete("/services/{service}/pause", service_pauses::destroy);
+                route.post("/services/{service}/mute", service_mutes::store);
+                route.delete("/services/{service}/mute", service_mutes::destroy);
+                route.post("/services/{service}/incidents", service_incidents::store);
+                route.post("/incidents/{incident}/resolution", incident_resolutions::store);
+                route.post("/incidents/{incident}/updates", incident_updates::store);
+                route.delete(
+                    "/incidents/{incident}/updates/{incident_message}",
+                    incident_updates::destroy,
+                );
                 route.post("/status-pages", status_pages::store);
                 route.put("/status-pages/{status_page}", status_pages::update);
                 route.delete("/status-pages/{status_page}", status_pages::destroy);

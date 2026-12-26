@@ -8,10 +8,15 @@ use serde::Serialize;
 
 use crate::actions::groups;
 use crate::actions::maintenance::Maintenance;
+use crate::actions::monitors;
+use crate::actions::uptime;
+use crate::automations::flows;
 use crate::models::{
     DisplayStatus, Impact, Monitor, Requirement, RoleKind, Service, ServiceDependency, ServiceRole, ServiceRoleMember,
     ServiceStatus,
 };
+
+const UPTIME_DAYS: i64 = 30;
 
 /// Everything a person or API client chooses about a service.
 pub struct ServiceSettings {
@@ -53,6 +58,7 @@ pub async fn create(settings: ServiceSettings) -> laravel::Result<Service> {
     let service = create!(Service {
         name: settings.name.trim(),
         group_id: groups::resolve(settings.group.as_deref()).await?,
+        measured_since: laravel::now(),
     })
     .await?;
 
@@ -155,6 +161,31 @@ pub async fn by_monitor() -> laravel::Result<HashMap<Uuid, ServiceRef>> {
         .collect())
 }
 
+/// The service a monitor plays a role in, if any.
+pub async fn of_monitor(monitor_id: Uuid) -> laravel::Result<Option<Uuid>> {
+    let member = ServiceRoleMember::query()
+        .with(ServiceRoleMember::service_role)
+        .filter(ServiceRoleMember::monitor_id.eq(monitor_id))
+        .first()
+        .await?;
+
+    Ok(member.map(|member| member.service_role.service_id))
+}
+
+pub async fn delete(service: Service) -> laravel::Result<()> {
+    let id = service.id;
+    service.delete().await?;
+
+    flows::stop_runs_about_service(id).await
+}
+
+pub async fn has_monitor(monitor_id: Uuid) -> laravel::Result<bool> {
+    ServiceRoleMember::query()
+        .filter(ServiceRoleMember::monitor_id.eq(monitor_id))
+        .exists()
+        .await
+}
+
 /// The ids of the monitors that play a role in the service, each once.
 pub async fn monitor_ids(service: &Service) -> laravel::Result<Vec<Uuid>> {
     let role_ids: Vec<Uuid> = service.roles().get().await?.iter().map(|role| role.id).collect();
@@ -178,13 +209,25 @@ pub async fn pause(service: &Service) -> laravel::Result<()> {
 
 /// Only monitors that were paused are checked right away, so running ones keep their rhythm.
 pub async fn resume(service: &Service) -> laravel::Result<()> {
-    let ids = monitor_ids(service).await?;
+    monitors::resume(&monitor_ids(service).await?).await?;
 
-    update!(Monitor::query().filter(Monitor::id.is_in(&ids) & Monitor::paused.eq(true)) {
-        paused: false,
-        next_check_at: laravel::now(),
-    })
-    .await?;
+    Ok(())
+}
+
+/// Muting a service that is muted already leaves since when.
+pub async fn mute(service: &mut Service) -> laravel::Result<()> {
+    if service.muted_at.is_none() {
+        update!(service {
+            muted_at: Some(laravel::now().timestamp())
+        })
+        .await?;
+    }
+
+    Ok(())
+}
+
+pub async fn unmute(service: &mut Service) -> laravel::Result<()> {
+    update!(service { muted_at: None }).await?;
 
     Ok(())
 }
@@ -384,7 +427,7 @@ async fn depend(service: &Service, dependencies: Vec<DependencySettings>) -> lar
     Ok(())
 }
 
-async fn links() -> laravel::Result<Vec<Link>> {
+pub async fn links() -> laravel::Result<Vec<Link>> {
     let dependencies = ServiceDependency::all().await?;
 
     Ok(dependencies
@@ -478,10 +521,31 @@ pub fn status(roles: impl IntoIterator<Item = (Impact, ServiceStatus)>) -> Servi
         .unwrap_or(ServiceStatus::Pending)
 }
 
-/// The loaded roles of a service in the order they were given, each with its state, and the service's own status.
+/// The loaded roles of a service in the order they were given, each with its state, and the service's own status with
+/// what someone reported about it counted in.
 pub fn states<'a>(
     service: &'a Service,
     maintenance: &Maintenance,
+) -> (Vec<(&'a ServiceRole, RoleState)>, ServiceStatus) {
+    let (roles, status) = states_by(service, &|monitor| {
+        monitor.display_status(maintenance.covers(monitor.id))
+    });
+
+    (roles, with_report(service, status))
+}
+
+/// The monitors cannot say it is better than a person reported, but they can say it is worse.
+pub fn with_report(service: &Service, status: ServiceStatus) -> ServiceStatus {
+    match service.reported_status {
+        Some(reported) if status != ServiceStatus::Down => reported.into(),
+        _ => status,
+    }
+}
+
+/// What the monitors alone say, with the state of each given.
+pub fn states_by<'a>(
+    service: &'a Service,
+    status_of: &impl Fn(&Monitor) -> DisplayStatus,
 ) -> (Vec<(&'a ServiceRole, RoleState)>, ServiceStatus) {
     let mut roles: Vec<&ServiceRole> = service.roles.iter().collect();
     roles.sort_by_key(|role| (role.position, role.id));
@@ -493,7 +557,7 @@ pub fn states<'a>(
                 .members
                 .iter()
                 .map(|member| Member {
-                    status: member.monitor.display_status(maintenance.covers(member.monitor_id)),
+                    status: status_of(&member.monitor),
                     is_primary: member.is_primary,
                 })
                 .collect();
@@ -625,6 +689,7 @@ pub struct Overview {
     pub services: Vec<Service>,
     links: Vec<Link>,
     readings: HashMap<Uuid, Reading>,
+    uptimes: HashMap<Uuid, f64>,
 }
 
 pub async fn overview(maintenance: &Maintenance) -> laravel::Result<Overview> {
@@ -643,15 +708,22 @@ pub async fn overview(maintenance: &Maintenance) -> laravel::Result<Overview> {
     // By name, so the same service is named as the cause on every read.
     links.sort_by_cached_key(|link| name_of(link.depends_on));
     let readings = readings(&own, &links);
+    let uptimes = uptime::of_services(&services.iter().collect::<Vec<_>>(), UPTIME_DAYS).await?;
 
     Ok(Overview {
         services,
         links,
         readings,
+        uptimes,
     })
 }
 
 impl Overview {
+    /// The share of the last 30 days that the service was not down, from 0 to 1.
+    pub fn uptime(&self, id: Uuid) -> Option<f64> {
+        self.uptimes.get(&id).copied()
+    }
+
     pub fn service(&self, id: Uuid) -> Option<&Service> {
         self.services.iter().find(|service| service.id == id)
     }

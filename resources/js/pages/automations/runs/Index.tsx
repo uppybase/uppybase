@@ -84,7 +84,7 @@ function RunRow({ run, href }: { run: RunSummary; href: string }) {
                 </div>
             </td>
             <td className="px-3 py-3 font-mono text-xs text-muted-foreground">v{run.flow_version_number}</td>
-            <td className="max-w-48 truncate px-3 py-3">{run.monitor?.name ?? '–'}</td>
+            <td className="max-w-48 truncate px-3 py-3">{run.monitor?.name ?? run.service?.name ?? '–'}</td>
             <td className="px-3 py-3 text-muted-foreground">{nodeTitle(run.event_type)}</td>
             <td className="px-3 py-3 font-mono text-xs whitespace-nowrap text-muted-foreground">
                 <Time value={run.started_at} />

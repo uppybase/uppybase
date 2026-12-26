@@ -3,6 +3,7 @@ import { LogOut, Menu, Settings } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { CommandPalette } from '@/components/command-palette';
+import { InstallationBanner } from '@/components/installation-banner';
 import { Logo, Wordmark } from '@/components/logo';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Toaster } from '@/components/ui/sonner';
@@ -100,6 +101,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 </div>
             </header>
 
+            <InstallationBanner />
             <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">{children}</main>
             <Toaster />
         </div>

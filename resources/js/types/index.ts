@@ -1,5 +1,6 @@
 import type { Clock } from '@/lib/format';
 import type { PublicMaintenance } from '@/types/maintenance';
+import type { ServiceStatus } from '@/types/services';
 
 export type Role = 'admin' | 'viewer';
 
@@ -26,11 +27,21 @@ export interface Invitation {
     expires_at: string;
 }
 
+export interface Installation {
+    role: 'active' | 'standby' | 'retired';
+    /** Where the installation went, on a retired server. */
+    moved_to: string | null;
+    /** Where a server that stands by got its copy, when a move brought it. */
+    copies_from: string | null;
+}
+
 export interface SharedProps {
     name: string;
     /** The running release, such as 0.2.0. */
     version: string;
     auth: { user: AuthUser | null };
+    /** What this server does with its data; `null` for visitors who are not signed in. */
+    installation: Installation | null;
     status: string | null;
     [key: string]: unknown;
 }
@@ -117,6 +128,15 @@ export interface MonitorFormData {
     reminder_minutes?: number | '' | null;
     degraded_after_ms?: number | '' | null;
     certificate_warning_days?: number | '' | null;
+    /** Set when the job behind a push monitor runs at set moments instead of once every interval. */
+    cron_expression?: string | null;
+    cron_timezone?: string | null;
+    /** How late the job behind a push monitor may be. */
+    grace_seconds?: number | '' | null;
+    /** How long the job may take after it reported its start; empty allows it the grace period. */
+    max_run_seconds?: number | '' | null;
+    /** After how many failures in a row a push monitor alerts; the other kinds have `retries`. */
+    alert_after?: number | '' | null;
     /** Up while the check fails, for something that should stay unreachable. */
     inverted?: boolean | null;
     url?: string | null;
@@ -158,7 +178,10 @@ export interface CheckResult {
     up: boolean;
     response_time_ms: number | null;
     message: string | null;
-    /** What a failed HTTP check got back: the status line and the start of the body. */
+    /** How long the job behind a push monitor took. */
+    run_ms: number | null;
+    /** What a failed HTTP check got back: the status line and the start of the body. For a push monitor, the end of
+     *  what its job printed; only admins get that. */
     response: string | null;
     status_code: number | null;
     /** Looking the host up, connecting and the TLS handshake of an HTTP check, measured next to the request. */
@@ -190,6 +213,9 @@ export interface SelectedBucket {
     results: CheckResult[];
 }
 
+/** What a person can say about a service that its monitors do not see. */
+export type ReportedStatus = 'degraded' | 'down';
+
 /** One stretch of downtime; still going on while `resolved_at` is null. */
 export interface Incident {
     id: string;
@@ -198,15 +224,24 @@ export interface Incident {
     resolved_at: string | null;
 }
 
-/** An incident together with the monitor it happened on. */
+/** An incident together with the monitor or the service it happened to; the other one is null. */
 export interface IncidentSummary extends Incident {
-    monitor: Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target' | 'paused'>;
+    /** How bad it is according to whoever reported it; null when the checks opened it. */
+    reported_as: ReportedStatus | null;
+    reported_by: string | null;
+    /** Whether it is open because someone says so, which they can take back. */
+    can_close: boolean;
+    monitor: Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target' | 'paused'> | null;
+    service: { id: string; name: string } | null;
 }
 
 /** One step in the story of an incident, oldest first. */
 export type TimelineStep =
     | { kind: 'failed_check'; at: string; message: string | null; first: boolean }
     | { kind: 'down'; at: string; cause: string | null }
+    /** Only in a service incident: someone opened it, or wrote about it. */
+    | { kind: 'reported'; at: string; by: string | null; status: ReportedStatus }
+    | { kind: 'update'; at: string; id: string; author: string | null; body: string; public: boolean }
     | {
           kind: 'alert';
           at: string;
@@ -218,16 +253,61 @@ export type TimelineStep =
           /** Why the channel could not be reached; only admins get it. */
           error: string | null;
       }
-    | { kind: 'recovered'; at: string };
+    | { kind: 'recovered'; at: string }
+    /** Only in a service incident: one of its monitors went down or came back. */
+    | {
+          kind: 'monitor';
+          at: string;
+          incident_id: string;
+          name: string;
+          recovered: boolean;
+          cause: string | null;
+      }
+    /** Only in a service incident: another service was dragged along, or no longer is. */
+    | {
+          kind: 'affected';
+          at: string;
+          service: { id: string; name: string };
+          status: 'down' | 'degraded';
+          ended: boolean;
+      };
+
+/** What a push monitor expects of its job, and how that stands now. */
+export interface PushSettings {
+    /** Null when the job is expected once every interval. */
+    schedule: { expression: string; timezone: string } | null;
+    grace_seconds: number;
+    max_run_seconds: number;
+    /** When the job should report next, before the grace period. */
+    expected_at: string | null;
+    /** Set while the job says it is running. */
+    run_started_at: string | null;
+}
 
 export interface MonitorSettings {
     timeout_seconds: number;
     retries: number;
     inverted: boolean;
+    /** Null for every kind but push. */
+    push: PushSettings | null;
     created_at: string;
 }
 
-export type ChannelKind = 'email' | 'slack' | 'discord' | 'telegram' | 'teams' | 'ntfy' | 'pagerduty' | 'webhook';
+export type ChannelKind =
+    | 'email'
+    | 'slack'
+    | 'discord'
+    | 'telegram'
+    | 'teams'
+    | 'ntfy'
+    | 'pagerduty'
+    | 'webhook'
+    | 'gotify'
+    | 'mattermost'
+    | 'google_chat'
+    | 'pushover'
+    | 'matrix'
+    | 'apprise';
 
 /** At most `count` alerts per `window_seconds` on one channel; the rest are held and summed up once the window ends. */
 export interface ChannelRateLimit {
@@ -261,6 +341,16 @@ export interface ChannelFormData {
     topic?: string | null;
     access_token?: string | null;
     routing_key?: string | null;
+    user_key?: string | null;
+    device?: string | null;
+    /** Whether Pushover repeats an outage until someone confirms it. */
+    emergency?: boolean;
+    homeserver?: string | null;
+    room_id?: string | null;
+    config_key?: string | null;
+    tags?: string | null;
+    username?: string | null;
+    password?: string | null;
     rate_limit: ChannelRateLimit | null;
     retry_attempts: number;
     /** Where an alert goes when this channel could not deliver it. */
@@ -289,6 +379,7 @@ export interface StatusPageSummary {
     slug: string;
     published: boolean;
     monitors_count: number;
+    services_count: number;
     custom_domain: string | null;
     overall: OverallStatus;
 }
@@ -301,10 +392,51 @@ export interface StatusPageFormData {
     published: boolean;
     /** In the order the page lists them. */
     monitor_ids: string[];
+    /** In the order the page lists them, before the monitors. */
+    services: PageService[];
     custom_domain: string | null;
     logo_url: string | null;
     theme: PageTheme;
     footer_text: string | null;
+    subscriptions_enabled: boolean;
+    outage_mails_enabled: boolean;
+}
+
+export interface PageSubscriber {
+    id: string;
+    email: string;
+    confirmed_at: string | null;
+    created_at: string;
+}
+
+/** Something sent to the subscribers of a status page, with how that went. */
+export interface PageMailing {
+    id: string;
+    kind: 'announcement' | 'update' | 'outage' | 'recovery';
+    subject: string;
+    recipients: number;
+    sent: number;
+    failed: number;
+    waiting: number;
+    created_at: string;
+}
+
+/** A service on a status page, with the roles visitors may see. A blank public name shows the internal one. */
+export interface PageService {
+    id: string;
+    public_name: string | null;
+    roles: PagePart[];
+}
+
+export interface PagePart {
+    id: string;
+    public_name: string | null;
+}
+
+export interface PageServiceOption {
+    id: string;
+    name: string;
+    roles: { id: string; name: string }[];
 }
 
 /** `auto` follows each visitor's own preference. */
@@ -337,9 +469,32 @@ export interface MonitorOption {
 
 export type OverallStatus = 'operational' | 'partial_outage' | 'major_outage' | 'maintenance' | 'unknown';
 
+/** One UTC day of a service. */
+export interface ServiceDay {
+    /** Unix seconds at which the day starts. */
+    starts_at: number;
+    /** Zero before the service was first measured. */
+    measured_seconds: number;
+    down_seconds: number;
+}
+
+/** How visitors read a service: never as at risk. */
+export type PublicServiceStatus = Exclude<ServiceStatus, 'at_risk'>;
+
+export interface PublicService {
+    name: string;
+    status: PublicServiceStatus;
+    uptime: number | null;
+    days: ServiceDay[];
+    parts: { name: string; status: PublicServiceStatus }[];
+}
+
 export interface PublicStatus {
     overall: OverallStatus;
     announcements: { title: string; body: string | null; level: AnnouncementLevel; posted_at: string }[];
+    /** What the team says about open incidents at the services, the newest update first. */
+    reports: { name: string; status: PublicServiceStatus; updates: { body: string; posted_at: string }[] }[];
+    services: PublicService[];
     monitors: {
         name: string;
         group: string | null;
@@ -349,7 +504,7 @@ export interface PublicStatus {
         uptime: number | null;
         buckets: Bucket[];
     }[];
-    incidents: { monitor: string; started_at: string; resolved_at: string | null }[];
+    incidents: { name: string; started_at: string; resolved_at: string | null }[];
     maintenance: PublicMaintenance[];
     generated_at: string;
 }

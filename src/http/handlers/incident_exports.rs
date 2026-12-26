@@ -2,7 +2,7 @@ use laravel::prelude::*;
 
 use crate::http::handlers::incidents::IndexQuery;
 use crate::http::handlers::log_exports::cell;
-use crate::models::Incident;
+use crate::models::{Incident, ReportedStatus};
 
 /// More than anyone reads, and little enough to build in memory.
 const LIMIT: u64 = 50_000;
@@ -21,19 +21,32 @@ pub async fn show(Query(filters): Query<IndexQuery>) -> laravel::Result<Response
 }
 
 fn csv(incidents: &[Incident]) -> String {
-    let mut body = String::from("monitor,target,cause,started_at,resolved_at,duration_seconds\r\n");
+    let mut body = String::from("monitor,target,cause,started_at,resolved_at,duration_seconds,service,reported_as\r\n");
 
     for incident in incidents {
         let duration = incident
             .resolved_at
             .map(|resolved_at| (resolved_at.as_second() - incident.started_at.as_second()).to_string());
+        let monitor = incident.monitor.as_ref();
         let fields = [
-            incident.monitor.name.clone(),
-            incident.monitor.probe.target().unwrap_or_default(),
+            monitor.map(|monitor| monitor.name.clone()).unwrap_or_default(),
+            monitor.and_then(|monitor| monitor.probe.target()).unwrap_or_default(),
             incident.cause.clone().unwrap_or_default(),
             incident.started_at.to_string(),
             incident.resolved_at.map(|at| at.to_string()).unwrap_or_default(),
             duration.unwrap_or_default(),
+            incident
+                .service
+                .as_ref()
+                .map(|service| service.name.clone())
+                .unwrap_or_default(),
+            // Degraded is no downtime, so whoever adds up the durations has to leave those out...
+            match incident.reported_as {
+                Some(ReportedStatus::Degraded) => "degraded",
+                Some(ReportedStatus::Down) => "down",
+                None => "",
+            }
+            .to_owned(),
         ];
 
         body.push_str(&fields.map(|field| cell(&field)).join(","));

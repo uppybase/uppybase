@@ -4,8 +4,10 @@ import type { FormEvent } from 'react';
 
 import { Field } from '@/components/field';
 import { MonitorChecklist } from '@/components/monitor-checklist';
+import { PageServicesField } from '@/components/page-services-field';
 import { Section } from '@/components/section';
 import { Segmented } from '@/components/segmented';
+import { SubscriptionsField } from '@/components/subscriptions-field';
 import { TextAreaField } from '@/components/text-area-field';
 import { Button } from '@/components/ui/button';
 import { WithTooltip } from '@/components/ui/tooltip';
@@ -13,18 +15,20 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
-import type { MonitorOption, PageTheme, StatusPageFormData } from '@/types';
+import type { MonitorOption, PageServiceOption, PageTheme, StatusPageFormData } from '@/types';
 
 const themes = ['auto', 'light', 'dark'] as const;
 
 interface Props {
     page: StatusPageFormData;
     monitors: MonitorOption[];
+    services: PageServiceOption[];
     appHost: string;
+    mailConfigured: boolean;
     submitLabel: string;
 }
 
-export function StatusPageForm({ page, monitors, appHost, submitLabel }: Props) {
+export function StatusPageForm({ page, monitors, services, appHost, mailConfigured, submitLabel }: Props) {
     const form = useForm<StatusPageFormData>({
         ...page,
         description: page.description ?? '',
@@ -109,6 +113,17 @@ export function StatusPageForm({ page, monitors, appHost, submitLabel }: Props) 
                     </div>
                 </div>
             </Section>
+
+            {services.length > 0 && (
+                <Section title={t('statusPages.services.title')} description={t('statusPages.services.hint')}>
+                    <PageServicesField
+                        services={services}
+                        selected={data.services}
+                        errors={errors as Partial<Record<string, string>>}
+                        onChange={(selected) => form.setData('services', selected)}
+                    />
+                </Section>
+            )}
 
             <Section title={t('statusPages.form.monitors')} description={t('statusPages.form.monitorsHint')}>
                 {monitors.length === 0 ? (
@@ -198,6 +213,20 @@ export function StatusPageForm({ page, monitors, appHost, submitLabel }: Props) 
                     value={data.footer_text ?? ''}
                     error={errors.footer_text}
                     onChange={(event) => form.setData('footer_text', event.target.value)}
+                />
+            </Section>
+
+            <Section
+                title={t('statusPages.subscriptions.title')}
+                description={t('statusPages.subscriptions.description')}
+            >
+                <SubscriptionsField
+                    enabled={data.subscriptions_enabled}
+                    outageMails={data.outage_mails_enabled}
+                    mailConfigured={mailConfigured}
+                    error={errors.subscriptions_enabled}
+                    onEnabledChange={(enabled) => form.setData('subscriptions_enabled', enabled)}
+                    onOutageMailsChange={(outageMails) => form.setData('outage_mails_enabled', outageMails)}
                 />
             </Section>
 

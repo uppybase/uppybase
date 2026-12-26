@@ -108,7 +108,7 @@ async fn automations_are_for_admins(app: Application) -> laravel::Result<()> {
         .acting_as(&viewer)
         .await
         .assert_status(403);
-    app.assert_database_count("flows", 5).await;
+    app.assert_database_count("flows", 11).await;
 
     Ok(())
 }
@@ -194,8 +194,8 @@ async fn an_automation_starts_from_a_template_as_a_draft(app: Application) -> la
 
     let chooser = page(&app, &admin, "/automations/create").await;
     assert_eq!(chooser["component"], "automations/Create");
-    assert_eq!(chooser["props"]["templates"].as_array().map(Vec::len), Some(5));
-    assert_eq!(chooser["props"]["catalog"].as_array().map(Vec::len), Some(10));
+    assert_eq!(chooser["props"]["templates"].as_array().map(Vec::len), Some(6));
+    assert_eq!(chooser["props"]["catalog"].as_array().map(Vec::len), Some(15));
 
     app.post("/automations")
         .acting_as(&admin)
@@ -253,7 +253,7 @@ async fn the_editor_gets_the_draft_with_everything_to_edit_it(app: Application) 
     assert_eq!(props["published"]["number"], 1);
     assert_eq!(props["versions"].as_array().map(Vec::len), Some(1));
     assert_eq!(props["versions"][0]["number"], 1);
-    assert_eq!(props["catalog"].as_array().map(Vec::len), Some(10));
+    assert_eq!(props["catalog"].as_array().map(Vec::len), Some(15));
     assert_eq!(props["options"]["channels"][0]["id"], json!(channel.id));
     assert_eq!(props["options"]["samples"][0]["type"], "trigger.monitor_down");
     assert_eq!(props["options"]["samples"][0]["variables"]["monitor.name"], "API");
@@ -458,7 +458,7 @@ async fn archiving_takes_an_automation_out_of_use_and_out_of_sight(app: Applicat
     );
 
     let page = page(&app, &admin, "/automations").await;
-    assert_eq!(page["props"]["automations"].as_array().map(Vec::len), Some(4));
+    assert_eq!(page["props"]["automations"].as_array().map(Vec::len), Some(10));
 
     app.get(format!("/automations/{}/edit", flow.id))
         .acting_as(&admin)
@@ -664,7 +664,7 @@ async fn runs_are_listed_and_shown_with_what_each_step_did(app: Application) -> 
         props["trace"]["steps"][1]["deliveries"],
         json!([{ "channel": "Ops", "status": "queued", "error": null, "backup_for": null }])
     );
-    assert_eq!(props["catalog"].as_array().map(Vec::len), Some(10));
+    assert_eq!(props["catalog"].as_array().map(Vec::len), Some(15));
     assert_eq!(props["options"]["channels"].as_array().map(Vec::len), Some(1));
 
     app.get(format!("/automations/{}/runs/{}", other.id, run.id))
@@ -724,7 +724,7 @@ async fn a_quick_rule_saves_as_a_live_automation_and_opens_as_the_form_again(app
         .json(refused)
         .await
         .assert_invalid(&["escalate"]);
-    app.assert_database_count("flows", 4).await;
+    app.assert_database_count("flows", 10).await;
 
     app.post("/automations/rules")
         .acting_as(&admin)

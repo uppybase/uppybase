@@ -43,6 +43,12 @@ pub enum ChannelKind {
     Ntfy,
     Pagerduty,
     Webhook,
+    Gotify,
+    Mattermost,
+    GoogleChat,
+    Pushover,
+    Matrix,
+    Apprise,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, db::Json)]
@@ -76,6 +82,43 @@ pub enum ChannelConfig {
     },
     Webhook {
         url: String,
+    },
+    /// `url` is the Gotify server; `access_token` is the token of an application on it.
+    Gotify {
+        url: String,
+        access_token: String,
+    },
+    Mattermost {
+        webhook_url: String,
+    },
+    GoogleChat {
+        webhook_url: String,
+    },
+    /// `access_token` is the token of an application, `user_key` that of a user or group.
+    Pushover {
+        access_token: String,
+        user_key: String,
+        #[serde(default)]
+        device: Option<String>,
+        /// Whether an outage keeps sounding until someone confirms it.
+        #[serde(default)]
+        emergency: bool,
+    },
+    Matrix {
+        homeserver: String,
+        room_id: String,
+        access_token: String,
+    },
+    /// `url` is someone's own Apprise server, which keeps the addresses to notify under `config_key`.
+    Apprise {
+        url: String,
+        config_key: String,
+        #[serde(default)]
+        tags: Option<String>,
+        #[serde(default)]
+        username: Option<String>,
+        #[serde(default)]
+        password: Option<String>,
     },
 }
 
@@ -114,6 +157,12 @@ impl ChannelConfig {
             ChannelConfig::Ntfy { .. } => ChannelKind::Ntfy,
             ChannelConfig::Pagerduty { .. } => ChannelKind::Pagerduty,
             ChannelConfig::Webhook { .. } => ChannelKind::Webhook,
+            ChannelConfig::Gotify { .. } => ChannelKind::Gotify,
+            ChannelConfig::Mattermost { .. } => ChannelKind::Mattermost,
+            ChannelConfig::GoogleChat { .. } => ChannelKind::GoogleChat,
+            ChannelConfig::Pushover { .. } => ChannelKind::Pushover,
+            ChannelConfig::Matrix { .. } => ChannelKind::Matrix,
+            ChannelConfig::Apprise { .. } => ChannelKind::Apprise,
         }
     }
 }

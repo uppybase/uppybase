@@ -9,13 +9,14 @@ use serde_json::{Value, json};
 
 use crate::actions::logs::{self, Event, Subject};
 use crate::actions::maintenance::{self, Maintenance};
+use crate::actions::page_mails;
 use crate::actions::services::{
     self, DependencySettings, MemberSettings, Neighbour, Overview, RoleSettings, RoleState, ServiceRef, ServiceSettings,
 };
 use crate::http::toast;
 use crate::models::{
-    DisplayStatus, Impact, Incident, LogEntry, Monitor, MonitorGroup, ProbeKind, Requirement, RoleKind, Service,
-    ServiceRole, ServiceStatus, User,
+    AffectedService, DisplayStatus, Impact, Incident, LogEntry, Monitor, MonitorGroup, ProbeKind, ReportedStatus,
+    Requirement, RoleKind, Service, ServiceRole, ServiceStatus, User,
 };
 
 const ACTIVITY_LIMIT: u64 = 8;
@@ -85,8 +86,16 @@ pub struct ServiceSummary {
     pub cause: Option<ServiceRef>,
     pub depends_on: Vec<Neighbour>,
     pub used_by: Vec<Neighbour>,
+    /// The share of the last 30 days that the service was not down, from 0 to 1.
+    pub uptime: Option<f64>,
+    /// Since when its uptime is measured.
+    pub measured_since: Timestamp,
     /// Whether every monitor in the service is paused.
     pub paused: bool,
+    /// What someone reported about it, for as long as that incident is open.
+    pub reported_status: Option<ReportedStatus>,
+    /// Since when nothing is sent about the service itself, or `None` when it is not muted.
+    pub muted_at: Option<Timestamp>,
     /// The environments its monitors run in; more than one usually means a monitor ended up in the wrong service.
     pub environments: Vec<String>,
     pub roles: Vec<RoleSummary>,
@@ -142,7 +151,11 @@ impl ServiceSummary {
             cause: overview.cause(service.id),
             depends_on: overview.depends_on(service.id),
             used_by: overview.used_by(service.id),
+            uptime: overview.uptime(service.id),
+            measured_since: service.measured_since,
             paused: monitors().next().is_some() && monitors().all(|monitor| monitor.paused),
+            reported_status: service.reported_status,
+            muted_at: service.muted_at,
             environments: environments.into_iter().collect(),
             roles: states
                 .into_iter()
@@ -205,7 +218,13 @@ pub async fn index() -> laravel::Result<Page> {
         .collect();
     services.sort_by_key(|service| (std::cmp::Reverse(service.status), service.cause.is_some()));
 
-    Ok(inertia::render("services/Index", props! { services }))
+    Ok(inertia::render(
+        "services/Index",
+        props! {
+            services,
+            reach => page_mails::reach_of_services().await?,
+        },
+    ))
 }
 
 pub async fn show(Authenticated(user): Authenticated<User>, service: Service) -> laravel::Result<Page> {
@@ -217,23 +236,52 @@ pub async fn show(Authenticated(user): Authenticated<User>, service: Service) ->
             service => ServiceSummary::load(&service, &maintenance).await?,
             incidents => open_incidents(&service).await?,
             activity => activity(&user, &service).await?,
+            reach => page_mails::reach_of(service.id).await?,
         },
     ))
 }
 
-/// The incidents still open on the service's monitors, newest first.
+/// What is going on at the service, newest first: its own incident, those elsewhere that drag it along, and those of
+/// its monitors that are not part of one of its own.
 async fn open_incidents(service: &Service) -> laravel::Result<Vec<Value>> {
     let ids = services::monitor_ids(service).await?;
+    let elsewhere: Vec<Uuid> = AffectedService::query()
+        .filter(AffectedService::service_id.eq(service.id) & AffectedService::ended_at.is_null())
+        .pluck(AffectedService::incident_id)
+        .await?
+        .into_iter()
+        .flatten()
+        .collect();
     let incidents = Incident::query()
-        .with(Incident::monitor)
-        .filter(Incident::monitor_id.is_in(&ids) & Incident::resolved_at.is_null())
+        .with((Incident::monitor, Incident::service))
+        .filter(
+            Incident::resolved_at.is_null()
+                & (Incident::monitor_id.is_in(&ids)
+                    | Incident::service_id.eq(service.id)
+                    | Incident::id.is_in(elsewhere)),
+        )
         .order_by(Incident::started_at.desc())
+        .order_by(Incident::id.desc())
         .get()
         .await?;
+    let own: Vec<Uuid> = incidents
+        .iter()
+        .filter(|incident| incident.service_id == Some(service.id))
+        .map(|incident| incident.id)
+        .collect();
 
     Ok(incidents
         .iter()
-        .map(|incident| json!({ "id": incident.id, "monitor": incident.monitor.name, "started_at": incident.started_at }))
+        .filter(|incident| incident.parent_incident_id.is_none_or(|parent| !own.contains(&parent)))
+        .map(|incident| {
+            json!({
+                "id": incident.id,
+                "monitor": incident.monitor.as_ref().map(|monitor| &monitor.name),
+                "service": incident.service.as_ref().map(|service| &service.name),
+                "cause": incident.cause,
+                "started_at": incident.started_at,
+            })
+        })
         .collect())
 }
 
@@ -332,7 +380,7 @@ pub async fn update(service: Service, Valid(form): Valid<ServiceForm>) -> larave
 pub async fn destroy(service: Service) -> laravel::Result<Redirect> {
     let entry = logs::record(Event::ServiceDeleted).on(&service);
     toast::success("service_deleted", &service.name)?;
-    service.delete().await?;
+    services::delete(service).await?;
     entry.await?;
 
     Ok(redirect!(index))

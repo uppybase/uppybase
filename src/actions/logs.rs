@@ -80,7 +80,9 @@ events! {
     AlertSent => "alert.sent", Alert, Info;
     AlertFailed => "alert.failed", Alert, Error;
     AlertPassedToBackup => "alert.passed_to_backup", Alert, Warning;
+    AlertWithheld => "alert.withheld", Alert, Warning;
     NobodyAlerted => "alert.nobody_alerted", Alert, Error;
+    SubscriberMailSent => "status_page.subscribers_mailed", Alert, Info;
     AlertLimitReached => "alerting.limit_reached", Alert, Warning;
     AutomationRunFailed => "automation.run_failed", Alert, Error;
 
@@ -102,12 +104,20 @@ events! {
     GroupDeleted => "group.deleted", Change, Warning;
     GroupPaused => "group.paused", Change, Info;
     GroupResumed => "group.resumed", Change, Info;
+    ServiceDown => "service.down", Check, Error;
+    ServiceRecovered => "service.recovered", Check, Info;
     ServiceCreated => "service.created", Change, Info;
     ServiceUpdated => "service.updated", Change, Info;
     ServiceDeleted => "service.deleted", Change, Warning;
     ServicePaused => "service.paused", Change, Info;
     ServiceResumed => "service.resumed", Change, Info;
+    ServiceMuted => "service.muted", Change, Info;
+    ServiceUnmuted => "service.unmuted", Change, Info;
     ServiceChecked => "service.checked", Change, Info;
+    IncidentReported => "incident.reported", Change, Warning;
+    IncidentClosed => "incident.closed", Change, Info;
+    IncidentUpdatePosted => "incident.update_posted", Change, Info;
+    IncidentUpdateDeleted => "incident.update_deleted", Change, Info;
     TagCreated => "tag.created", Change, Info;
     TagUpdated => "tag.updated", Change, Info;
     TagDeleted => "tag.deleted", Change, Warning;
@@ -116,6 +126,9 @@ events! {
     StatusPageCreated => "status_page.created", Change, Info;
     StatusPageUpdated => "status_page.updated", Change, Info;
     StatusPageDeleted => "status_page.deleted", Change, Warning;
+    SubscriptionsEnabled => "status_page.subscriptions_enabled", Change, Info;
+    SubscriptionsDisabled => "status_page.subscriptions_disabled", Change, Info;
+    SubscriberRemoved => "status_page.subscriber_removed", Change, Info;
     AnnouncementCreated => "announcement.created", Change, Info;
     AnnouncementUpdated => "announcement.updated", Change, Info;
     AnnouncementDeleted => "announcement.deleted", Change, Warning;
@@ -164,6 +177,21 @@ events! {
     BackupDownloaded => "backup.downloaded", System, Warning;
     BackupSettingsUpdated => "backup.settings_updated", System, Info;
     RecoveryKeyRevealed => "backup.recovery_key_revealed", System, Warning;
+    InstallationActivated => "installation.activated", System, Warning;
+    InstallationStoodBy => "installation.stood_by", System, Warning;
+    InstallationRetired => "installation.retired", System, Warning;
+    MovePrepared => "move.prepared", System, Warning;
+    MoveConnected => "move.connected", System, Warning;
+    MoveKeySent => "move.key_sent", System, Warning;
+    MoveSecretsSent => "move.secrets_sent", System, Warning;
+    MoveHandedOver => "move.handed_over", System, Warning;
+    MoveCompleted => "move.completed", System, Warning;
+    MoveCancelled => "move.cancelled", System, Warning;
+    MoveExpired => "move.expired", System, Info;
+    MoveCodeRevoked => "move.code_revoked", System, Error;
+    MoveCopied => "move.copied", System, Warning;
+    MoveTakenOver => "move.taken_over", System, Warning;
+    MoveClosed => "move.closed", System, Info;
     MailSettingsUpdated => "mail.settings_updated", System, Info;
     MailSettingsRemoved => "mail.settings_removed", System, Warning;
     MailTested => "mail.tested", System, Info;
@@ -226,6 +254,11 @@ impl Actor {
     fn current() -> Option<Self> {
         context::get_hidden(ACTOR)
     }
+}
+
+/// The name of the person or API key behind the current request.
+pub fn actor_name() -> Option<String> {
+    Actor::current().and_then(|actor| actor.name)
 }
 
 /// Something an entry can be about. The name is copied into the entry, so it still reads right

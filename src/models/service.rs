@@ -4,7 +4,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Monitor, MonitorGroup};
+use crate::models::{Monitor, MonitorGroup, ReportedStatus};
 
 /// Monitors that together deliver one thing, such as a webshop. Each plays a role, and the roles decide how the
 /// service reads. A monitor sits in at most one service.
@@ -13,6 +13,17 @@ pub struct Service {
     pub id: Uuid,
     pub name: String,
     pub group_id: Option<Uuid>,
+    /// Since when its incidents are recorded, which is where its uptime starts.
+    pub measured_since: Timestamp,
+    /// Since when nothing is sent about it. Its checks, incidents and uptime go on, as do the alerts of its monitors.
+    pub muted_at: Option<Timestamp>,
+    /// What a person says about it until they close the incident they reported. The worse of this and what its monitors
+    /// say counts.
+    #[serde(skip)]
+    pub reported_status: Option<ReportedStatus>,
+    /// How it stood when that was last recorded. What people see is worked out when it is read.
+    #[serde(skip)]
+    pub recorded_status: Option<ServiceStatus>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -174,7 +185,7 @@ impl Requirement {
 }
 
 /// How a service or one of its roles reads, ordered from least to most alarming.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum ServiceStatus {
     Pending,
@@ -195,6 +206,7 @@ impl ServiceFactory {
     fn definition(_fake: &mut Faker) -> impl IntoCreate<Service> {
         create!(Service {
             name: laravel::str::random(12).to_lowercase(),
+            measured_since: laravel::now(),
         })
     }
 }

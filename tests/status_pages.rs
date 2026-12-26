@@ -35,11 +35,11 @@ async fn a_published_page_is_public_and_hides_internals(app: Application) -> lar
         .missing("status.monitors.0.target")
         .missing("status.monitors.0.id")
         .has_count("status.incidents", 1)
-        .equals("status.incidents.0.monitor", "Website")
+        .equals("status.incidents.0.name", "Website")
         .missing("status.incidents.0.cause");
     response
         .assert_dont_see("Internal")
-        .assert_dont_see("503")
+        .assert_dont_see("Unexpected status")
         .assert_dont_see("example.com");
 
     Ok(())
@@ -375,6 +375,28 @@ async fn only_monitors_on_the_page_have_a_badge(app: Application) -> laravel::Re
     app.get(format!("/status/acme/monitors/{}/badge.svg", hidden.id))
         .await
         .assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_incident_that_is_not_about_one_monitor_stays_off_the_page_and_out_of_its_uptime(
+    app: Application,
+) -> laravel::Result<()> {
+    let page = create!(StatusPage::factory() { slug: "acme" }).await?;
+    let api = create!(Monitor::factory() { name: "API", status: MonitorStatus::Up }).await?;
+    page.monitors().attach(&api).await?;
+    create!(CheckResult::factory() { monitor: &api }).await?;
+    create!(Incident {
+        started_at: laravel::now().minus(1.hour())
+    })
+    .await?;
+
+    app.get("/status/acme")
+        .await
+        .assert_inertia()
+        .has_count("status.incidents", 0)
+        .equals("status.monitors.0.uptime", 1.0);
 
     Ok(())
 }

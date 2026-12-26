@@ -1,7 +1,7 @@
 import { Time } from '@/components/time';
 import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router } from '@inertiajs/react';
-import { CalendarRange, CircleCheck, Activity, Download } from 'lucide-react';
+import { Activity, Boxes, CalendarRange, CircleCheck, Download } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { FilterMenu, inPlace } from '@/components/monitor-filters';
@@ -11,12 +11,16 @@ import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
 import { formatSpan } from '@/lib/format';
 import { t } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import type { IncidentSummary } from '@/types';
 
 type Period = '7d' | '30d' | '90d';
 
+/** A service incident also names the monitors that went down with it. */
+type ListedIncident = IncidentSummary & { monitors: string[] };
+
 interface Props {
-    incidents: IncidentSummary[];
+    incidents: ListedIncident[];
     /** Whether only unresolved incidents are listed. */
     open: boolean;
     openCount: number;
@@ -153,24 +157,45 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                                 className={`${columns} relative gap-y-1 px-5 py-3.5 text-sm transition-colors hover:bg-surface-raised/50`}
                             >
                                 <div className="flex min-w-0 items-center gap-3">
-                                    <StatusDot status={incident.resolved_at ? 'paused' : 'down'} still />
+                                    <StatusDot
+                                        status={incident.resolved_at ? 'paused' : (incident.reported_as ?? 'down')}
+                                        still
+                                    />
                                     {/* The whole row opens the incident; the link's own text names it for screen readers. */}
                                     <Link
                                         href={`/incidents/${incident.id}`}
                                         className="truncate font-medium outline-none after:absolute after:inset-0 focus-visible:underline"
                                     >
-                                        {incident.monitor.name}
+                                        {incident.monitor?.name ?? incident.service?.name ?? t('incidents.unknown')}
                                     </Link>
+                                    {incident.service && <ServiceMark />}
                                 </div>
-                                <span className="truncate text-muted-foreground">
-                                    {incident.cause ?? t('incidents.unknown')}
+                                <span className="grid min-w-0 text-muted-foreground">
+                                    <span className="truncate">{incident.cause ?? t('incidents.unknown')}</span>
+                                    {incident.reported_as && (
+                                        <span className="truncate text-xs text-subtle">
+                                            {t(`incidents.reportedAs.${incident.reported_as}`)}
+                                        </span>
+                                    )}
+                                    {incident.monitors.length > 0 && (
+                                        <span className="truncate text-xs text-subtle">
+                                            {t('incidents.includes', { monitors: incident.monitors.join(', ') })}
+                                        </span>
+                                    )}
                                 </span>
                                 <Time value={incident.started_at} className="font-mono text-xs text-muted-foreground" />
                                 <span className="font-mono text-xs md:text-right">
                                     {incident.resolved_at ? (
                                         formatSpan(incident.started_at, incident.resolved_at)
                                     ) : (
-                                        <span className="rounded-full border border-status-down/40 px-1.5 py-0.5 font-sans text-[11px] whitespace-nowrap text-status-down">
+                                        <span
+                                            className={cn(
+                                                'rounded-full border px-1.5 py-0.5 font-sans text-[11px] whitespace-nowrap',
+                                                incident.reported_as === 'degraded'
+                                                    ? 'border-status-degraded/40 text-status-degraded'
+                                                    : 'border-status-down/40 text-status-down',
+                                            )}
+                                        >
                                             {t('incidents.ongoingFor', {
                                                 duration: formatSpan(incident.started_at, new Date().toISOString()),
                                             })}
@@ -200,6 +225,15 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                 </div>
             )}
         </>
+    );
+}
+
+/** Tells a service apart from a monitor by the same name. */
+function ServiceMark() {
+    return (
+        <span className="inline-flex shrink-0 items-center gap-1 text-xs text-subtle">
+            <Boxes className="size-3.5" aria-hidden="true" /> {t('incidents.service')}
+        </span>
     );
 }
 

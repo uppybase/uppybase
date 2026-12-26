@@ -7,7 +7,7 @@ use serde::Serialize;
 use crate::actions::alerts::downtime;
 use crate::automations::events::{EventType, Payload};
 use crate::automations::graph::MessageOverride;
-use crate::http::handlers::monitors;
+use crate::http::handlers::{monitors, services};
 use crate::models::RecordedEvent;
 
 /// A value a message may use, written as `{{ monitor.name }}`.
@@ -28,15 +28,22 @@ const MONITOR: [VariableDefinition; 3] = [
     variable("monitor.url", "https://uppybase.example.com/monitors/0195"),
 ];
 
+const SERVICE: [VariableDefinition; 4] = [
+    variable("service.name", "Webshop"),
+    variable("service.cause", "Database down"),
+    variable("service.affected", "Checkout and Customer portal"),
+    variable("service.url", "https://uppybase.example.com/services/0195"),
+];
+
 /// The variables the messages of a flow may use, set by the event its trigger starts on.
 pub fn variables(event: EventType) -> Vec<VariableDefinition> {
     let own: &[VariableDefinition] = match event {
-        EventType::MonitorDown => &[
+        EventType::MonitorDown | EventType::ServiceDown => &[
             variable("incident.cause", "Unexpected status 503"),
             variable("incident.started_at", "7 Dec 2026, 09:14 UTC"),
             variable("incident.duration", "12m"),
         ],
-        EventType::MonitorUp => &[
+        EventType::MonitorUp | EventType::ServiceUp => &[
             variable("incident.cause", "Unexpected status 503"),
             variable("incident.started_at", "7 Dec 2026, 09:14 UTC"),
             variable("incident.resolved_at", "7 Dec 2026, 09:26 UTC"),
@@ -46,9 +53,11 @@ pub fn variables(event: EventType) -> Vec<VariableDefinition> {
             variable("certificate.expires_at", "21 Dec 2026"),
             variable("certificate.days_left", "14"),
         ],
+        EventType::ServiceDegraded | EventType::ServiceAtRisk => &[],
     };
+    let subject: &[VariableDefinition] = if event.is_about_service() { &SERVICE } else { &MONITOR };
 
-    MONITOR.iter().chain(own).copied().collect()
+    subject.iter().chain(own).copied().collect()
 }
 
 /// What the variables read for one event, at `now`.
@@ -66,6 +75,18 @@ pub fn values(event: &RecordedEvent, now: Timestamp) -> BTreeMap<String, String>
 
     if let Some(id) = event.monitor_id {
         set("monitor.url", route!(monitors::show, id).unwrap_or_default());
+    }
+
+    if let Some(service) = &payload.service {
+        let cause = payload.incident.as_ref().and_then(|incident| incident.cause.clone());
+
+        set("service.name", service.name.clone());
+        set("service.cause", cause.unwrap_or_else(|| service.cause()));
+        set("service.affected", service.affected_names());
+
+        if let Some(id) = event.subject_id {
+            set("service.url", route!(services::show, id).unwrap_or_default());
+        }
     }
 
     if let Some(incident) = &payload.incident {

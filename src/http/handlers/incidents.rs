@@ -1,4 +1,4 @@
-use laravel::db::Builder;
+use laravel::db::{Builder, Condition};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -6,8 +6,15 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::actions::services;
-use crate::models::{AlertDelivery, ChannelKind, CheckResult, DeliveryKind, DeliveryStatus, Incident, Monitor, User};
+use crate::actions::incident_reports::can_close;
+use crate::actions::page_mails;
+use crate::actions::services::{self, ServiceRef};
+use crate::automations::events::EventType;
+use crate::http::handlers::monitors::readable_by;
+use crate::models::{
+    AffectedService, AlertDelivery, ChannelKind, CheckResult, DeliveryKind, DeliveryStatus, Incident, IncidentMessage,
+    Monitor, RecordedEvent, ReportedStatus, ServiceStatus, User,
+};
 
 /// How many incidents the list starts with, and how many each "show more" adds.
 const LISTED: u64 = 100;
@@ -29,6 +36,20 @@ enum Step {
         message: Option<String>,
         first: bool,
     },
+    /// Someone opened the incident themselves.
+    Reported {
+        at: Timestamp,
+        by: Option<String>,
+        status: ReportedStatus,
+    },
+    /// Something the team wrote about it.
+    Update {
+        at: Timestamp,
+        id: Uuid,
+        author: Option<String>,
+        body: String,
+        public: bool,
+    },
     Down {
         at: Timestamp,
         cause: Option<String>,
@@ -47,14 +68,34 @@ enum Step {
     Recovered {
         at: Timestamp,
     },
+    /// A monitor of the service went down, or came back.
+    Monitor {
+        at: Timestamp,
+        incident_id: Uuid,
+        name: String,
+        recovered: bool,
+        cause: Option<String>,
+    },
+    /// The incident started to drag another service along, or stopped doing so.
+    Affected {
+        at: Timestamp,
+        service: ServiceRef,
+        status: ServiceStatus,
+        ended: bool,
+    },
 }
 
 impl Step {
     fn at(&self) -> Timestamp {
         match self {
-            Step::FailedCheck { at, .. } | Step::Down { at, .. } | Step::Alert { at, .. } | Step::Recovered { at } => {
-                *at
-            }
+            Step::FailedCheck { at, .. }
+            | Step::Reported { at, .. }
+            | Step::Update { at, .. }
+            | Step::Down { at, .. }
+            | Step::Alert { at, .. }
+            | Step::Recovered { at }
+            | Step::Monitor { at, .. }
+            | Step::Affected { at, .. } => *at,
         }
     }
 }
@@ -74,7 +115,7 @@ impl IndexQuery {
     /// The incidents these filters leave, newest first.
     pub fn incidents(&self) -> Builder<Incident> {
         Incident::query()
-            .with(Incident::monitor)
+            .with((Incident::monitor, Incident::service))
             .filter(self.open.then(|| Incident::resolved_at.is_null()))
             .filter(self.monitor.map(|id| Incident::monitor_id.eq(id)))
             .filter(
@@ -85,9 +126,36 @@ impl IndexQuery {
             .order_by(Incident::id.desc())
     }
 
+    /// The same incidents without those that are listed under the service incident they are part of. Looking for one
+    /// monitor still finds them, and so does looking for open ones when the service itself recovered.
+    async fn listed(&self) -> laravel::Result<Builder<Incident>> {
+        let incidents = self.incidents();
+
+        if self.monitor.is_some() {
+            return Ok(incidents);
+        }
+
+        if !self.open {
+            return Ok(incidents.filter(Incident::parent_incident_id.is_null()));
+        }
+
+        Ok(incidents.filter(is_not_under(open_service_incidents().await?)))
+    }
+
     fn shown(&self) -> u64 {
         self.shown.unwrap_or(LISTED).clamp(LISTED, MOST_LISTED)
     }
+}
+
+async fn open_service_incidents() -> laravel::Result<Vec<Uuid>> {
+    Incident::query()
+        .filter(Incident::service_id.is_not_null() & Incident::resolved_at.is_null())
+        .pluck(Incident::id)
+        .await
+}
+
+fn is_not_under(parents: Vec<Uuid>) -> Condition {
+    Incident::parent_incident_id.is_null() | Incident::parent_incident_id.is_not_in(parents)
 }
 
 /// How far back the list reaches; without one it lists every incident still kept.
@@ -113,10 +181,10 @@ impl Period {
 
 pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
     let shown = query.shown();
-    let incidents = query.incidents().limit(shown).get().await?;
-    let total = query.incidents().count().await?;
+    let incidents = query.listed().await?.limit(shown).get().await?;
+    let total = query.listed().await?.count().await?;
     let open_count = Incident::query()
-        .filter(Incident::resolved_at.is_null())
+        .filter(Incident::resolved_at.is_null() & is_not_under(open_service_incidents().await?))
         .count()
         .await?;
     let monitors: Vec<Value> = Monitor::query()
@@ -128,7 +196,25 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
         .map(|monitor| json!({ "id": monitor.id, "name": monitor.name }))
         .collect();
 
-    let incidents: Vec<Value> = incidents.iter().map(summary).collect();
+    let ids: Vec<Uuid> = incidents.iter().map(|incident| incident.id).collect();
+    let parts = parts_of(&ids).await?;
+    let incidents: Vec<Value> = incidents
+        .iter()
+        .map(|incident| {
+            let mut monitors: Vec<&str> = parts
+                .iter()
+                .filter(|part| part.parent_incident_id == Some(incident.id))
+                .filter_map(|part| part.monitor.as_ref().map(|monitor| monitor.name.as_str()))
+                .collect();
+            monitors.sort_unstable();
+            monitors.dedup();
+
+            let mut summary = summary(incident);
+            summary["monitors"] = json!(monitors);
+
+            summary
+        })
+        .collect();
 
     Ok(inertia::render(
         "incidents/Index",
@@ -146,35 +232,198 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
 }
 
 pub async fn show(Authenticated(user): Authenticated<User>, mut incident: Incident) -> laravel::Result<Page> {
-    incident.load(Incident::monitor).await?;
+    incident.load((Incident::monitor, Incident::service)).await?;
 
     let margin = MARGIN_MINUTES.minutes();
     let until = incident.resolved_at.unwrap_or_else(|| laravel::now().timestamp());
-    let results = incident
-        .monitor
-        .check_results()
-        .filter(
-            CheckResult::checked_at.ge(incident.started_at.checked_sub(margin)?)
-                & CheckResult::checked_at.le(until.checked_add(margin)?),
-        )
-        .order_by(CheckResult::checked_at.desc())
-        .order_by(CheckResult::id.desc())
-        .limit(TIMELINE_RESULTS)
-        .get()
-        .await?;
+    let results = match incident.monitor.as_ref() {
+        Some(monitor) => {
+            monitor
+                .check_results()
+                .filter(
+                    CheckResult::checked_at.ge(incident.started_at.checked_sub(margin)?)
+                        & CheckResult::checked_at.le(until.checked_add(margin)?),
+                )
+                .order_by(CheckResult::checked_at.desc())
+                .order_by(CheckResult::id.desc())
+                .limit(TIMELINE_RESULTS)
+                .get()
+                .await?
+        }
+        None => Vec::new(),
+    };
+    let service = match incident.monitor_id {
+        Some(id) => services::by_monitor().await?.remove(&id),
+        None => None,
+    };
 
     Ok(inertia::render(
         "incidents/Show",
         props! {
             incident => summary(&incident),
-            service => services::by_monitor().await?.remove(&incident.monitor_id),
+            service,
+            parent => parent(&incident).await?,
+            affected => affected(&incident).await?,
             timeline => timeline(&incident, user.is_admin()).await?,
-            results,
+            results => readable_by(&user, results),
+            reach => match incident.service_id {
+                Some(id) => page_mails::reach_of(id).await?,
+                None => 0,
+            },
         },
     ))
 }
 
+/// The incidents of monitors that are part of these service incidents, oldest first.
+async fn parts_of(ids: &[Uuid]) -> laravel::Result<Vec<Incident>> {
+    Incident::query()
+        .with(Incident::monitor)
+        .filter(Incident::parent_incident_id.is_in(ids.to_vec()))
+        .order_by(Incident::started_at.asc())
+        .order_by(Incident::id.asc())
+        .get()
+        .await
+}
+
+/// The service incident this one is part of.
+async fn parent(incident: &Incident) -> laravel::Result<Option<Value>> {
+    let Some(id) = incident.parent_incident_id else {
+        return Ok(None);
+    };
+    let parent = Incident::query().with(Incident::service).find(id).await?;
+
+    Ok(parent.and_then(|parent| {
+        let service = parent.service.as_ref()?;
+
+        Some(json!({ "id": parent.id, "service": service.name }))
+    }))
+}
+
+async fn stretches(incident: &Incident) -> laravel::Result<Vec<AffectedService>> {
+    AffectedService::query()
+        .with(AffectedService::service)
+        .filter(AffectedService::incident_id.eq(incident.id))
+        .order_by(AffectedService::started_at.asc())
+        .order_by(AffectedService::id.asc())
+        .get()
+        .await
+}
+
+/// The services the incident dragged along, each once, with the worst it did to them.
+async fn affected(incident: &Incident) -> laravel::Result<Vec<Value>> {
+    let mut services: Vec<(ServiceRef, ServiceStatus)> = Vec::new();
+
+    for stretch in stretches(incident).await? {
+        match services
+            .iter_mut()
+            .find(|(service, _)| service.id == stretch.service_id)
+        {
+            Some((_, status)) => *status = stretch.status.max(*status),
+            None => services.push((reference(&stretch), stretch.status)),
+        }
+    }
+
+    Ok(services
+        .into_iter()
+        .map(|(service, status)| json!({ "id": service.id, "name": service.name, "status": status }))
+        .collect())
+}
+
+fn reference(stretch: &AffectedService) -> ServiceRef {
+    ServiceRef {
+        id: stretch.service.id,
+        name: stretch.service.name.clone(),
+    }
+}
+
+/// The story of a service incident: when the service went down and came back, which monitors did, and which other
+/// services it dragged along. A reopened incident went down more than once, so that comes from the events.
+async fn service_timeline(incident: &Incident) -> laravel::Result<Vec<Step>> {
+    let events = RecordedEvent::query()
+        .filter(RecordedEvent::incident_id.eq(incident.id))
+        .order_by(RecordedEvent::occurred_at.asc())
+        .order_by(RecordedEvent::id.asc())
+        .get()
+        .await?;
+    let mut steps: Vec<Step> = Vec::new();
+
+    if let Some(status) = incident.reported_as {
+        steps.push(Step::Reported {
+            at: incident.started_at,
+            by: incident.reported_by.clone(),
+            status,
+        });
+    }
+
+    let updates = incident
+        .messages()
+        .order_by(IncidentMessage::posted_at.asc())
+        .order_by(IncidentMessage::id.asc())
+        .get()
+        .await?;
+    steps.extend(updates.into_iter().map(|update| Step::Update {
+        at: update.posted_at,
+        id: update.id,
+        author: update.author,
+        body: update.body,
+        public: update.is_public,
+    }));
+
+    for part in parts_of(&[incident.id]).await? {
+        let Some(monitor) = part.monitor.as_ref() else {
+            continue;
+        };
+        let step = |at: Timestamp, recovered: bool| Step::Monitor {
+            at,
+            incident_id: part.id,
+            name: monitor.name.clone(),
+            recovered,
+            cause: part.cause.clone().filter(|_| !recovered),
+        };
+
+        steps.push(step(part.started_at, false));
+        steps.extend(part.resolved_at.map(|at| step(at, true)));
+    }
+
+    for event in events {
+        if event.kind == EventType::ServiceDown.name() && incident.reported_as.is_none() {
+            steps.push(Step::Down {
+                at: event.occurred_at,
+                cause: incident.cause.clone(),
+            });
+        } else if event.kind == EventType::ServiceUp.name() {
+            steps.push(Step::Recovered { at: event.occurred_at });
+        }
+    }
+
+    // A service that is only degraded has no event for this incident being over...
+    if incident.reported_as == Some(ReportedStatus::Degraded) {
+        steps.extend(incident.resolved_at.map(|at| Step::Recovered { at }));
+    }
+
+    for stretch in stretches(incident).await? {
+        let step = |at: Timestamp, ended: bool| Step::Affected {
+            at,
+            service: reference(&stretch),
+            status: stretch.status,
+            ended,
+        };
+
+        steps.push(step(stretch.started_at, false));
+        steps.extend(stretch.ended_at.map(|at| step(at, true)));
+    }
+
+    // Stable, so of what happened in the same moment the monitor comes first, then the service, then who it hit...
+    steps.sort_by_key(Step::at);
+
+    Ok(steps)
+}
+
 async fn timeline(incident: &Incident, with_errors: bool) -> laravel::Result<Vec<Step>> {
+    if incident.service_id.is_some() {
+        return service_timeline(incident).await;
+    }
+
     let mut steps: Vec<Step> = leading_failures(incident)
         .await?
         .into_iter()
@@ -219,8 +468,10 @@ async fn timeline(incident: &Incident, with_errors: bool) -> laravel::Result<Vec
 
 /// The failed checks that used up the retries, oldest first, without the last one: that check is the incident opening.
 async fn leading_failures(incident: &Incident) -> laravel::Result<Vec<CheckResult>> {
-    let before = incident
-        .monitor
+    let Some(monitor) = incident.monitor.as_ref() else {
+        return Ok(Vec::new());
+    };
+    let before = monitor
         .check_results()
         .filter(CheckResult::checked_at.le(incident.started_at));
     let last_passed_at = before
@@ -249,19 +500,21 @@ async fn leading_failures(incident: &Incident) -> laravel::Result<Vec<CheckResul
 }
 
 fn summary(incident: &Incident) -> Value {
-    let monitor: &Monitor = &incident.monitor;
-
     json!({
         "id": incident.id,
         "cause": incident.cause,
+        "reported_as": incident.reported_as,
+        "reported_by": incident.reported_by,
+        "can_close": incident.service.as_ref().is_some_and(|service| can_close(incident, service)),
         "started_at": incident.started_at,
         "resolved_at": incident.resolved_at,
-        "monitor": {
+        "monitor": incident.monitor.as_ref().map(|monitor| json!({
             "id": monitor.id,
             "name": monitor.name,
             "kind": monitor.probe.kind(),
             "target": monitor.probe.target(),
             "paused": monitor.paused,
-        },
+        })),
+        "service": incident.service.as_ref().map(|service| json!({ "id": service.id, "name": service.name })),
     })
 }

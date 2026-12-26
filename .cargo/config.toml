@@ -2,3 +2,8 @@ include = [{ path = "config.local.toml", optional = true }]
 
 [build]
 build-dir = "{cargo-cache-home}/build/laravel-rust"
+
+# A debug build of the framework's scheduler nearly fills a thread's default 2 MB stack by itself, and overflowing it
+# stops all checks. Only used by cargo: a release build stays far below the default.
+[env]
+RUST_MIN_STACK = "8388608"

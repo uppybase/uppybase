@@ -78,6 +78,14 @@ async fn a_service_is_created_read_changed_and_deleted_over_the_api(app: Applica
         .assert_ok()
         .assert_json_path("paused", false);
 
+    app.post(format!("{url}/mute")).token(&token).await.assert_ok();
+    assert!(Service::query().first_or_fail().await?.muted_at.is_some());
+    app.delete(format!("{url}/mute"))
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("muted_at", json!(null));
+
     app.delete(&url).token(&token).await.assert_no_content();
     app.assert_database_count("services", 0).await;
     app.assert_model_exists(&web_a).await;
@@ -104,6 +112,7 @@ async fn a_read_only_key_can_list_services_but_not_change_them(app: Application)
     app.put(&url).token(&token).json(body).await.assert_forbidden();
     app.delete(&url).token(&token).await.assert_forbidden();
     app.post(format!("{url}/pause")).token(&token).await.assert_forbidden();
+    app.post(format!("{url}/mute")).token(&token).await.assert_forbidden();
 
     app.assert_model_exists(&service).await;
 

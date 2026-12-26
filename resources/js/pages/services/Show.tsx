@@ -1,44 +1,56 @@
 import { Time } from '@/components/time';
 import { Head, Link } from '@inertiajs/react';
-import { ChevronLeft, Pencil, RefreshCw, TriangleAlert } from 'lucide-react';
+import { BellOff, ChevronLeft, Pencil, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
 import { LogSentence } from '@/components/log-entry';
+import { ReportIncidentDialog } from '@/components/incident-report';
 import { RowActions } from '@/components/row-actions';
 import { DeleteServiceDialog, ServiceMenuItems, checkNow } from '@/components/service-actions';
 import { RoleChain, RoleDetail, causeText, hasNoMargin } from '@/components/service-roles';
-import { ServiceStatusDot, ServiceStatusLabel } from '@/components/service-status';
+import { MutedLabel, ServiceStatusDot, ServiceStatusLabel } from '@/components/service-status';
 import { Stat } from '@/components/stat';
 import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
+import { formatDay, formatUptime } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import type { LogEntry } from '@/types';
 import type { ServiceNeighbour, ServiceSummary } from '@/types/services';
 
 interface OpenIncident {
     id: string;
-    monitor: string;
+    /** The monitor that is down, or null when a service is. */
+    monitor: string | null;
+    /** This service, or the one that drags it along. */
+    service: string | null;
+    cause: string | null;
     started_at: string;
 }
 
 interface Props {
     service: ServiceSummary;
-    /** The incidents still open on the service's monitors. */
+    /** What is going on here: its own incident, those that drag it along, and loose ones of its monitors. */
     incidents: OpenIncident[];
     /** `null` for viewers, who cannot read the log. */
     activity: LogEntry[] | null;
+    /** How many subscribers of status pages an email about the service would reach. */
+    reach: number;
 }
 
-export default function Show({ service, incidents, activity }: Props) {
+export default function Show({ service, incidents, activity, reach }: Props) {
     useLive(['service', 'incidents']);
     const [isDeleting, setIsDeleting] = useState(false);
+    const [isReporting, setIsReporting] = useState(false);
+    const isAsReported = service.reported_status !== null && service.reported_status === service.own_status;
     const cause = causeText(service);
     const working = service.roles.reduce((sum, role) => sum + role.working, 0);
     const total = service.roles.reduce((sum, role) => sum + role.total, 0);
     const healthyRoles = service.roles.filter((role) => role.status === 'up' || role.status === 'pending').length;
     const isAdmin = useIsAdmin();
+    // Before 30 days are measured, the figure is about less than it says.
+    const isNew = Date.now() - new Date(service.measured_since).getTime() < 30 * 24 * 60 * 60 * 1000;
     const url = `/services/${service.id}`;
     const withoutMargin = service.roles.filter(hasNoMargin);
 
@@ -58,6 +70,7 @@ export default function Show({ service, incidents, activity }: Props) {
                     <h1 className="text-2xl font-semibold tracking-tight">{service.name}</h1>
                     <div className="flex flex-wrap items-center gap-3">
                         <ServiceStatusLabel status={service.status} />
+                        {service.muted_at && <MutedLabel />}
                         {service.group && <span className="text-sm text-muted-foreground">{service.group}</span>}
                     </div>
                 </div>
@@ -72,8 +85,19 @@ export default function Show({ service, incidents, activity }: Props) {
                             </Link>
                         </Button>
                         <RowActions label={t('services.more', { name: service.name })}>
-                            <ServiceMenuItems service={service} onPage onDelete={() => setIsDeleting(true)} />
+                            <ServiceMenuItems
+                                service={service}
+                                onPage
+                                onReport={() => setIsReporting(true)}
+                                onDelete={() => setIsDeleting(true)}
+                            />
                         </RowActions>
+                        <ReportIncidentDialog
+                            service={service}
+                            reach={reach}
+                            open={isReporting}
+                            onOpenChange={setIsReporting}
+                        />
                         <DeleteServiceDialog service={service} open={isDeleting} onOpenChange={setIsDeleting} />
                     </div>
                 )}
@@ -95,12 +119,17 @@ export default function Show({ service, incidents, activity }: Props) {
                 ) : (
                     <>
                         {cause && <span className="font-medium text-foreground">{cause} </span>}
-                        {t(`services.explain.${service.status}`)}
+                        {t(isAsReported ? 'services.explain.reported' : `services.explain.${service.status}`)}
                     </>
                 )}
             </p>
 
-            <dl className="mt-6 grid gap-3 sm:grid-cols-3">
+            <dl className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <Stat
+                    label={t('services.stats.uptime')}
+                    value={formatUptime(service.uptime)}
+                    detail={isNew && t('services.stats.since', { date: formatDay(service.measured_since) })}
+                />
                 <Stat
                     label={t('services.stats.working')}
                     value={t('services.stats.workingValue', { working, total })}
@@ -111,6 +140,15 @@ export default function Show({ service, incidents, activity }: Props) {
                     value={t('services.stats.workingValue', { working: healthyRoles, total: service.roles.length })}
                 />
             </dl>
+
+            {service.muted_at && (
+                <p className="mt-4 flex items-start gap-2 rounded-xl border bg-card px-4 py-3 text-sm text-muted-foreground">
+                    <BellOff className="mt-0.5 size-4 shrink-0" />
+                    <span>
+                        {t('services.mutedSince')} <Time value={service.muted_at} />. {t('services.mutedExplain')}
+                    </span>
+                </p>
+            )}
 
             {withoutMargin.length > 0 && service.status !== 'down' && (
                 <p className="mt-4 flex items-start gap-2 rounded-xl border border-status-degraded/40 bg-status-degraded/10 px-4 py-3 text-sm">
@@ -140,8 +178,11 @@ export default function Show({ service, incidents, activity }: Props) {
                         {incidents.map((incident) => (
                             <li key={incident.id} className="flex flex-wrap items-baseline gap-x-3 px-5 py-3 text-sm">
                                 <Link href={`/incidents/${incident.id}`} className="font-medium hover:underline">
-                                    {incident.monitor}
+                                    {incident.monitor ?? incident.service}
                                 </Link>
+                                {incident.cause && (
+                                    <span className="min-w-0 truncate text-muted-foreground">{incident.cause}</span>
+                                )}
                                 <Time
                                     value={incident.started_at}
                                     format="relative"

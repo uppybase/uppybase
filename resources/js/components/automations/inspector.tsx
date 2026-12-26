@@ -13,7 +13,14 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { categoryOf, conditionChoices, nodeDescription, nodeTitle, type RemindConfig } from '@/lib/automations';
+import {
+    categoryOf,
+    conditionChoices,
+    isAboutService,
+    nodeDescription,
+    nodeTitle,
+    type RemindConfig,
+} from '@/lib/automations';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type {
@@ -118,6 +125,7 @@ export function Inspector({
                         options={options}
                         variables={variables}
                         samples={samples}
+                        triggerType={triggerType}
                         onChange={onChange}
                     />
                 </fieldset>
@@ -176,12 +184,14 @@ function NodeForm({
     options,
     variables,
     samples,
+    triggerType,
     onChange,
 }: {
     node: GraphNode;
     options: EditorOptions;
     variables: VariableDefinition[];
     samples: EditorOptions['samples'];
+    triggerType: TriggerType | null;
     onChange: (config: NodeConfigs[NodeType], key: string) => void;
 }) {
     const message = (config: { message: MessageOverride | null }) => (
@@ -199,14 +209,23 @@ function NodeForm({
         case 'trigger.monitor_down':
         case 'trigger.monitor_up':
         case 'trigger.certificate_expiring':
-        case 'trigger.certificate_renewed': {
+        case 'trigger.certificate_renewed':
+        case 'trigger.service_down':
+        case 'trigger.service_up':
+        case 'trigger.service_degraded':
+        case 'trigger.service_at_risk': {
             const config = node.config as NodeConfigs[TriggerType];
+            const isAboutServices = isAboutService(node.type);
 
             return (
-                <Section label={t('automations.inspector.scope')} hint={t('automations.inspector.scopeHint')}>
+                <Section
+                    label={t(isAboutServices ? 'automations.inspector.services' : 'automations.inspector.scope')}
+                    hint={t(isAboutServices ? 'automations.inspector.servicesHint' : 'automations.inspector.scopeHint')}
+                >
                     <ScopePicker
                         scope={config.scope}
                         options={options}
+                        isAboutServices={isAboutServices}
                         onChange={(scope) => onChange({ scope }, 'scope')}
                     />
                 </Section>
@@ -217,6 +236,7 @@ function NodeForm({
                 <ConditionBuilder
                     config={node.config as NodeConfigs['logic.condition']}
                     options={options}
+                    isAboutServices={isAboutService(triggerType)}
                     onChange={(config, key) => onChange(config, key)}
                 />
             );
@@ -290,6 +310,12 @@ function NodeForm({
                 </>
             );
         }
+        case 'action.notify_subscribers':
+            return (
+                <p className="rounded-lg bg-surface-raised px-3 py-2.5 text-sm text-muted-foreground">
+                    {t('automations.inspector.notifySubscribersHint')}
+                </p>
+            );
         case 'action.remind': {
             const config = node.config as RemindConfig;
             const setRemind = (next: RemindConfig, key: string) => onChange(next as NodeConfigs['action.remind'], key);
@@ -389,7 +415,16 @@ function Outcomes({ items }: { items: [string, string][] }) {
 // Conditions
 // ---------------------------------------------------------------------------------------------
 
-const fields: ConditionField[] = ['monitor', 'group', 'tag', 'environment', 'monitor_kind', 'down_for_seconds'];
+const fields: ConditionField[] = [
+    'monitor',
+    'group',
+    'tag',
+    'environment',
+    'service',
+    'monitor_kind',
+    'down_for_seconds',
+];
+const serviceFields: ConditionField[] = ['service', 'group', 'down_for_seconds'];
 
 function defaultRule(field: ConditionField): ConditionRule {
     return field === 'down_for_seconds' ? { field, operator: 'gte', value: 300 } : { field, operator: 'in', value: [] };
@@ -401,10 +436,12 @@ const selectClass =
 export function ConditionBuilder({
     config,
     options,
+    isAboutServices,
     onChange,
 }: {
     config: NodeConfigs['logic.condition'];
     options: EditorOptions;
+    isAboutServices: boolean;
     onChange: (config: NodeConfigs['logic.condition'], key: string) => void;
 }) {
     function update(index: number, rule: ConditionRule) {
@@ -447,7 +484,7 @@ export function ConditionBuilder({
                                     onChange={(field) => update(index, defaultRule(field))}
                                     aria-label={t('automations.condition.field')}
                                     className="flex-1"
-                                    options={fields.map((field) => ({
+                                    options={(isAboutServices ? serviceFields : fields).map((field) => ({
                                         value: field,
                                         label: t(`automations.condition.fields.${field}`),
                                     }))}
@@ -503,7 +540,13 @@ export function ConditionBuilder({
                     size="sm"
                     className="w-fit"
                     onClick={() =>
-                        onChange({ ...config, rules: [...config.rules, defaultRule('environment')] }, 'rules')
+                        onChange(
+                            {
+                                ...config,
+                                rules: [...config.rules, defaultRule(isAboutServices ? 'service' : 'environment')],
+                            },
+                            'rules',
+                        )
                     }
                 >
                     <Plus /> {t('automations.condition.add')}

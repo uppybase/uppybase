@@ -121,18 +121,36 @@ impl Transport for MailerSendTransport {
             fields.insert("reply_to".into(), named(reply_to));
         }
         insert_bodies(fields, email, "html", "text");
+        if !email.headers().is_empty() {
+            let headers: Vec<Value> = email
+                .headers()
+                .iter()
+                .map(|(name, value)| json!({ "name": name, "value": value }))
+                .collect();
+            fields.insert("headers".into(), headers.into());
+        }
 
-        let response = client::post("https://api.mailersend.com/v1/email")
-            .token(&self.key)
-            .json(body)
-            .timeout(10.seconds())
-            .await?;
+        let mut response = self.post(&body).await?;
+        // Only the larger plans take headers. The email matters more than they do, so it goes without.
+        if response.status().as_u16() == 422 && object(&mut body).remove("headers").is_some() {
+            response = self.post(&body).await?;
+        }
 
         // MailerSend answers 202 with an empty body and names the message in a header...
         let id = response.header("x-message-id").map(str::to_owned);
         accepted(response, "MailerSend", "message")?;
 
         Ok(id.map_or_else(SentMessage::default, SentMessage::new))
+    }
+}
+
+impl MailerSendTransport {
+    async fn post(&self, body: &Value) -> laravel::Result<Response> {
+        Ok(client::post("https://api.mailersend.com/v1/email")
+            .token(&self.key)
+            .json(body)
+            .timeout(10.seconds())
+            .await?)
     }
 }
 

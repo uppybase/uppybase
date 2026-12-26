@@ -6,7 +6,10 @@ use serde_json::json;
 
 use crate::actions::engine;
 use crate::config::proxies::Proxies;
-use crate::http::middleware::{HandleInertiaRequests, host_of, serve_custom_domains};
+use crate::http::middleware::{
+    HandleInertiaRequests, encrypt_history, host_of, pass_on_after_a_move, read_job_output, serve_custom_domains,
+    wait_out_a_copy,
+};
 use crate::models::User;
 use crate::routes;
 use crate::support::mailer::ConfigurableTransport;
@@ -38,16 +41,32 @@ pub fn configure() -> ApplicationBuilder {
             middleware
                 .remove::<TrustHosts>()
                 .remove::<SecurityHeaders>()
+                .prepend(pass_on_after_a_move)
+                // Before the framework reads the body, and for heartbeats that are passed on too.
+                .prepend(read_job_output)
                 .prepend(serve_custom_domains)
+                // Before anything that reads a table, the list of custom domains included.
+                .prepend(wait_out_a_copy)
                 .prepend(SecurityHeaders);
 
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests));
+                web.append(encrypt_history);
             });
         })
         .with_errors(|errors, _| {
             // A rejected form is flashed to the session as old input; these would sit there in plain text.
-            errors.dont_flash(["api_key", "s3_secret_access_key"]);
+            errors.dont_flash([
+                "api_key",
+                "s3_secret_access_key",
+                "webhook_url",
+                "url",
+                "bot_token",
+                "access_token",
+                "routing_key",
+                "user_key",
+                "config_key",
+            ]);
 
             // A wrong method is refused before any route matches, so an API client would otherwise get an HTML page.
             // Custom status page domains keep their plain 404s, which say nothing about what the app serves...

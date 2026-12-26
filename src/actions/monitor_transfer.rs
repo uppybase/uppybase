@@ -11,7 +11,7 @@ use crate::actions::monitors::{self, MonitorSettings};
 use crate::actions::services::{self, DependencySettings, MemberSettings, RoleSettings, ServiceSettings};
 use crate::actions::tags::TagChoice;
 use crate::models::{
-    HttpAuth, Impact, Monitor, NotificationChannel, Probe, ProbeKind, Requirement, RoleKind, Service,
+    HttpAuth, Impact, Monitor, NotificationChannel, Probe, ProbeKind, PushProbe, Requirement, RoleKind, Service,
     ServiceRoleMember, Tag, TagColor,
 };
 
@@ -104,6 +104,10 @@ pub struct ExportedMonitor {
     /// The channels alerted when not all of them are, by name.
     #[serde(default)]
     notification_channels: Vec<String>,
+    /// The token of a push monitor in another tool, so its jobs only need a new host. It is a secret, so an export of
+    /// this application never has it.
+    #[serde(default, skip_serializing)]
+    push_token: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -155,8 +159,12 @@ pub struct Review {
     pub secrets_left_out: bool,
     /// Channels the entry names that this installation does not have.
     pub unknown_channels: Vec<String>,
+    /// The URL its jobs call stays the same but for the host.
+    pub keeps_push_token: bool,
     #[serde(skip)]
     settings: Option<(MonitorSettings, bool)>,
+    #[serde(skip)]
+    push_token: Option<String>,
 }
 
 pub async fn export() -> laravel::Result<Export> {
@@ -196,6 +204,7 @@ pub async fn export() -> laravel::Result<Export> {
             group: monitor.group.as_ref().map(|group| group.name.clone()),
             environment: monitor.environment.as_ref().map(|environment| environment.name.clone()),
             alert_all_channels: monitor.alert_all_channels,
+            push_token: None,
             notification_channels: monitor
                 .notification_channels
                 .iter()
@@ -494,9 +503,16 @@ pub async fn review(entries: Vec<Entry>) -> laravel::Result<Vec<Review>> {
     let mut taken: Vec<(String, Probe)> = Monitor::all()
         .await?
         .into_iter()
-        .map(|monitor| (monitor.name.to_lowercase(), monitor.probe.without_secrets()))
+        .map(|monitor| (monitor.name.to_lowercase(), what_is_checked(&monitor.probe)))
         .collect();
 
+    let mut tokens: HashSet<String> = Monitor::query()
+        .filter(Monitor::push_token.is_not_null())
+        .get()
+        .await?
+        .into_iter()
+        .filter_map(|monitor| monitor.push_token)
+        .collect();
     let mut reviews = Vec::with_capacity(entries.len());
 
     for entry in entries {
@@ -518,7 +534,7 @@ pub async fn review(entries: Vec<Entry>) -> laravel::Result<Vec<Review>> {
         };
 
         let (probe, secrets_left_out) = without_empty_secrets(monitor.probe);
-        let identity = (monitor.name.trim().to_lowercase(), probe.without_secrets());
+        let identity = (monitor.name.trim().to_lowercase(), what_is_checked(&probe));
         let (known, unknown_channels): (Vec<String>, Vec<String>) = monitor
             .notification_channels
             .into_iter()
@@ -573,6 +589,11 @@ pub async fn review(entries: Vec<Entry>) -> laravel::Result<Vec<Review>> {
             Verdict::New
         };
 
+        let push_token = monitor
+            .push_token
+            .filter(|token| verdict == Verdict::New && settings.probe.kind() == ProbeKind::Push && is_usable(token))
+            .filter(|token| tokens.insert(token.clone()));
+
         reviews.push(Review {
             name: Some(settings.name.clone()),
             kind: Some(settings.probe.kind()),
@@ -581,6 +602,8 @@ pub async fn review(entries: Vec<Entry>) -> laravel::Result<Vec<Review>> {
             problem: None,
             secrets_left_out,
             unknown_channels,
+            keeps_push_token: push_token.is_some(),
+            push_token,
             settings: (verdict == Verdict::New).then_some((settings, monitor.paused)),
         });
     }
@@ -603,6 +626,13 @@ pub async fn import(entries: Vec<Entry>) -> laravel::Result<usize> {
             update!(monitor { paused: true }).await?;
         }
 
+        if review.push_token.is_some() {
+            update!(monitor {
+                push_token: review.push_token
+            })
+            .await?;
+        }
+
         imported += 1;
     }
 
@@ -619,9 +649,25 @@ impl Review {
             problem: Some(problem),
             secrets_left_out: false,
             unknown_channels: Vec::new(),
+            keeps_push_token: false,
+            push_token: None,
             settings: None,
         }
     }
+}
+
+/// What makes two monitors of the same name the same one. Nothing is checked for a push monitor, so when it expects its
+/// job does not set it apart.
+fn what_is_checked(probe: &Probe) -> Probe {
+    match probe {
+        Probe::Push(_) => Probe::Push(PushProbe::default()),
+        probe => probe.without_secrets(),
+    }
+}
+
+/// Whether a token is safe in a URL and too long to guess. Uptime Kuma's have 32 letters and digits, once 10.
+fn is_usable(token: &str) -> bool {
+    (10..=64).contains(&token.len()) && token.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
 // The limits the monitor form and the API put on these fields before the settings reach `MonitorSettings::problem`.

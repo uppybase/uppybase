@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use app::actions::services;
 use app::models::{
-    Announcement, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, MaintenanceWindow, Monitor,
-    MonitorEnvironment, MonitorGroup, NotificationChannel, Recurrence, Service, ServiceRole, ServiceRoleMember,
-    StatusPage, User,
+    Announcement, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, IncidentMessage, MaintenanceWindow,
+    Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, PageService, PageServiceRole, Recurrence, Service,
+    ServiceRole, ServiceRoleMember, StatusPage, User,
 };
 use laravel::http::client;
 use laravel::model::create;
@@ -344,6 +344,8 @@ async fn every_documented_guard_holds(app: Application) -> laravel::Result<()> {
         ("maintenance_window", UNKNOWN_ID.to_string()),
         ("announcement", UNKNOWN_ID.to_string()),
         ("service", UNKNOWN_ID.to_string()),
+        ("incident", UNKNOWN_ID.to_string()),
+        ("incident_message", UNKNOWN_ID.to_string()),
     ]);
 
     for ((method, path), operation) in operations(&document) {
@@ -438,7 +440,14 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
     let announcement = Announcement::factory().create().await?;
     // An example that names a monitor gets one that sits in no service yet...
     let free_monitor = Monitor::factory().create().await?.id.to_string();
+    let elsewhere = Service::factory().create().await?;
+    let incident = create!(Incident {
+        service_id: elsewhere.id,
+        started_at: laravel::now(),
+    })
+    .await?;
     let ids = BTreeMap::from([
+        ("incident", incident.id.to_string()),
         (
             "service",
             service_with(&Monitor::factory().create().await?).await?.id.to_string(),
@@ -466,7 +475,14 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
         let Some(body) = operation.get("requestBody") else {
             continue;
         };
-        let examples = resolve(&document, body)["content"]["application/json"]["examples"]
+        let content = &resolve(&document, body)["content"];
+
+        // What a job printed is plain text, for which any example will do.
+        if content.get("text/plain").is_some() {
+            continue;
+        }
+
+        let examples = content["application/json"]["examples"]
             .as_object()
             .unwrap_or_else(|| panic!("{method} {path} has no examples"))
             .clone();
@@ -481,6 +497,11 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
                 response.text()
             );
             tried += 1;
+
+            // An incident is history, which nobody can remove...
+            if path.ends_with("/incidents") {
+                continue;
+            }
 
             // Created examples are removed again, so examples that share a unique slug don't collide...
             if method == "POST" && response.status() == 201 {
@@ -519,6 +540,18 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
     .await?;
     let page = StatusPage::factory().create().await?;
     page.monitors().attach(&monitor).await?;
+    let on_page = service_with(&push).await?;
+    let placed = create!(PageService {
+        status_page_id: page.id,
+        service_id: on_page.id,
+        position: 0
+    })
+    .await?;
+    create!(PageServiceRole {
+        page_service_id: placed.id,
+        service_role_id: on_page.roles().first_or_fail().await?.id,
+    })
+    .await?;
     let channel = NotificationChannel::factory().create().await?;
 
     let shown = app
@@ -562,6 +595,24 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
     assert_matches(&document, "IncidentPage", &incidents);
     assert_matches(&document, "Incident", &incidents["data"][0]);
 
+    let of_service = create!(Incident {
+        service_id: on_page.id,
+        started_at: laravel::now(),
+    })
+    .await?;
+    create!(IncidentMessage {
+        incident_id: of_service.id,
+        body: "On it",
+        posted_at: laravel::now(),
+    })
+    .await?;
+    let updates = app
+        .get(format!("/api/v1/incidents/{}/updates", of_service.id))
+        .token(&token)
+        .await
+        .json();
+    assert_matches(&document, "IncidentUpdate", &updates[0]);
+
     let uptime = app
         .get(format!("/api/v1/monitors/{}/uptime", monitor.id))
         .token(&token)
@@ -576,6 +627,8 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
         .await
         .json();
     assert_matches(&document, "StatusPage", &shown);
+    assert_matches(&document, "PageService", &shown["services"][0]);
+    assert_matches(&document, "PageServiceRole", &shown["services"][0]["roles"][0]);
 
     let announcement = create!(Announcement::factory() { status_page: &page }).await?;
     let shown = app

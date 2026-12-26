@@ -1,0 +1,9 @@
+{#-
+    The frame of every email to visitors of a status page. It names the page and links to it, and leaves out the
+    installation behind it, which a page on its own domain does not show either. Pass `page` and `page_url`.
+-#}
+{% extends "mail.layout" %}
+
+{% block brand %}<a class="u-text" href="{{ page_url }}" target="_blank" style="color: #0b1020; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; line-height: 32px; text-decoration: none; word-break: break-word; overflow-wrap: anywhere;">{{ page }}</a>{% endblock %}
+
+{% block origin %}Sent by <a class="u-subtle u-link" href="{{ page_url }}" target="_blank" style="color: #7c88a6; text-decoration: underline;">{{ page }}</a>.<br>{% endblock %}
