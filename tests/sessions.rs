@@ -1,6 +1,9 @@
+use std::net::IpAddr;
+
 use app::http::middleware::host_of;
 use app::models::{StartPage, User};
 use laravel::model::create;
+use laravel::rate_limit::TooManyAttempts;
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -34,6 +37,33 @@ async fn a_wrong_password_is_rejected(app: Application) -> laravel::Result<()> {
         .await
         .assert_invalid(&["email"])
         .assert_guest();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn wrong_passwords_count_per_ipv6_network(app: Application) -> laravel::Result<()> {
+    let user = create!(User::factory() { password: "password" }).await?;
+    let log_in = |ip: &str, password: &'static str| {
+        app.post("/login")
+            .with_ip(ip.parse::<IpAddr>().unwrap())
+            .form([("email", user.email.as_str()), ("password", password)])
+    };
+
+    for host in 1..=5 {
+        log_in(&format!("2001:db8:0:1::{host}"), "wrong")
+            .await
+            .assert_invalid(&["email"]);
+    }
+
+    log_in("2001:db8:0:1:ffff::1", "password")
+        .await
+        .assert_status(429)
+        .assert_error::<TooManyAttempts>()
+        .assert_guest();
+    log_in("2001:db8:0:2::1", "password")
+        .await
+        .assert_authenticated_as(&user);
 
     Ok(())
 }

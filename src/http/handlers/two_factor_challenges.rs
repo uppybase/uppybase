@@ -64,7 +64,7 @@ pub async fn store(
         return Ok(redirect!(sessions::create));
     };
     let ip = challenge.request().ip();
-    let key = sessions::throttle_key(&pending.email, ip);
+    let key = sessions::throttle_key(&pending.email, &challenge.request().ip_network());
 
     rate_limit::check(&key, LOGIN_LIMIT).await??;
 

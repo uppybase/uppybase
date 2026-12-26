@@ -47,7 +47,7 @@ pub fn landing(user: &User) -> Redirect {
 
 pub async fn store(auth: Auth<User>, session: Session, login: ValidRequest<Login>) -> laravel::Result<Redirect> {
     let ip = login.request().ip();
-    let key = throttle_key(&login.email, ip);
+    let key = throttle_key(&login.email, &login.request().ip_network());
 
     rate_limit::check(&key, LOGIN_LIMIT).await??;
 
@@ -90,6 +90,7 @@ async fn record_failure(email: &str, ip: IpAddr) -> laravel::Result<()> {
     }
 }
 
-pub fn throttle_key(email: &str, ip: IpAddr) -> String {
-    format!("login:{email}|{ip}")
+/// Someone with IPv6 has a whole /64 of addresses to try from, so those count as one.
+pub fn throttle_key(email: &str, network: &str) -> String {
+    format!("login:{email}|{network}")
 }
