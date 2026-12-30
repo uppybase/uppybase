@@ -618,7 +618,10 @@ async fn seal_again(secrets: &Value) -> laravel::Result<()> {
 
     let mut kept: Vec<String> = Vec::new();
     for row in rows("mail_webhooks") {
-        let (id, secret) = (id(&row), crypt::encrypt(&row["secret"])?);
+        let (id, secret) = (
+            id(&row),
+            crypt::encrypt_string(row["secret"].as_str().unwrap_or_default())?,
+        );
         db::query!("UPDATE mail_webhooks SET secret = {secret} WHERE id = {id}::uuid")
             .update()
             .await?;

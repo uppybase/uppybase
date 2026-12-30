@@ -297,7 +297,7 @@ impl Mailable for AlertsPaused {
     }
 }
 
-/// Tells the admins a channel gave up on an alert after every attempt, and where the alert went instead.
+/// Tells the admins a channel gave up on an alert, and where the alert went instead.
 pub struct ChannelFailed {
     pub sender: Sender,
     pub channel: String,
@@ -336,7 +336,7 @@ impl Mailable for ChannelFailed {
             .message(MailKind::AdminNotice)
             .subject(format!("{} could not deliver an alert", self.channel))
             .text(format!(
-                "The channel {} on uppybase at {} could not deliver an alert after every attempt: {}\n\n\
+                "The channel {} on uppybase at {} could not deliver an alert: {}\n\n\
                  {}\n\n\
                  This is the only email about this channel for the next hour. Check its settings, \
                  or choose a backup channel, here:\n\

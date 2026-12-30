@@ -325,6 +325,8 @@ export interface Channel {
     /** How often one alert is tried before it counts as failed, 1 to 5. */
     retry_attempts: number;
     backup_channel_id: string | null;
+    /** Alerts by email with no backup outside email. */
+    needs_backup: boolean;
 }
 
 /** The flat shape the channel form sends; fields that don't apply to the chosen kind stay empty. */

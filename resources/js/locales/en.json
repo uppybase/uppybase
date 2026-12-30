@@ -879,7 +879,9 @@
         },
         "cancel": "Cancel",
         "noLimit": "No limit",
-        "noLimitHint": "Every alert is sent, however many there are."
+        "noLimitHint": "Every alert is sent, however many there are.",
+        "needsBackup": "No way around mail",
+        "needsBackupHint": "When mail does not work, these alerts go nowhere else. Edit the channel and choose a backup that is not email."
     },
     "statusPages": {
         "title": "Status pages",
@@ -2236,6 +2238,11 @@
         "services": {
             "title": "Services",
             "all": "All services"
+        },
+        "backupHint": {
+            "one": "When mail does not work, alerts to {name} have nowhere else to go.",
+            "other": "When mail does not work, alerts to {count} email channels have nowhere else to go.",
+            "action": "Choose a backup channel"
         }
     },
     "transfer": {
