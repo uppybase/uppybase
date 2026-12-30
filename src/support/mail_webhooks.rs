@@ -24,7 +24,7 @@ pub const SIGNATURE_HEADERS: [&str; 4] = [
 ];
 
 /// MailerSend signs its test messages with this, for everyone the same and published in its documentation.
-const MAILERSEND_TEST_SECRET: &str = "test_Am3L1GuOIc4blLUuHqAPxxwkZaJyEk8G";
+pub const MAILERSEND_TEST_SECRET: &str = "test_Am3L1GuOIc4blLUuHqAPxxwkZaJyEk8G";
 /// How far off the clock of a signature may be, so an old webhook cannot be sent again.
 const TOLERANCE_SECONDS: i64 = 300;
 const LONGEST_REASON: usize = 500;
@@ -53,11 +53,12 @@ pub struct MailNews {
 
 /// The provider a webhook address belongs to.
 pub fn provider(name: &str) -> Option<MailProvider> {
-    match name {
-        "shipmail" => Some(MailProvider::Shipmail),
-        "mailersend" => Some(MailProvider::Mailersend),
-        _ => None,
-    }
+    PROVIDERS.into_iter().find(|provider| self::name(*provider) == name)
+}
+
+/// What a provider is called in its webhook address.
+pub fn name(provider: MailProvider) -> String {
+    format!("{provider:?}").to_lowercase()
 }
 
 /// Whether a webhook only tries out the address. The secret it is signed with is public, so it proves nothing and must

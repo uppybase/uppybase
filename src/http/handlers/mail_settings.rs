@@ -4,8 +4,10 @@ use serde_json::{Value, json};
 
 use crate::actions::mail_settings::{self as mail_actions, Delivery, MailChoices};
 use crate::config::mail::Encryption;
+use crate::http::handlers::mail_webhook_receipts;
 use crate::http::toast;
-use crate::models::{MailConfig, MailProvider, MailSettings, MailgunRegion};
+use crate::models::{MailConfig, MailProvider, MailSettings, MailWebhook, MailgunRegion};
+use crate::support::mail_webhooks;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -38,7 +40,29 @@ pub struct MailForm {
 }
 
 pub async fn edit() -> laravel::Result<Page> {
-    Ok(inertia::render("settings/Mail", form_props().await?))
+    let mut props = form_props().await?;
+    props.insert("webhooks", webhooks().await?);
+
+    Ok(inertia::render("settings/Mail", props))
+}
+
+/// The providers that can say what became of an email, and whether they do so here.
+async fn webhooks() -> laravel::Result<Vec<Value>> {
+    let stored = MailWebhook::query().get().await?;
+
+    mail_webhooks::PROVIDERS
+        .into_iter()
+        .map(|provider| {
+            let webhook = stored.iter().find(|webhook| webhook.provider == provider);
+
+            Ok(json!({
+                "provider": provider,
+                "address": route!(mail_webhook_receipts::store, mail_webhooks::name(provider))?,
+                "is_connected": webhook.is_some(),
+                "last_received_at": webhook.and_then(|webhook| webhook.last_received_at),
+            }))
+        })
+        .collect()
 }
 
 /// What the mail form starts from: the stored settings, or the sender `.env` names.

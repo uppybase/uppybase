@@ -1,7 +1,7 @@
 use app::jobs::{RecordMailNews, SendAlert};
 use app::models::{
     AlertDelivery, ChannelConfig, DeliveryKind, DeliveryStatus, Incident, LogEntry, MailConfig, MailKind, MailMessage,
-    MailProvider, MailSettings, MailStatus, MailWebhook, Monitor, NotificationChannel,
+    MailProvider, MailSettings, MailStatus, MailWebhook, Monitor, NotificationChannel, User,
 };
 use app::support::mail_webhooks::{MailNews, Named};
 use hmac::{Hmac, KeyInit, Mac};
@@ -321,6 +321,47 @@ async fn an_alert_that_bounced_goes_to_the_backup_once(app: Application) -> lara
             });
         }
     }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_admin_connects_a_provider_and_the_secret_stays_on_the_server(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let viewer = User::factory().viewer().create().await?;
+    let set = async |user: &User, provider: &str, secret: &str| {
+        app.put(format!("/settings/mail/webhooks/{provider}"))
+            .acting_as(user)
+            .json(json!({ "signing_secret": secret }))
+            .await
+    };
+
+    set(&viewer, "shipmail", "whsec_first").await.assert_forbidden();
+    set(&admin, "resend", "whsec_first").await.assert_not_found();
+    set(&admin, "mailersend", "test_Am3L1GuOIc4blLUuHqAPxxwkZaJyEk8G")
+        .await
+        .assert_unprocessable();
+    set(&admin, "shipmail", "whsec_first")
+        .await
+        .assert_redirect_to("/settings/mail");
+    set(&admin, "shipmail", "whsec_second")
+        .await
+        .assert_redirect_to("/settings/mail");
+
+    let stored = MailWebhook::of(MailProvider::Shipmail).await?.unwrap();
+    assert_eq!(&*stored.secret, "whsec_second");
+    let page = app.get("/settings/mail").acting_as(&admin).await;
+    page.assert_dont_see("whsec_second");
+    page.assert_inertia()
+        .equals("webhooks.0.provider", "shipmail")
+        .equals("webhooks.0.is_connected", true)
+        .equals("webhooks.1.is_connected", false);
+
+    app.delete("/settings/mail/webhooks/shipmail")
+        .acting_as(&admin)
+        .await
+        .assert_redirect_to("/settings/mail");
+    assert!(MailWebhook::of(MailProvider::Shipmail).await?.is_none());
 
     Ok(())
 }

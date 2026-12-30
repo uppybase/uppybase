@@ -741,7 +741,9 @@
         "incident_closed": "Incident at {name} closed",
         "incident_goes_on": "The monitors of {name} say it is down, so the incident goes on until they recover",
         "incident_update_posted": "Update posted",
-        "incident_update_deleted": "Update deleted"
+        "incident_update_deleted": "Update deleted",
+        "mail_webhook_saved": "Delivery reports connected",
+        "mail_webhook_removed": "Delivery reports disconnected"
     },
     "notifications": {
         "title": "Channels",
@@ -1942,14 +1944,17 @@
             "resend": "Resend",
             "postmark": "Postmark",
             "mailersend": "MailerSend",
-            "mailgun": "Mailgun"
+            "mailgun": "Mailgun",
+            "shipmail": "Shipmail",
+            "log": "Log file"
         },
         "providerDescription": {
             "smtp": "Your own mail server",
             "resend": "API key",
             "postmark": "Server API token",
             "mailersend": "API token",
-            "mailgun": "API key and domain"
+            "mailgun": "API key and domain",
+            "shipmail": "API key"
         },
         "form": {
             "provider": "Provider",
@@ -1967,13 +1972,15 @@
                 "resend": "API key",
                 "postmark": "Server API token",
                 "mailersend": "API token",
-                "mailgun": "Sending API key"
+                "mailgun": "Sending API key",
+                "shipmail": "API key"
             },
             "apiKeyHint": {
                 "resend": "Create one under API Keys in Resend, with sending access.",
                 "postmark": "Found under API Tokens on your Postmark server.",
                 "mailersend": "Create one for your domain in MailerSend, with sending access.",
-                "mailgun": "Create one under Sending keys for your domain in Mailgun."
+                "mailgun": "Create one under Sending keys for your domain in Mailgun.",
+                "shipmail": "Create one in Shipmail with permission to send. The sender below has to be exactly the one set up there."
             },
             "domain": "Sending domain",
             "domainHint": "The domain as Mailgun lists it.",
@@ -1982,7 +1989,10 @@
             "senderDescription": "Who every email comes from. Most providers only send from a domain you have verified with them.",
             "fromAddress": "From address",
             "fromName": "From name",
-            "save": "Save"
+            "save": "Save",
+            "testKey": "This is a test key. Shipmail accepts the emails and delivers none of them, alerts included.",
+            "replyTo": "Reply to",
+            "replyToHint": "Where answers go. Leave blank to have them go to the from address."
         },
         "test": {
             "title": "Send a test email",
@@ -1997,6 +2007,89 @@
             "confirmDescription": "The stored credentials are deleted and mail follows .env again (MAIL_MAILER={mailer}). This cannot be undone.",
             "confirm": "Remove",
             "cancel": "Cancel"
+        },
+        "webhooks": {
+            "title": "Delivery reports",
+            "description": "Without these, the mail log ends at the moment {provider} takes an email. With them it also shows what arrived and what bounced, and an alert that bounces goes to the backup channel.",
+            "connected": "Connected",
+            "lastReceived": "Last report {time}",
+            "noneReceived": "No report received yet",
+            "address": "1. Add a webhook in {provider} with this address",
+            "copyAddress": "Copy the webhook address",
+            "events": "2. Choose these events",
+            "secret": "3. Paste its signing secret here",
+            "secretHint": "It proves a report comes from {provider}. It is stored encrypted and never shown again.",
+            "keepSecret": "One is stored. Fill in another to replace it.",
+            "save": "Connect",
+            "replace": "Replace",
+            "remove": "Disconnect"
+        },
+        "log": {
+            "title": "Mail log",
+            "description": "Every email this installation sent, and what became of it. What an email said is not kept.",
+            "filters": {
+                "label": "Filter the mail log",
+                "status": "Status",
+                "allStatuses": "All statuses",
+                "kind": "Kind",
+                "allKinds": "All kinds",
+                "search": "Search by address",
+                "clear": "Clear"
+            },
+            "status": {
+                "sending": "Sending",
+                "retrying": "Trying again",
+                "failed": "Failed",
+                "suppressed": "Blocked",
+                "sent": "Sent",
+                "delayed": "Delayed",
+                "delivered": "Delivered",
+                "bounced": "Bounced",
+                "complained": "Reported as spam"
+            },
+            "meaning": {
+                "sending": "Handed to {provider}, which has not answered yet.",
+                "retrying": "It did not go out yet. Another attempt follows.",
+                "failed": "It did not go out and is not tried again.",
+                "suppressed": "{provider} sends nothing to this address, because it bounced or complained before.",
+                "sent": "{provider} took it. Whether it arrived is not known.",
+                "delayed": "The mail server of the recipient does not take it yet. {provider} keeps trying.",
+                "delivered": "The mail server of the recipient took it. It can still be in the spam folder.",
+                "bounced": "The mail server of the recipient refused it.",
+                "complained": "The recipient reported it as spam."
+            },
+            "kind": {
+                "alert": "Alert",
+                "page_news": "Status page news",
+                "subscription_confirmation": "Subscription confirmation",
+                "password_reset": "Password reset",
+                "invitation": "Invitation",
+                "admin_notice": "Notice to admins",
+                "test": "Test"
+            },
+            "details": {
+                "show": "Details",
+                "provider": "Provider",
+                "providerId": "Id at the provider",
+                "reference": "Reference",
+                "attempts": "Attempts",
+                "created": "First attempt",
+                "lastAttempt": "Last attempt",
+                "sent": "Sent",
+                "delivered": "Delivered",
+                "failed": "Failed",
+                "error": "Error",
+                "incident": "Open the incident"
+            },
+            "forgotten": "Address removed",
+            "empty": {
+                "title": "No emails yet",
+                "description": "Emails show up here from the moment they are sent.",
+                "filtered": "Nothing matches these filters."
+            },
+            "newer": "Newer",
+            "older": "Older",
+            "retention": "Emails are kept in this log for {days} days."
         }
     },
     "settings": {
@@ -2012,7 +2105,8 @@
         "security": "Security",
         "done": "Done",
         "import": "Import & export",
-        "move": "Move server"
+        "move": "Move server",
+        "mailLog": "Mail log"
     },
     "onboarding": {
         "title": "Getting started",

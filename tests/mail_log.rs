@@ -463,3 +463,46 @@ async fn answers_go_to_the_address_in_the_settings(app: Application) -> laravel:
 
     Ok(())
 }
+
+#[laravel::test]
+async fn admins_find_an_email_by_its_address_its_status_and_its_kind(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let viewer = User::factory().viewer().create().await?;
+    for (recipient, status, kind) in [
+        ("ops@example.com", MailStatus::Bounced, MailKind::Alert),
+        ("ann@example.com", MailStatus::Sent, MailKind::PageNews),
+    ] {
+        create!(MailMessage {
+            kind,
+            provider: MailProvider::Shipmail,
+            recipient: Some(recipient.to_owned()),
+            subject: "Website is down",
+            status,
+            attempts: 1,
+            created_at: laravel::now(),
+            last_attempt_at: laravel::now(),
+        })
+        .await?;
+    }
+
+    app.get("/settings/mail-log")
+        .acting_as(&viewer)
+        .await
+        .assert_forbidden();
+    for (query, count) in [
+        ("", 2),
+        ("?search=OPS", 1),
+        ("?status=sent", 1),
+        ("?kind=alert", 1),
+        ("?kind=alert&status=sent", 0),
+    ] {
+        app.get(format!("/settings/mail-log{query}"))
+            .acting_as(&admin)
+            .await
+            .assert_inertia()
+            .component("settings/MailLog")
+            .has_count("messages.data", count);
+    }
+
+    Ok(())
+}
