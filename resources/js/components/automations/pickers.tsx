@@ -55,7 +55,11 @@ export function ChoiceList({
                     />
                 </div>
             )}
-            <ul role="group" aria-label={label} className="grid max-h-60 gap-0.5 overflow-y-auto rounded-md border p-1">
+            <ul
+                role="group"
+                aria-label={label}
+                className="relative grid max-h-60 gap-0.5 overflow-y-auto rounded-md border p-1"
+            >
                 {visible.map((choice) => {
                     const isSelected = selected.includes(choice.id);
 

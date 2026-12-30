@@ -124,7 +124,8 @@ export function MonitorChecklist({ monitors, selected, onChange }: Props) {
                     </span>
                 )}
             </div>
-            <div className="grid max-h-96 grid-cols-1 gap-4 overflow-y-auto rounded-md border p-1">
+            {/* Relative, or the hidden inputs of the checkboxes make the whole page as long as the list. */}
+            <div className="relative grid max-h-96 grid-cols-1 gap-4 overflow-y-auto rounded-md border p-1">
                 {listed.length === 0 ? (
                     <p className="px-2 py-2 text-sm text-muted-foreground">{t('monitors.noMatch')}</p>
                 ) : (

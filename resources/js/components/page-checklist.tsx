@@ -21,9 +21,13 @@ interface Props {
 /** Status pages to tick one by one, or everything a search finds at once. */
 export function PageChecklist({ pages, selected, onChange }: Props) {
     const [query, setQuery] = useState('');
+    const [pickedAtFirst] = useState(() => new Set(selected));
     const picked = new Set(selected);
     const isSearching = query.trim() !== '';
-    const listed = pages.filter((page) => matchesWords(query, [page.name, page.slug, page.custom_domain]));
+    const listed = pages
+        .filter((page) => matchesWords(query, [page.name, page.slug, page.custom_domain]))
+        // What was picked beforehand comes first, so it can be checked without going through the whole list.
+        .sort((a, b) => Number(pickedAtFirst.has(b.id)) - Number(pickedAtFirst.has(a.id)));
     const isAllSelected = listed.every((page) => picked.has(page.id));
 
     function toggle(ids: string[], checked: boolean) {
@@ -63,7 +67,8 @@ export function PageChecklist({ pages, selected, onChange }: Props) {
                     )}
                 </div>
             )}
-            <div className="max-h-96 overflow-y-auto rounded-md border p-1">
+            {/* Relative, or the hidden inputs of the checkboxes make the whole page as long as the list. */}
+            <div className="relative max-h-96 overflow-y-auto rounded-md border p-1">
                 {listed.length === 0 ? (
                     <p className="px-2 py-2 text-sm text-muted-foreground">{t('statusPages.shared.form.noMatch')}</p>
                 ) : (

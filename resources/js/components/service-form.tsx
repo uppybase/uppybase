@@ -383,7 +383,7 @@ function RoleCard({ index, role, kinds, monitors, errors, onChange, onRemove }: 
                 </div>
                 <div
                     aria-invalid={Boolean(errors[`roles.${index}.monitors`])}
-                    className="max-h-64 overflow-y-auto rounded-md border p-1"
+                    className="relative max-h-64 overflow-y-auto rounded-md border p-1"
                 >
                     {listed.length === 0 && (
                         <p className="px-2 py-2 text-sm text-muted-foreground">

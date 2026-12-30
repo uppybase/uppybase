@@ -189,7 +189,7 @@ export default function Show({
                             />
                         )}
                     </h1>
-                    <p className="mt-1 flex min-w-0 items-center gap-1.5 font-mono text-sm text-muted-foreground">
+                    <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 font-mono text-sm text-muted-foreground sm:flex-nowrap">
                         {monitor.service && (
                             <>
                                 <Link
@@ -215,7 +215,7 @@ export default function Show({
                                     <FolderClosed className="size-3.5 shrink-0 text-muted-foreground" />
                                     <span className="truncate">{monitor.group.name}</span>
                                 </Link>
-                                <span aria-hidden className="text-subtle">
+                                <span aria-hidden className="text-subtle max-sm:hidden">
                                     ·
                                 </span>
                             </>
@@ -816,7 +816,7 @@ function Details({ monitor, settings }: { monitor: MonitorSummary; settings: Mon
     return (
         <section className="rounded-xl border bg-card">
             <h2 className="border-b px-5 py-3 text-sm font-semibold">{t('monitors.show.details.title')}</h2>
-            <dl className="grid gap-2.5 px-5 py-4 text-sm">
+            <dl className="grid grid-cols-1 gap-2.5 px-5 py-4 text-sm">
                 <Detail label={t('monitors.show.details.kind')}>{t(`monitors.kind.${monitor.kind}`)}</Detail>
                 {monitor.target && (
                     <Detail label={t('monitors.show.details.target')}>
