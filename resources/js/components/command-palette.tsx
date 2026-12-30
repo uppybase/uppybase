@@ -1,50 +1,35 @@
 import { router, usePage } from '@inertiajs/react';
 import { Command } from 'cmdk';
 import {
-    Activity,
+    ArrowRight,
     FolderClosed,
     Layers,
+    LoaderCircle,
     LogOut,
     Monitor,
     Moon,
+    PanelTop,
     Pause,
     Pencil,
     Play,
     Plus,
     Search,
     Sun,
+    Tag,
     type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 
 import { filterHref } from '@/components/monitor-filters';
 import { ServiceStatusDot } from '@/components/service-status';
-import { StatusDot } from '@/components/status-dot';
+import { StatusDot, statusLabel } from '@/components/status-dot';
 import { useIsAdmin } from '@/hooks/use-is-admin';
+import { useServerSearch } from '@/hooks/use-server-search';
 import { useTheme } from '@/hooks/use-theme';
 import { t } from '@/lib/i18n';
-import type { MonitorKind, MonitorStatus } from '@/types';
-import type { ServiceStatus } from '@/types/services';
-import type { Tag } from '@/types/tags';
-
-interface PaletteMonitor {
-    id: string;
-    name: string;
-    kind: MonitorKind;
-    target: string | null;
-    status: MonitorStatus;
-    paused: boolean;
-    tags: Tag[];
-    group: string | null;
-    environment: string | null;
-}
-
-interface PaletteService {
-    id: string;
-    name: string;
-    status: ServiceStatus;
-    group: string | null;
-}
+import { pages } from '@/lib/navigation';
+import { matchesWords } from '@/lib/search';
+import { cn } from '@/lib/utils';
 
 interface PageProps {
     monitor?: { id?: string; name?: string; paused?: boolean };
@@ -54,65 +39,210 @@ interface PageProps {
 
 export function CommandPalette() {
     const [open, setOpen] = useState(false);
-    const [monitors, setMonitors] = useState<PaletteMonitor[]>([]);
-    const [services, setServices] = useState<PaletteService[]>([]);
+    const [term, setTerm] = useState('');
+    // What the person moved to; until they do, the first item is the one Enter opens, whenever it arrives.
+    const [chosen, setChosen] = useState<string | null>(null);
+    const [hasMoved, setHasMoved] = useState(false);
     const [shortcut] = useState(() =>
         typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘K' : 'Ctrl K',
     );
     const { props } = usePage<PageProps>();
     const { choose } = useTheme();
     const isAdmin = useIsAdmin();
+    const { found, isPending, hasFailed } = useServerSearch(term, open);
 
     useEffect(() => {
-        function toggle(event: KeyboardEvent) {
+        function onKeyDown(event: KeyboardEvent) {
             if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
+                setTerm('');
+                setHasMoved(false);
                 setOpen((current) => !current);
             }
         }
 
-        document.addEventListener('keydown', toggle);
+        document.addEventListener('keydown', onKeyDown);
 
-        return () => document.removeEventListener('keydown', toggle);
+        return () => document.removeEventListener('keydown', onKeyDown);
     }, []);
 
-    useEffect(() => {
-        if (!open) {
-            return;
-        }
-
-        const request = new AbortController();
-
-        fetch('/command-palette', { headers: { Accept: 'application/json' }, signal: request.signal })
-            .then((response) => (response.ok ? (response.json() as Promise<PaletteMonitor[]>) : []))
-            .then(setMonitors)
-            .catch(() => undefined);
-        fetch('/command-palette/services', { headers: { Accept: 'application/json' }, signal: request.signal })
-            .then((response) => (response.ok ? (response.json() as Promise<PaletteService[]>) : []))
-            .then(setServices)
-            .catch(() => undefined);
-
-        return () => request.abort();
-    }, [open]);
-
-    function run(action: () => void) {
-        setOpen(false);
-        action();
+    function toggle(next: boolean) {
+        setOpen(next);
+        search('');
     }
 
-    const groups = distinct(monitors.map((monitor) => monitor.group));
-    const environments = distinct(monitors.map((monitor) => monitor.environment));
+    function search(next: string) {
+        setTerm(next);
+        setHasMoved(false);
+    }
+
+    function run(action: () => void) {
+        toggle(false);
+        action();
+    }
 
     const current =
         props.monitor?.id && props.monitor.name
             ? { id: props.monitor.id, name: props.monitor.name, paused: props.monitor.paused ?? props.paused ?? false }
             : null;
 
+    const visit = (href: string) => () => router.visit(href);
+    const isSearching = term.trim() !== '';
+    const ofCurrent: Section = {
+        heading: t('palette.current'),
+        items:
+            isAdmin && current
+                ? [
+                      {
+                          value: 'edit',
+                          label: t('palette.edit', { name: current.name }),
+                          mark: <Mark icon={Pencil} />,
+                          onSelect: visit(`/monitors/${current.id}/edit`),
+                      },
+                      {
+                          value: 'pause',
+                          label: t(current.paused ? 'palette.resume' : 'palette.pause', { name: current.name }),
+                          mark: <Mark icon={current.paused ? Play : Pause} />,
+                          onSelect: () =>
+                              router.visit(`/monitors/${current.id}/pause`, {
+                                  method: current.paused ? 'delete' : 'post',
+                                  preserveScroll: true,
+                              }),
+                      },
+                  ].filter((item) => matchesWords(term, [item.label]))
+                : [],
+    };
+    const sections: Section[] = [
+        // Someone who searches is more likely after another monitor.
+        ...(isSearching ? [] : [ofCurrent]),
+        {
+            heading: t('palette.monitors'),
+            items: found.monitors.map((monitor) => ({
+                value: `monitor ${monitor.id}`,
+                label: monitor.name,
+                mark: (
+                    <>
+                        <StatusDot status={monitor.status} still className="mx-1" />
+                        <span className="sr-only">{statusLabel(monitor.status)}</span>
+                    </>
+                ),
+                aside: monitor.group,
+                detail: <span className="font-mono">{monitor.target ?? t(`monitors.kind.${monitor.kind}`)}</span>,
+                // Up is what one expects; anything else is worth more than a colour.
+                note: monitor.status === 'up' ? null : statusLabel(monitor.status),
+                onSelect: visit(`/monitors/${monitor.id}`),
+            })),
+            more: found.monitors_total - found.monitors.length,
+        },
+        ...(isSearching ? [ofCurrent] : []),
+        {
+            heading: t('palette.services'),
+            items: found.services.map((service) => ({
+                value: `service ${service.id}`,
+                label: service.name,
+                mark: <ServiceStatusDot status={service.status} className="mx-1" />,
+                aside: service.group,
+                detail: t(`services.status.${service.status}`),
+                onSelect: visit(`/services/${service.id}`),
+            })),
+        },
+        {
+            heading: t('palette.statusPages'),
+            items: found.status_pages.map((page) => ({
+                value: `status page ${page.id}`,
+                label: page.name,
+                mark: <Mark icon={PanelTop} />,
+                aside: page.published ? null : t('statusPages.draft'),
+                detail: <span className="font-mono">{page.custom_domain ?? `/status/${page.slug}`}</span>,
+                onSelect: visit(`/status-pages/${page.id}/edit`),
+            })),
+        },
+        {
+            heading: t('palette.filters'),
+            items: [
+                ...found.groups.map((name) => ({
+                    value: `group ${name}`,
+                    label: t('palette.group', { name }),
+                    mark: <Mark icon={FolderClosed} />,
+                    onSelect: visit(filterHref({ group: name })),
+                })),
+                ...found.environments.map((name) => ({
+                    value: `environment ${name}`,
+                    label: t('palette.environment', { name }),
+                    mark: <Mark icon={Layers} />,
+                    onSelect: visit(filterHref({ environment: name })),
+                })),
+                ...found.tags.map((name) => ({
+                    value: `tag ${name}`,
+                    label: t('palette.tag', { name }),
+                    mark: <Mark icon={Tag} />,
+                    onSelect: visit(filterHref({ tag: name })),
+                })),
+            ],
+        },
+        {
+            heading: t('palette.pages'),
+            items: pages
+                .filter((page) => isAdmin || !page.adminOnly)
+                // The settings only join in once someone looks for them.
+                .filter((page) => isSearching || !page.href.startsWith('/settings'))
+                .filter((page) => matchesWords(term, [page.label, page.within]))
+                .map((page) => ({
+                    value: `page ${page.href}`,
+                    label: page.label,
+                    mark: <Mark icon={ArrowRight} />,
+                    detail: page.within,
+                    onSelect: visit(page.href),
+                })),
+        },
+        {
+            heading: t('palette.actions'),
+            items: [
+                ...(isAdmin
+                    ? [
+                          {
+                              value: 'new monitor',
+                              label: t('palette.newMonitor'),
+                              mark: <Mark icon={Plus} />,
+                              onSelect: visit('/monitors/create'),
+                          },
+                      ]
+                    : []),
+                {
+                    value: 'logout',
+                    label: t('palette.logout'),
+                    mark: <Mark icon={LogOut} />,
+                    onSelect: () => router.post('/logout'),
+                },
+            ].filter((item) => matchesWords(term, [item.label])),
+        },
+        {
+            heading: t('palette.theme'),
+            items: (
+                [
+                    ['light', Sun],
+                    ['dark', Moon],
+                    ['system', Monitor],
+                ] as const
+            )
+                .map(([theme, icon]) => ({
+                    value: `theme ${theme}`,
+                    label: t(`theme.${theme}`),
+                    mark: <Mark icon={icon} />,
+                    onSelect: () => choose(theme),
+                }))
+                .filter((item) => matchesWords(term, [item.label, t('palette.theme')])),
+        },
+    ];
+    const shown = sections.filter((section) => section.items.length > 0);
+    const values = shown.flatMap((section) => section.items.map((item) => item.value));
+    const selected = hasMoved && chosen !== null && values.includes(chosen) ? chosen : (values[0] ?? '');
+
     return (
         <>
             <button
                 type="button"
-                onClick={() => setOpen(true)}
+                onClick={() => toggle(true)}
                 className="flex h-8 items-center gap-2 rounded-md border bg-background px-2.5 text-sm text-muted-foreground transition-colors outline-none hover:border-border-strong hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
                 <Search className="size-4" />
@@ -124,180 +254,114 @@ export function CommandPalette() {
 
             <Command.Dialog
                 open={open}
-                onOpenChange={setOpen}
+                onOpenChange={toggle}
                 label={t('palette.open')}
+                shouldFilter={false}
+                value={selected}
+                onValueChange={setChosen}
+                onKeyDown={(event) => {
+                    if (movingKeys.includes(event.key) || (event.ctrlKey && 'njpk'.includes(event.key))) {
+                        setHasMoved(true);
+                    }
+                }}
                 overlayClassName="fixed inset-0 z-50 bg-black/60 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0"
                 contentClassName="fixed top-[18vh] left-1/2 z-50 w-full max-w-[calc(100%-2rem)] -translate-x-1/2 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-2xl outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-xl"
             >
                 <div className="flex items-center gap-2 border-b px-4">
                     <Search className="size-4 shrink-0 text-muted-foreground" />
                     <Command.Input
+                        value={term}
+                        onValueChange={search}
                         placeholder={t('palette.placeholder')}
                         className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                     />
+                    <LoaderCircle
+                        aria-hidden
+                        className={cn(
+                            'size-4 shrink-0 text-subtle opacity-0 motion-safe:animate-spin',
+                            // Only on a slow connection: a quick answer should not flicker.
+                            isPending && 'opacity-100 transition-opacity delay-300',
+                        )}
+                    />
                 </div>
 
-                <Command.List className="max-h-[min(24rem,60vh)] overflow-y-auto p-2">
-                    <Command.Empty className="py-8 text-center text-sm text-muted-foreground">
-                        {t('palette.empty')}
-                    </Command.Empty>
-
-                    {isAdmin && current && (
-                        <Group heading={t('palette.current')}>
-                            <Item
-                                icon={Pencil}
-                                onSelect={() => run(() => router.visit(`/monitors/${current.id}/edit`))}
-                            >
-                                {t('palette.edit', { name: current.name })}
-                            </Item>
-                            <Item
-                                icon={current.paused ? Play : Pause}
-                                onSelect={() =>
-                                    run(() =>
-                                        router.visit(`/monitors/${current.id}/pause`, {
-                                            method: current.paused ? 'delete' : 'post',
-                                            preserveScroll: true,
-                                        }),
-                                    )
-                                }
-                            >
-                                {t(current.paused ? 'palette.resume' : 'palette.pause', { name: current.name })}
-                            </Item>
-                        </Group>
-                    )}
-
-                    {monitors.length > 0 && (
-                        <Group heading={t('palette.monitors')}>
-                            {monitors.map((monitor, index) => (
+                <Command.List
+                    onPointerMove={() => setHasMoved(true)}
+                    className="max-h-[min(24rem,60vh)] overflow-y-auto p-2"
+                >
+                    {shown.map(({ heading, items, more = 0 }) => (
+                        <Command.Group
+                            key={heading}
+                            heading={heading}
+                            className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-subtle"
+                        >
+                            {items.map((item) => (
                                 <Command.Item
-                                    key={monitor.id}
-                                    value={`${monitor.name} ${monitor.target ?? ''} ${monitor.group ?? ''} ${monitor.environment ?? ''} ${monitor.tags.map((tag) => tag.name).join(' ')} ${index}`}
-                                    onSelect={() => run(() => router.visit(`/monitors/${monitor.id}`))}
+                                    key={item.value}
+                                    value={item.value}
+                                    onSelect={() => run(item.onSelect)}
                                     className={itemClass}
                                 >
-                                    <StatusDot
-                                        status={monitor.paused ? 'paused' : monitor.status}
-                                        still
-                                        className="mx-1"
-                                    />
-                                    <span className="truncate">{monitor.name}</span>
-                                    {monitor.group && (
+                                    {item.mark}
+                                    <span className="truncate">{item.label}</span>
+                                    {item.aside && (
                                         <span className="shrink-[99] truncate text-xs text-muted-foreground">
-                                            {monitor.group}
+                                            {item.aside}
                                         </span>
                                     )}
-                                    <span className="ml-auto truncate pl-4 font-mono text-xs text-muted-foreground">
-                                        {monitor.target ?? t(`monitors.kind.${monitor.kind}`)}
-                                    </span>
-                                </Command.Item>
-                            ))}
-                        </Group>
-                    )}
-
-                    {services.length > 0 && (
-                        <Group heading={t('palette.services')}>
-                            {services.map((service, index) => (
-                                <Command.Item
-                                    key={service.id}
-                                    value={`${service.name} ${service.group ?? ''} service ${index}`}
-                                    onSelect={() => run(() => router.visit(`/services/${service.id}`))}
-                                    className={itemClass}
-                                >
-                                    <ServiceStatusDot status={service.status} className="mx-1" />
-                                    <span className="truncate">{service.name}</span>
-                                    {service.group && (
-                                        <span className="shrink-[99] truncate text-xs text-muted-foreground">
-                                            {service.group}
+                                    {item.detail && (
+                                        <span className="ml-auto shrink-[9] truncate pl-4 text-xs text-muted-foreground">
+                                            {item.detail}
                                         </span>
                                     )}
-                                    <span className="ml-auto truncate pl-4 text-xs text-muted-foreground">
-                                        {t(`services.status.${service.status}`)}
-                                    </span>
+                                    {item.note && (
+                                        <span aria-hidden className="shrink-0 text-xs text-muted-foreground">
+                                            {item.note}
+                                        </span>
+                                    )}
                                 </Command.Item>
                             ))}
-                        </Group>
-                    )}
-
-                    {groups.length + environments.length > 0 && (
-                        <Group heading={t('palette.filters')}>
-                            {groups.map((name) => (
-                                <Item
-                                    key={`group-${name}`}
-                                    icon={FolderClosed}
-                                    onSelect={() => run(() => router.visit(filterHref({ group: name })))}
-                                >
-                                    {t('palette.group', { name })}
-                                </Item>
-                            ))}
-                            {environments.map((name) => (
-                                <Item
-                                    key={`environment-${name}`}
-                                    icon={Layers}
-                                    onSelect={() => run(() => router.visit(filterHref({ environment: name })))}
-                                >
-                                    {t('palette.environment', { name })}
-                                </Item>
-                            ))}
-                        </Group>
-                    )}
-
-                    <Group heading={t('palette.actions')}>
-                        {isAdmin && (
-                            <Item icon={Plus} onSelect={() => run(() => router.visit('/monitors/create'))}>
-                                {t('palette.newMonitor')}
-                            </Item>
-                        )}
-                        <Item icon={Activity} onSelect={() => run(() => router.visit('/monitors'))}>
-                            {t('palette.goToMonitors')}
-                        </Item>
-                        <Item icon={LogOut} onSelect={() => run(() => router.post('/logout'))}>
-                            {t('palette.logout')}
-                        </Item>
-                    </Group>
-
-                    <Group heading={t('palette.theme')}>
-                        <Item icon={Sun} onSelect={() => run(() => choose('light'))}>
-                            {t('theme.light')}
-                        </Item>
-                        <Item icon={Moon} onSelect={() => run(() => choose('dark'))}>
-                            {t('theme.dark')}
-                        </Item>
-                        <Item icon={Monitor} onSelect={() => run(() => choose('system'))}>
-                            {t('theme.system')}
-                        </Item>
-                    </Group>
+                            {more > 0 && !isPending && (
+                                <p className="px-2 py-1.5 text-xs text-subtle">{t('palette.more', { count: more })}</p>
+                            )}
+                        </Command.Group>
+                    ))}
                 </Command.List>
+                {(hasFailed || shown.length === 0) && (
+                    <p role="status" className="px-4 pt-2 pb-6 text-center text-sm text-muted-foreground">
+                        {t(hasFailed ? 'palette.failed' : isPending ? 'palette.searching' : 'palette.empty')}
+                    </p>
+                )}
             </Command.Dialog>
         </>
     );
 }
 
-/** Every name once, in the order people read them. */
-function distinct(names: (string | null)[]): string[] {
-    return [...new Set(names.filter((name): name is string => name !== null))].sort((a, b) =>
-        a.localeCompare(b, undefined, { sensitivity: 'base' }),
-    );
+const movingKeys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+
+interface Item {
+    /** Unique in the palette. */
+    value: string;
+    label: string;
+    /** The icon or status in front. */
+    mark: ReactNode;
+    /** Small print beside the name, which gives way first when there is no room. */
+    aside?: string | null;
+    detail?: ReactNode;
+    note?: string | null;
+    onSelect: () => void;
+}
+
+interface Section {
+    heading: string;
+    items: Item[];
+    /** How many match beyond those listed. */
+    more?: number;
 }
 
 const itemClass =
-    'flex cursor-default items-center gap-2 rounded-md px-2 py-2 text-sm outline-none select-none data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground';
+    'flex cursor-default items-center gap-2 rounded-md px-2 py-2 text-sm outline-none select-none data-[selected=true]:bg-brand-soft';
 
-function Group({ heading, children }: { heading: string; children: ReactNode }) {
-    return (
-        <Command.Group
-            heading={heading}
-            className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-subtle"
-        >
-            {children}
-        </Command.Group>
-    );
-}
-
-function Item({ icon: Icon, onSelect, children }: { icon: LucideIcon; onSelect: () => void; children: ReactNode }) {
-    return (
-        <Command.Item onSelect={onSelect} className={itemClass}>
-            <Icon className="size-4 text-muted-foreground" />
-            {children}
-        </Command.Item>
-    );
+function Mark({ icon: Icon }: { icon: LucideIcon }) {
+    return <Icon className="size-4 shrink-0 text-muted-foreground" />;
 }

@@ -16,7 +16,7 @@ async fn viewers_can_look_but_not_change(app: Application) -> laravel::Result<()
         .assert_inertia()
         .equals("auth.user.role", "viewer");
     app.get(&monitor_url).acting_as(&viewer).await.assert_ok();
-    app.get("/command-palette").acting_as(&viewer).await.assert_ok();
+    app.get("/command-palette/results").acting_as(&viewer).await.assert_ok();
     app.get("/settings/api-keys").acting_as(&viewer).await.assert_ok();
 
     for url in [

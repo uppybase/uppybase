@@ -619,14 +619,15 @@ async fn the_dashboard_and_the_command_palette_know_the_services(app: Applicatio
         .equals("services.1.name", "Search")
         .equals("services.1.status", "degraded");
 
-    app.get("/command-palette/services")
+    app.get("/command-palette/results?search=s")
         .acting_as(&viewer)
         .await
         .assert_ok()
-        .assert_json_count(3)
-        .assert_json_path("0.name", "Blog")
-        .assert_json_path("0.status", "up")
-        .assert_json_path("2.status", "down");
+        .assert_json_missing_path("services.2")
+        .assert_json_path("services.0.name", "Search")
+        .assert_json_path("services.0.status", "degraded")
+        .assert_json_path("services.1.name", "Shop")
+        .assert_json_path("services.1.status", "down");
 
     app.get("/monitors")
         .acting_as(&viewer)

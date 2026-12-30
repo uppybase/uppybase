@@ -563,7 +563,10 @@
             "environment": "Environment",
             "allGroups": "All groups",
             "allEnvironments": "All environments",
-            "clear": "Clear filters"
+            "clear": "Clear filters",
+            "search": "Search…",
+            "noMatch": "Nothing found.",
+            "more": "{count} more. Keep typing to find them."
         },
         "checklist": {
             "selectGroup": "Select all",
@@ -642,22 +645,27 @@
     },
     "palette": {
         "open": "Search",
-        "placeholder": "Search monitors and actions…",
+        "placeholder": "Search monitors, services, pages and actions…",
         "empty": "Nothing found.",
+        "searching": "Searching…",
+        "failed": "The search did not get through. Check your connection and type again.",
+        "more": "{count} more. Keep typing to find them.",
         "monitors": "Monitors",
         "filters": "Filters",
         "group": "Show group {name}",
         "environment": "Show environment {name}",
+        "tag": "Show tag {name}",
         "actions": "Actions",
         "current": "This monitor",
         "theme": "Theme",
         "newMonitor": "New monitor",
-        "goToMonitors": "Go to monitors",
         "edit": "Edit {name}",
         "pause": "Pause {name}",
         "resume": "Resume {name}",
         "logout": "Log out",
-        "services": "Services"
+        "services": "Services",
+        "statusPages": "Status pages",
+        "pages": "Go to"
     },
     "toasts": {
         "monitor_created": "{name} created",
@@ -759,6 +767,9 @@
         "sendTest": "Send test",
         "edit": "Edit",
         "disabled": "Disabled",
+        "search": "Search channels",
+        "noMatch": "No channel matches.",
+        "showAll": "Show all channels",
         "empty": {
             "title": "No channels yet",
             "description": "Add a channel to hear about downtime in Slack, Teams, Discord, Telegram and other chat apps, as a push notification, by email or through a webhook."
@@ -899,6 +910,11 @@
         "view": "View page",
         "edit": "Edit",
         "draft": "Draft",
+        "search": "Search status pages",
+        "onlyProblems": "Only with an outage",
+        "onlyPublished": "Only published",
+        "noMatch": "No status page matches.",
+        "showAll": "Show all status pages",
         "monitor": "{count} monitor",
         "monitors": "{count} monitors",
         "service": "{count} service",
@@ -1322,7 +1338,10 @@
             "supporting": "degraded without it",
             "because": "because of",
             "needs": "needs {names}"
-        }
+        },
+        "search": "Search services",
+        "noMatch": "No service matches.",
+        "showAll": "Show all services"
     },
     "status": {
         "overall": {
@@ -1801,6 +1820,9 @@
         "title": "Tags",
         "description": "Tags group monitors on the overview. Renaming or recoloring a tag changes it on every monitor that wears it.",
         "new": "New tag",
+        "search": "Search tags",
+        "noMatch": "No tag matches.",
+        "showAll": "Show all tags",
         "edit": "Edit",
         "delete": "Delete",
         "cancel": "Cancel",
@@ -1839,6 +1861,9 @@
         "title": "Groups",
         "description": "A group holds everything of one customer, project or product. A monitor belongs to at most one group, and the overview shows a section for each.",
         "new": "New group",
+        "search": "Search groups",
+        "noMatch": "No group matches.",
+        "showAll": "Show all groups",
         "edit": "Rename",
         "delete": "Delete",
         "cancel": "Cancel",
@@ -2156,7 +2181,8 @@
         "empty": {
             "title": "No incidents",
             "description": "Downtime shows up here from the moment a monitor or a service goes down.",
-            "open": "Nothing is down right now."
+            "open": "Nothing is down right now.",
+            "filtered": "No incident matches these filters."
         },
         "columns": {
             "monitor": "Monitor or service",
@@ -2171,7 +2197,10 @@
             "monitor": "Monitor",
             "allMonitors": "All monitors",
             "period": "Period",
-            "allTime": "All time"
+            "allTime": "All time",
+            "tag": "Tag",
+            "allTags": "All tags",
+            "clear": "Clear filters"
         },
         "periods": {
             "7d": "Last 7 days",
@@ -2306,7 +2335,8 @@
             "action": "Close incident",
             "title": "Close this incident?",
             "description": "The service goes back to what its monitors say, and the public updates leave the status pages. If the monitors say it is down, the incident goes on until they recover."
-        }
+        },
+        "unknownMonitor": "Deleted monitor"
     },
     "dashboard": {
         "title": "Dashboard",
@@ -2316,12 +2346,36 @@
             "uptimeMonth": "Uptime 30 days",
             "response": "Avg response 24h"
         },
+        "outage": {
+            "title": "{count} monitors are down",
+            "groups": {
+                "one": "1 group affected",
+                "other": "{count} groups affected"
+            },
+            "statusPages": {
+                "none": "No public status page shows an outage",
+                "one": "1 public status page shows an outage",
+                "other": "{count} public status pages show an outage"
+            },
+            "shared": "What most of them have in common",
+            "sharedHint": "More of these are down than of the rest. That tells where to look first, not what the cause is.",
+            "nothingShared": "No tag, environment, group or service stands out among them.",
+            "kinds": {
+                "tag": "Tag",
+                "environment": "Environment",
+                "group": "Group",
+                "service": "Service"
+            },
+            "downOf": "{down} of {total} down"
+        },
         "attention": {
             "title": "Needs attention",
             "none": "All monitors are up.",
             "down": "Down for {duration}",
             "degraded": "Responding slowly",
-            "more": "{count} more"
+            "all": "Show all:",
+            "allDown": "{count} down",
+            "allDegraded": "{count} responding slowly"
         },
         "events": {
             "title": "Last 24 hours",
@@ -2345,7 +2399,8 @@
         },
         "services": {
             "title": "Services",
-            "all": "All services"
+            "all": "All services",
+            "more": "All {count} services with a problem"
         },
         "backupHint": {
             "one": "When mail does not work, alerts to {name} have nowhere else to go.",
