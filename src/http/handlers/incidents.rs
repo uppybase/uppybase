@@ -13,7 +13,7 @@ use crate::automations::events::EventType;
 use crate::http::handlers::monitors::readable_by;
 use crate::models::{
     AffectedService, AlertDelivery, ChannelKind, CheckResult, DeliveryKind, DeliveryStatus, Incident, IncidentMessage,
-    Monitor, RecordedEvent, ReportedStatus, ServiceStatus, User,
+    Monitor, MonitorEnvironment, MonitorGroup, RecordedEvent, ReportedStatus, Service, ServiceStatus, Tag, User,
 };
 
 /// How many incidents the list starts with, and how many each "show more" adds.
@@ -106,24 +106,102 @@ pub struct IndexQuery {
     #[default]
     open: bool,
     monitor: Option<Uuid>,
+    /// The names of what the monitors of the incidents are in or wear, as in the monitor overview.
+    group: Option<String>,
+    tag: Option<String>,
+    environment: Option<String>,
     period: Option<Period>,
     /// How many to list, once someone asked for more than the first lot.
     shown: Option<u64>,
 }
 
+/// The query with its names looked up. One that no longer exists filters nothing, as in the monitor overview.
+pub struct Filters {
+    open: bool,
+    monitor: Option<Uuid>,
+    group: Option<MonitorGroup>,
+    tag: Option<Tag>,
+    environment: Option<MonitorEnvironment>,
+    period: Option<Period>,
+}
+
 impl IndexQuery {
+    pub async fn filters(&self) -> laravel::Result<Filters> {
+        Ok(Filters {
+            open: self.open,
+            monitor: self.monitor,
+            group: match &self.group {
+                Some(name) => MonitorGroup::first_where(MonitorGroup::name.eq(name)).await?,
+                None => None,
+            },
+            tag: match &self.tag {
+                Some(name) => Tag::first_where(Tag::name.eq(name)).await?,
+                None => None,
+            },
+            environment: match &self.environment {
+                Some(name) => MonitorEnvironment::first_where(MonitorEnvironment::name.eq(name)).await?,
+                None => None,
+            },
+            period: self.period,
+        })
+    }
+
+    fn shown(&self) -> u64 {
+        self.shown.unwrap_or(LISTED).clamp(LISTED, MOST_LISTED)
+    }
+}
+
+impl Filters {
     /// The incidents these filters leave, newest first.
     pub fn incidents(&self) -> Builder<Incident> {
         Incident::query()
             .with((Incident::monitor, Incident::service))
             .filter(self.open.then(|| Incident::resolved_at.is_null()))
             .filter(self.monitor.map(|id| Incident::monitor_id.eq(id)))
+            .filter(self.is_about_these_monitors())
             .filter(
                 self.period
                     .map(|period| Incident::started_at.ge(laravel::now().minus(period.days().days()).timestamp())),
             )
             .order_by(Incident::started_at.desc())
             .order_by(Incident::id.desc())
+    }
+
+    /// Whether an incident is about a monitor in the group, with the tag and in the environment. A service incident
+    /// is when such a monitor is part of it, or when only a group is asked for and the service itself is in it.
+    fn is_about_these_monitors(&self) -> Option<Condition> {
+        if self.group.is_none() && self.tag.is_none() && self.environment.is_none() {
+            return None;
+        }
+
+        let monitors = Monitor::query()
+            .filter(self.group.as_ref().map(|group| Monitor::group_id.eq(group.id)))
+            .filter(
+                self.tag
+                    .as_ref()
+                    .map(|tag| Monitor::tags.exists_where(Tag::id.eq(tag.id))),
+            )
+            .filter(
+                self.environment
+                    .as_ref()
+                    .map(|environment| Monitor::environment_id.eq(environment.id)),
+            )
+            .select_column(Monitor::id);
+        let parts = Incident::query()
+            .filter(Incident::parent_incident_id.is_not_null() & Incident::monitor_id.is_in(monitors.clone()))
+            .select_column(Incident::parent_incident_id);
+        let is_about_them = Incident::monitor_id.is_in(monitors) | Incident::id.is_in(parts);
+
+        Some(match &self.group {
+            Some(group) if self.tag.is_none() && self.environment.is_none() => {
+                let services = Service::query()
+                    .filter(Service::group_id.eq(group.id))
+                    .select_column(Service::id);
+
+                is_about_them | Incident::service_id.is_in(services)
+            }
+            _ => is_about_them,
+        })
     }
 
     /// The same incidents without those that are listed under the service incident they are part of. Looking for one
@@ -142,8 +220,17 @@ impl IndexQuery {
         Ok(incidents.filter(is_not_under(open_service_incidents().await?)))
     }
 
-    fn shown(&self) -> u64 {
-        self.shown.unwrap_or(LISTED).clamp(LISTED, MOST_LISTED)
+    /// How many unresolved incidents the other filters leave.
+    async fn open_count(&self) -> laravel::Result<u64> {
+        let open = Filters {
+            open: true,
+            group: self.group.clone(),
+            tag: self.tag.clone(),
+            environment: self.environment.clone(),
+            ..*self
+        };
+
+        open.listed().await?.count().await
     }
 }
 
@@ -181,20 +268,14 @@ impl Period {
 
 pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
     let shown = query.shown();
-    let incidents = query.listed().await?.limit(shown).get().await?;
-    let total = query.listed().await?.count().await?;
-    let open_count = Incident::query()
-        .filter(Incident::resolved_at.is_null() & is_not_under(open_service_incidents().await?))
-        .count()
-        .await?;
-    let monitors: Vec<Value> = Monitor::query()
-        .order_by(Monitor::name.asc())
-        .order_by(Monitor::id.asc())
-        .get()
-        .await?
-        .iter()
-        .map(|monitor| json!({ "id": monitor.id, "name": monitor.name }))
-        .collect();
+    let filters = query.filters().await?;
+    let incidents = filters.listed().await?.limit(shown).get().await?;
+    let total = filters.listed().await?.count().await?;
+    let open_count = filters.open_count().await?;
+    let monitor = match filters.monitor {
+        Some(id) => Some(json!({ "id": id, "name": Monitor::find(id).await?.map(|monitor| monitor.name) })),
+        None => None,
+    };
 
     let ids: Vec<Uuid> = incidents.iter().map(|incident| incident.id).collect();
     let parts = parts_of(&ids).await?;
@@ -220,11 +301,27 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
         "incidents/Index",
         props! {
             incidents,
-            open => query.open,
+            open => filters.open,
             openCount => open_count,
-            monitors,
-            monitor => query.monitor,
-            period => query.period,
+            hasMonitors => inertia::lazy(async || Monitor::query().exists().await),
+            monitor,
+            groups => inertia::lazy(async || {
+                MonitorGroup::query().has(MonitorGroup::monitors).order_by(MonitorGroup::name.asc()).pluck(MonitorGroup::name).await
+            }),
+            group => filters.group.map(|group| group.name),
+            tags => inertia::lazy(async || {
+                Tag::query().has(Tag::monitors).order_by(Tag::name.asc()).pluck(Tag::name).await
+            }),
+            tag => filters.tag.map(|tag| tag.name),
+            environments => inertia::lazy(async || {
+                MonitorEnvironment::query()
+                    .has(MonitorEnvironment::monitors)
+                    .order_by(MonitorEnvironment::name.asc())
+                    .pluck(MonitorEnvironment::name)
+                    .await
+            }),
+            environment => filters.environment.map(|environment| environment.name),
+            period => filters.period,
             total,
             more => (total > shown && shown < MOST_LISTED).then(|| shown + LISTED),
         },
