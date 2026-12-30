@@ -1,13 +1,14 @@
 use app::actions::probes::Outcome;
-use app::actions::{installation, monitors, page_outages, service_incidents, services};
+use app::actions::{installation, maintenance, monitors, page_outages, service_incidents, services};
 use app::automations::catalog::NodeKind;
 use app::automations::matching;
 use app::automations::{flows, runtime};
 use app::mail::PageNews;
 use app::models::{
-    Flow, FlowRun, FlowRunStep, Impact, LogEntry, MailSettings, Monitor, MonitorStatus, NotificationChannel,
-    PageMailDelivery, PageOutage, PageService, PageSubscriber, RecordedEvent, Requirement, RunMode, Service,
-    ServiceDependency, ServiceRole, ServiceRoleMember, StatusPage, StepStatus,
+    Flow, FlowRun, FlowRunStep, Impact, Label, LogEntry, MailSettings, MaintenanceWindow, Monitor, MonitorStatus,
+    NotificationChannel, PageMailDelivery, PageOutage, PageOutageItem, PageService, PageSubscriber, RecordedEvent,
+    Requirement, RunMode, Selector, Service, ServiceDependency, ServiceRole, ServiceRoleMember, StatusPage, StepStatus,
+    Tag,
 };
 use laravel::mail::{self, MailFake, Mailable};
 use laravel::model::{create, update};
@@ -505,6 +506,41 @@ async fn what_a_job_reports_stays_with_the_team(app: Application) -> laravel::Re
             assert!(!text.contains(hidden), "{hidden} is in: {text}");
         }
     }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_outage_during_someones_deploy_reads_only_what_it_is_about(_app: Application) -> laravel::Result<()> {
+    let page = automatic_page("shop").await?;
+    let deployed = shown_monitor(&page, "Deployed").await?;
+    let broken = shown_monitor(&page, "Broken").await?;
+    let elsewhere = automatic_page("elsewhere").await?;
+    let tag = Tag::factory().create().await?;
+    deployed.tags().attach(&tag).await?;
+    create!(MaintenanceWindow::factory() {
+        all_monitors: false,
+        selector: Some(Selector {
+            tags: Some(vec![Label { id: tag.id, name: tag.name.clone() }]),
+            ..Selector::default()
+        }),
+    })
+    .await?;
+    update!(Monitor::query() { status: MonitorStatus::Down }).await?;
+
+    let maintenance = maintenance::current_for(&[broken.id]).await?;
+    assert_eq!(maintenance.monitor_ids(), Some(Vec::new()));
+    let ids = |pages: Vec<StatusPage>| pages.iter().map(|page| page.id).collect::<Vec<_>>();
+    assert_eq!(ids(page_outages::covering(&[deployed.id]).await?), [page.id]);
+    assert!(page_outages::open(&[deployed.id]).await?.is_empty());
+    assert_eq!(ids(page_outages::open(&[broken.id, deployed.id]).await?), [page.id]);
+
+    let items = PageOutageItem::query().get().await?;
+    assert_eq!(
+        items.iter().map(|item| item.monitor_id).collect::<Vec<_>>(),
+        [Some(broken.id)]
+    );
+    assert!(elsewhere.outage_mails_enabled);
 
     Ok(())
 }

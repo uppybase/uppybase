@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use laravel::db::{self, Condition, col};
+use laravel::db::{self, col};
 use laravel::str::Uuid;
 use laravel::validation::invalid;
 use serde::Serialize;
@@ -59,7 +59,7 @@ impl Selection {
             .collect();
 
         if let Some(selector) = &self.selector {
-            ids.extend(matched(selector, &labels(None).await?));
+            ids.extend(matched(selector, &carriers([selector], None).await?));
         }
 
         Ok(ids.len())
@@ -76,85 +76,76 @@ impl Selection {
     }
 }
 
-/// What a selector goes by of one monitor.
-struct Labels {
-    group_id: Option<Uuid>,
-    environment_id: Option<Uuid>,
-    tag_ids: Vec<Uuid>,
-    service_ids: Vec<Uuid>,
-}
+/// Which monitors carry a label, by the id of the label.
+type Carriers = HashMap<Uuid, HashSet<Uuid>>;
 
-fn matches(selector: &Selector, monitor: &Labels) -> bool {
-    let has = |wanted: &Option<Vec<Label>>, ids: &[Uuid]| {
-        wanted
-            .as_ref()
-            .is_none_or(|wanted| wanted.iter().any(|label| ids.contains(&label.id)))
-    };
-
-    !selector.is_blank()
-        && has(&selector.tags, &monitor.tag_ids)
-        && has(&selector.groups, monitor.group_id.as_slice())
-        && has(&selector.environments, monitor.environment_id.as_slice())
-        && has(&selector.services, &monitor.service_ids)
-}
-
-fn matched(selector: &Selector, monitors: &HashMap<Uuid, Labels>) -> impl Iterator<Item = Uuid> {
-    monitors
-        .iter()
-        .filter(|(_, labels)| matches(selector, labels))
-        .map(|(id, _)| *id)
-}
-
-/// The labels of these monitors, or of every one.
-async fn labels(among: Option<&[Uuid]>) -> laravel::Result<HashMap<Uuid, Labels>> {
-    let among = |column: &str| -> Option<Condition> { among.map(|ids| col(column).is_in(ids)) };
-
-    let mut labels: HashMap<Uuid, Labels> = db::table("monitors")
-        .filter(among("id"))
-        .select(["id", "group_id", "environment_id"])
-        .get::<(Uuid, Option<Uuid>, Option<Uuid>)>()
-        .await?
+fn matched(selector: &Selector, carriers: &Carriers) -> HashSet<Uuid> {
+    selector
+        .fields()
         .into_iter()
-        .map(|(id, group_id, environment_id)| {
-            let labels = Labels {
-                group_id,
-                environment_id,
-                tag_ids: Vec::new(),
-                service_ids: Vec::new(),
-            };
-
-            (id, labels)
+        .flatten()
+        .map(|labels| -> HashSet<Uuid> {
+            labels
+                .iter()
+                .filter_map(|label| carriers.get(&label.id))
+                .flatten()
+                .copied()
+                .collect()
         })
-        .collect();
+        .reduce(|matched, others| &matched & &others)
+        .unwrap_or_default()
+}
 
-    let tags = db::table("monitor_tag")
-        .filter(among("monitor_id"))
-        .select(["monitor_id", "tag_id"])
-        .get::<(Uuid, Uuid)>()
-        .await?;
-    let services = db::table("service_role_members as member")
-        .join(
-            "service_roles as role",
-            col("role.id").eq(col("member.service_role_id")),
-        )
-        .filter(among("member.monitor_id"))
-        .select(["member.monitor_id", "role.service_id"])
-        .get::<(Uuid, Uuid)>()
-        .await?;
+/// The ids of the labels in these selectors: of tags, groups, environments and services.
+fn label_ids<'a>(selectors: impl IntoIterator<Item = &'a Selector>) -> [Vec<Uuid>; 4] {
+    let mut wanted: [Vec<Uuid>; 4] = Default::default();
 
-    for (monitor_id, tag_id) in tags {
-        if let Some(labels) = labels.get_mut(&monitor_id) {
-            labels.tag_ids.push(tag_id);
+    for selector in selectors {
+        for (ids, field) in wanted.iter_mut().zip(selector.fields()) {
+            ids.extend(field.iter().flatten().map(|label| label.id));
         }
     }
 
-    for (monitor_id, service_id) in services {
-        if let Some(labels) = labels.get_mut(&monitor_id) {
-            labels.service_ids.push(service_id);
+    wanted
+}
+
+/// Who carries the labels these selectors go by, asking only about some monitors if any are given. It reads nothing of
+/// other labels, so what it costs depends on what the selectors match and not on how many monitors there are.
+async fn carriers<'a>(
+    selectors: impl IntoIterator<Item = &'a Selector>,
+    among: Option<&[Uuid]>,
+) -> laravel::Result<Carriers> {
+    let [tags, groups, environments, services] = label_ids(selectors);
+    let members = db::table("service_role_members").join(
+        "service_roles",
+        col("service_roles.id").eq(col("service_role_members.service_role_id")),
+    );
+    let sources = [
+        (tags, db::table("monitor_tag"), "tag_id", "monitor_id"),
+        (groups, db::table("monitors"), "group_id", "id"),
+        (environments, db::table("monitors"), "environment_id", "id"),
+        (services, members, "service_id", "monitor_id"),
+    ];
+    let mut carriers = Carriers::new();
+
+    for (labels, source, label, monitor) in sources {
+        if labels.is_empty() {
+            continue;
+        }
+
+        let rows = source
+            .filter(col(label).is_in(&labels))
+            .filter(among.map(|ids| col(monitor).is_in(ids)))
+            .select([label, monitor])
+            .get::<(Uuid, Uuid)>()
+            .await?;
+
+        for (label_id, monitor_id) in rows {
+            carriers.entry(label_id).or_default().insert(monitor_id);
         }
     }
 
-    Ok(labels)
+    Ok(carriers)
 }
 
 /// What each of these windows covers now, by the id of the window. Asked about only some monitors it reads no more than
@@ -180,10 +171,7 @@ pub async fn of(windows: &[MaintenanceWindow], among: Option<&[Uuid]>) -> larave
         }
     }
 
-    let labels = match windows.iter().any(|window| window.selector.is_some()) {
-        true => labels(among).await?,
-        false => HashMap::new(),
-    };
+    let carriers = carriers(windows.iter().filter_map(|window| window.selector.as_ref()), among).await?;
 
     Ok(windows
         .iter()
@@ -193,7 +181,7 @@ pub async fn of(windows: &[MaintenanceWindow], among: Option<&[Uuid]>) -> larave
             }
 
             let mut ids = listed.remove(&window.id).unwrap_or_default();
-            ids.extend(window.selector.iter().flat_map(|selector| matched(selector, &labels)));
+            ids.extend(window.selector.iter().flat_map(|selector| matched(selector, &carriers)));
 
             (window.id, Coverage::Only(ids))
         })
@@ -365,25 +353,78 @@ pub struct Described {
     pub services: Option<Vec<Named>>,
 }
 
+/// A selector for the tags, groups and environments with these ids, leaving out any that does not exist.
+pub async fn selecting(
+    tags: Vec<Uuid>,
+    groups: Vec<Uuid>,
+    environments: Vec<Uuid>,
+) -> laravel::Result<Option<Selector>> {
+    let some = |labels: Vec<Label>| (!labels.is_empty()).then_some(labels);
+    let tags = Tag::find_many(tags).await?;
+    let groups = MonitorGroup::find_many(groups).await?;
+    let environments = MonitorEnvironment::find_many(environments).await?;
+    let selector = Selector {
+        tags: some(
+            tags.into_iter()
+                .map(|it| Label {
+                    id: it.id,
+                    name: it.name,
+                })
+                .collect(),
+        ),
+        groups: some(
+            groups
+                .into_iter()
+                .map(|it| Label {
+                    id: it.id,
+                    name: it.name,
+                })
+                .collect(),
+        ),
+        environments: some(
+            environments
+                .into_iter()
+                .map(|it| Label {
+                    id: it.id,
+                    name: it.name,
+                })
+                .collect(),
+        ),
+        services: None,
+    };
+
+    Ok((!selector.is_blank()).then_some(selector))
+}
+
 /// The selectors of these windows, by the id of the window.
 pub async fn describe(windows: &[MaintenanceWindow]) -> laravel::Result<HashMap<Uuid, Described>> {
-    let mut names: HashMap<Uuid, String> = HashMap::new();
+    let selectors: HashMap<Uuid, &Selector> = windows
+        .iter()
+        .filter_map(|window| Some((window.id, window.selector.as_ref()?)))
+        .collect();
+    let names = present_names(selectors.values().copied()).await?;
 
-    // Ids are unique over all tables, so what they are called fits in one map.
-    for table in ["tags", "monitor_groups", "monitor_environments", "services"] {
-        let ids: Vec<Uuid> = windows
-            .iter()
-            .filter_map(|window| window.selector.as_ref())
-            .flat_map(|selector| match table {
-                "tags" => &selector.tags,
-                "monitor_groups" => &selector.groups,
-                "monitor_environments" => &selector.environments,
-                _ => &selector.services,
-            })
-            .flatten()
-            .map(|label| label.id)
-            .collect();
+    Ok(selectors
+        .into_iter()
+        .map(|(id, selector)| (id, described(selector, &names)))
+        .collect())
+}
 
+pub async fn describe_selector(selector: &Selector) -> laravel::Result<Described> {
+    Ok(described(selector, &present_names([selector]).await?))
+}
+
+/// What the labels in these selectors are called now, without those that are gone. Ids are unique over all tables, so
+/// they fit in one map.
+async fn present_names<'a>(
+    selectors: impl IntoIterator<Item = &'a Selector>,
+) -> laravel::Result<HashMap<Uuid, String>> {
+    let mut names = HashMap::new();
+
+    for (table, ids) in ["tags", "monitor_groups", "monitor_environments", "services"]
+        .into_iter()
+        .zip(label_ids(selectors))
+    {
         if !ids.is_empty() {
             let rows = db::table(table)
                 .filter(col("id").is_in(&ids))
@@ -394,6 +435,10 @@ pub async fn describe(windows: &[MaintenanceWindow]) -> laravel::Result<HashMap<
         }
     }
 
+    Ok(names)
+}
+
+fn described(selector: &Selector, names: &HashMap<Uuid, String>) -> Described {
     let now = |labels: &Option<Vec<Label>>| -> Option<Vec<Named>> {
         let named = labels.as_ref()?.iter().map(|label| Named {
             id: label.id,
@@ -404,18 +449,68 @@ pub async fn describe(windows: &[MaintenanceWindow]) -> laravel::Result<HashMap<
         Some(named.collect())
     };
 
-    Ok(windows
-        .iter()
-        .filter_map(|window| {
-            let selector = window.selector.as_ref()?;
-            let described = Described {
-                tags: now(&selector.tags),
-                groups: now(&selector.groups),
-                environments: now(&selector.environments),
-                services: now(&selector.services),
-            };
+    Described {
+        tags: now(&selector.tags),
+        groups: now(&selector.groups),
+        environments: now(&selector.environments),
+        services: now(&selector.services),
+    }
+}
 
-            Some((window.id, described))
-        })
-        .collect())
+/// The windows this could be a search for: by their title, by a label they follow, or by a monitor they cover, which is
+/// found by its own name and that of its group. What an ended window covered through a selector is not known.
+pub async fn search(term: &str) -> laravel::Result<Vec<Uuid>> {
+    let mut found: Vec<Uuid> = db::query!(
+        "WITH meant AS (
+             SELECT monitors.id FROM monitors
+             LEFT JOIN monitor_groups ON monitor_groups.id = monitors.group_id
+             WHERE position(lower({term}) IN lower(monitors.name)) > 0
+                OR position(lower({term}) IN lower(monitor_groups.name)) > 0
+         ), labels AS (
+             SELECT id, name FROM tags
+             UNION ALL SELECT id, name FROM monitor_groups
+             UNION ALL SELECT id, name FROM monitor_environments
+             UNION ALL SELECT id, name FROM services
+         )
+         SELECT id FROM maintenance_windows
+         WHERE position(lower({term}) IN lower(title)) > 0
+            OR (all_monitors AND EXISTS (SELECT 1 FROM meant))
+            OR id IN (
+                SELECT maintenance_window_id FROM maintenance_window_monitor
+                WHERE monitor_id IN (SELECT id FROM meant)
+            )
+            OR EXISTS (
+                SELECT 1 FROM jsonb_path_query(selector, '$.*[*]') AS chosen
+                LEFT JOIN labels ON labels.id::text = chosen->>'id'
+                WHERE position(lower({term}) IN lower(coalesce(labels.name, chosen->>'name'))) > 0
+            )"
+    )
+    .select_as::<Uuid>()
+    .await?;
+
+    let mut selecting = MaintenanceWindow::query()
+        .filter(MaintenanceWindow::selector.is_not_null())
+        .get()
+        .await?;
+    selecting.retain(|window| !window.is_past() && !found.contains(&window.id));
+
+    if !selecting.is_empty() {
+        let groups = MonitorGroup::query()
+            .filter(MonitorGroup::name.contains(term))
+            .pluck(MonitorGroup::id)
+            .await?;
+        let meant = Monitor::query()
+            .filter(Monitor::name.contains(term) | Monitor::group_id.is_in(groups))
+            .pluck(Monitor::id)
+            .await?;
+        let covered = of(&selecting, Some(&meant)).await?;
+        found.extend(
+            covered
+                .into_iter()
+                .filter(|(_, coverage)| matches!(coverage, Coverage::Only(ids) if !ids.is_empty()))
+                .map(|(id, _)| id),
+        );
+    }
+
+    Ok(found)
 }

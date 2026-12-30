@@ -1220,6 +1220,17 @@
             "groups": "Group: {names}",
             "environments": "Environment: {names}",
             "services": "Service: {names}"
+        },
+        "groups": {
+            "one": "1 group",
+            "other": "{count} groups"
+        },
+        "monitorsLoading": "Loading monitors…",
+        "monitorsFailed": "The monitors could not be loaded.",
+        "search": {
+            "label": "Search title, monitor or label",
+            "clear": "Clear search",
+            "nothing": "No maintenance matches this search."
         }
     },
     "services": {

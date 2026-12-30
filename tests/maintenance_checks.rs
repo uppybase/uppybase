@@ -344,11 +344,11 @@ async fn finishing_one_off_work_early_ends_the_window_and_checks_its_monitors_ag
     monitors::dispatch_due().await?;
     queue.assert_pushed_times::<CheckMonitor>(1);
 
-    app.get("/maintenance")
+    app.get("/maintenance?past=true")
         .acting_as(&viewer)
         .await
         .assert_inertia()
-        .equals("windows.0.state", "past");
+        .equals("past.data.0.state", "past");
     app.assert_database_has(
         "log_entries",
         json!({ "event": "maintenance.finished", "actor_name": "Dylan", "subject_name": window.title }),

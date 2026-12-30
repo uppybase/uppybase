@@ -1186,7 +1186,8 @@ impl Quiet {
             }));
         }
 
-        let maintenance = maintenance::current().await?;
+        let ids: Vec<Uuid> = subject.monitors().iter().map(|monitor| monitor.id).collect();
+        let maintenance = maintenance::current_for(&ids).await?;
         let ends_at = subject
             .monitors()
             .iter()
