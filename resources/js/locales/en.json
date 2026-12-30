@@ -2027,6 +2027,12 @@
         "log": {
             "title": "Mail log",
             "description": "Every email this installation sent, and what became of it. What an email said is not kept.",
+            "columns": {
+                "time": "Time",
+                "status": "Status",
+                "email": "Email",
+                "recipient": "To"
+            },
             "filters": {
                 "label": "Filter the mail log",
                 "status": "Status",
@@ -2068,6 +2074,7 @@
                 "test": "Test"
             },
             "details": {
+                "kind": "Kind",
                 "show": "Details",
                 "provider": "Provider",
                 "providerId": "Id at the provider",

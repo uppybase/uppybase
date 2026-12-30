@@ -8,6 +8,8 @@ import { SearchInput } from '@/components/search-input';
 import { Time } from '@/components/time';
 import { AppLayout } from '@/layouts/app-layout';
 import { SettingsLayout } from '@/layouts/settings-layout';
+import { byDay, dayLabel } from '@/lib/days';
+import { formatDay } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
@@ -22,6 +24,9 @@ const statusDots = {
     bounced: 'bg-status-down',
     complained: 'bg-status-down',
 } as const;
+
+const columns =
+    'grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-5 lg:grid-cols-[5.5rem_8rem_minmax(0,1fr)_minmax(0,13rem)_1rem]';
 
 const kinds = [
     'alert',
@@ -87,7 +92,7 @@ export default function MailLog({ messages, incidents, status, kind, search, ret
     const isFiltered = Boolean(status || kind || search);
 
     return (
-        <SettingsLayout title={t('mail.log.title')} description={t('mail.log.description')}>
+        <SettingsLayout title={t('mail.log.title')} description={t('mail.log.description')} isWide>
             <nav aria-label={t('mail.log.filters.label')} className="flex flex-wrap items-center gap-1.5">
                 <FilterMenu
                     icon={CircleDot}
@@ -132,15 +137,35 @@ export default function MailLog({ messages, incidents, status, kind, search, ret
                 />
             ) : (
                 <div className="rounded-xl border bg-card">
-                    <ul className="divide-y">
-                        {messages.data.map((message) => (
-                            <Row
-                                key={message.id}
-                                message={message}
-                                incident={incidents[message.alert_delivery_id ?? '']}
-                            />
-                        ))}
-                    </ul>
+                    <div
+                        aria-hidden="true"
+                        className={`${columns} border-b px-5 py-2.5 text-xs font-medium tracking-wide text-subtle uppercase max-lg:hidden`}
+                    >
+                        <span>{t('mail.log.columns.time')}</span>
+                        <span>{t('mail.log.columns.status')}</span>
+                        <span>{t('mail.log.columns.email')}</span>
+                        <span>{t('mail.log.columns.recipient')}</span>
+                    </div>
+                    {byDay(messages.data).map(([day, dayMessages]) => (
+                        <section
+                            key={day}
+                            aria-label={formatDay(dayMessages[0].created_at)}
+                            className="not-first-of-type:border-t"
+                        >
+                            <h2 className="border-b bg-surface-raised px-5 py-1.5 text-xs font-medium text-muted-foreground max-lg:[section:first-of-type>&]:rounded-t-xl">
+                                {dayLabel(dayMessages[0].created_at)}
+                            </h2>
+                            <ul className="divide-y">
+                                {dayMessages.map((message) => (
+                                    <Row
+                                        key={message.id}
+                                        message={message}
+                                        incident={incidents[message.alert_delivery_id ?? '']}
+                                    />
+                                ))}
+                            </ul>
+                        </section>
+                    ))}
                     {(messages.prev_page_url || messages.next_page_url) && (
                         <div className="flex items-center justify-between border-t px-5 py-2.5 text-xs">
                             <PageLink href={messages.prev_page_url}>{t('mail.log.newer')}</PageLink>
@@ -165,31 +190,54 @@ function Row({ message, incident }: { message: MailMessage; incident?: string })
                 type="button"
                 aria-expanded={isOpen}
                 onClick={() => setIsOpen(!isOpen)}
-                className="flex w-full items-start gap-4 px-5 py-3 text-left transition-colors outline-none hover:bg-surface-raised/50 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className={cn(
+                    columns,
+                    'relative w-full gap-y-1 px-5 py-2.5 text-left transition-colors outline-none hover:bg-surface-raised/50 focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                    isOpen && 'bg-surface-raised/40',
+                )}
             >
-                <span className="grid min-w-0 flex-1 gap-0.5">
-                    <span className="truncate font-medium">{message.subject}</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                        {message.recipient ?? <em>{t('mail.log.forgotten')}</em>} · {t(`mail.log.kind.${message.kind}`)}
-                    </span>
+                <Time
+                    value={message.created_at}
+                    format="clock"
+                    className="font-mono text-xs whitespace-nowrap text-muted-foreground max-lg:order-4"
+                />
+                <span className="flex items-center gap-2 text-xs font-medium max-lg:order-3">
+                    <span
+                        className={cn('size-1.5 shrink-0 rounded-full', statusDots[message.status])}
+                        aria-hidden="true"
+                    />
+                    {t(`mail.log.status.${message.status}`)}
                 </span>
-                <span className="grid shrink-0 justify-items-end gap-0.5">
-                    <span className="flex items-center gap-1.5 text-xs font-medium">
-                        <span className={cn('size-1.5 rounded-full', statusDots[message.status])} aria-hidden="true" />
-                        {t(`mail.log.status.${message.status}`)}
-                    </span>
-                    <Time value={message.created_at} format="minute" className="text-xs text-muted-foreground" />
+                <span className="grid min-w-0 gap-0.5 max-lg:order-1 max-lg:col-span-2 max-lg:pr-8">
+                    <span className="truncate font-medium">{message.subject}</span>
+                    {message.error && (
+                        <span
+                            className={cn(
+                                'truncate text-xs',
+                                message.failed_at ? 'text-status-down' : 'text-muted-foreground',
+                            )}
+                        >
+                            {message.error}
+                        </span>
+                    )}
+                </span>
+                <span className="truncate text-muted-foreground max-lg:order-2 max-lg:col-span-2 max-lg:text-xs">
+                    {message.recipient ?? <em>{t('mail.log.forgotten')}</em>}
                 </span>
                 <ChevronDown
-                    className={cn('mt-0.5 size-4 shrink-0 text-subtle transition-transform', isOpen && 'rotate-180')}
+                    className={cn(
+                        'size-4 self-center text-subtle transition-transform max-lg:absolute max-lg:top-3 max-lg:right-5',
+                        isOpen && 'rotate-180',
+                    )}
                     aria-hidden="true"
                 />
             </button>
             {isOpen && (
-                <div className="grid gap-3 px-5 pb-4">
+                <div className="grid gap-3 bg-surface-raised/40 px-5 pt-1 pb-4 lg:pl-[17.25rem]">
                     <p className="text-muted-foreground">{t(`mail.log.meaning.${message.status}`, { provider })}</p>
                     <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-1 text-xs sm:grid-cols-[8rem_minmax(0,1fr)]">
                         {message.error && <Detail label={t('mail.log.details.error')}>{message.error}</Detail>}
+                        <Detail label={t('mail.log.details.kind')}>{t(`mail.log.kind.${message.kind}`)}</Detail>
                         <Detail label={t('mail.log.details.provider')}>{provider}</Detail>
                         <Moment label={t('mail.log.details.created')} value={message.created_at} />
                         {message.attempts > 1 && (

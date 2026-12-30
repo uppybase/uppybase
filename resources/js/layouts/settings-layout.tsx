@@ -25,6 +25,8 @@ interface Props {
     description: string;
     /** The section's primary action, shown level with its title. */
     action?: ReactNode;
+    /** For a list with columns, which uses the room a form leaves empty. */
+    isWide?: boolean;
     children: ReactNode;
 }
 
@@ -43,7 +45,7 @@ const sections: { href: string; label: string; icon: LucideIcon; adminOnly: bool
     { href: '/settings/security', label: t('settings.security'), icon: ShieldCheck, adminOnly: false },
 ];
 
-export function SettingsLayout({ title, description, action, children }: Props) {
+export function SettingsLayout({ title, description, action, isWide = false, children }: Props) {
     const { url } = usePage();
     const isAdmin = useIsAdmin();
     const path = url.split('?')[0];
@@ -74,7 +76,7 @@ export function SettingsLayout({ title, description, action, children }: Props) 
                 </nav>
             </aside>
 
-            <div className="max-w-2xl">
+            <div className={cn('min-w-0', !isWide && 'max-w-2xl')}>
                 <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
                         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
