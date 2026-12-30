@@ -74,7 +74,20 @@ pub async fn index() -> laravel::Result<Page> {
         .get()
         .await?;
 
-    let channels: Vec<Value> = channels.iter().map(NotificationChannel::listing).collect();
+    let stranded: Vec<Uuid> = channel_actions::mail_without_a_way_around()
+        .await?
+        .iter()
+        .map(|channel| channel.id)
+        .collect();
+    let channels: Vec<Value> = channels
+        .iter()
+        .map(|channel| {
+            let mut listing = channel.listing();
+            listing["needs_backup"] = json!(stranded.contains(&channel.id));
+
+            listing
+        })
+        .collect();
 
     Ok(inertia::render("notifications/Index", props! { channels }))
 }

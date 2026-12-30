@@ -67,6 +67,13 @@ export default function Index({ channels }: { channels: Channel[] }) {
                                                 </span>
                                             </WithTooltip>
                                         )}
+                                        {channel.needs_backup && (
+                                            <WithTooltip label={t('notifications.needsBackupHint')}>
+                                                <span className="rounded-full bg-status-degraded/15 px-1.5 text-[11px] font-medium text-status-degraded">
+                                                    {t('notifications.needsBackup')}
+                                                </span>
+                                            </WithTooltip>
+                                        )}
                                     </div>
                                     <div className="font-mono text-xs text-muted-foreground">
                                         {t(`notifications.kind.${channel.kind}`)}

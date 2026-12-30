@@ -616,6 +616,23 @@ async fn seal_again(secrets: &Value) -> laravel::Result<()> {
         .delete()
         .await?;
 
+    let mut kept: Vec<String> = Vec::new();
+    for row in rows("mail_webhooks") {
+        let (id, secret) = (
+            id(&row),
+            crypt::encrypt_string(row["secret"].as_str().unwrap_or_default())?,
+        );
+        db::query!("UPDATE mail_webhooks SET secret = {secret} WHERE id = {id}::uuid")
+            .update()
+            .await?;
+        kept.push(id);
+    }
+    // Rows the other server no longer had when it sent its secrets: nothing here can read them.
+    let kept = serde_json::to_string(&kept)?;
+    db::query!("DELETE FROM mail_webhooks WHERE id::text NOT IN (SELECT jsonb_array_elements_text({kept}::jsonb))")
+        .delete()
+        .await?;
+
     db::query!("UPDATE backup_settings SET s3 = NULL").update().await?;
     for row in rows("backup_settings").iter().filter(|row| !row["s3"].is_null()) {
         let (id, s3) = (id(row), crypt::encrypt(&row["s3"])?);

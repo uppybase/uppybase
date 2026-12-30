@@ -18,4 +18,8 @@ pub struct Retention {
     /// Days of every other log entry to keep: sign-ins, changes to the setup, backups.
     #[env("AUDIT_LOG_RETENTION_DAYS", default = 90)]
     pub audit_log_days: i64,
+
+    /// Days of sent mail to keep in the mail log.
+    #[env("MAIL_LOG_RETENTION_DAYS", default = 30)]
+    pub mail_log_days: i64,
 }

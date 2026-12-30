@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { useState, type ReactNode } from 'react';
 
+import { MailWebhooks, type MailWebhook } from '@/components/mail-webhooks';
 import { MailForm, type MailSettings } from '@/components/mail-form';
 import {
     AlertDialog,
@@ -23,9 +24,10 @@ interface Props {
     /** Whether the settings come from the app, rather than from `.env`. */
     stored: boolean;
     env_mailer: string;
+    webhooks: MailWebhook[];
 }
 
-export default function Mail({ settings, stored, env_mailer }: Props) {
+export default function Mail({ settings, stored, env_mailer, webhooks }: Props) {
     const [testing, setTesting] = useState(false);
 
     function sendTest() {
@@ -63,6 +65,8 @@ export default function Mail({ settings, stored, env_mailer }: Props) {
                     </section>
                 )}
             />
+
+            <MailWebhooks webhooks={webhooks} active={stored ? settings.provider : null} />
 
             {stored && (
                 <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border bg-card p-5">

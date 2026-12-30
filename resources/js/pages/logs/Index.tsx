@@ -16,7 +16,8 @@ import {
 import { SearchInput } from '@/components/search-input';
 import { useLiveWhile } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
-import { dayKey, formatDay } from '@/lib/format';
+import { byDay, dayLabel } from '@/lib/days';
+import { formatDay } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { LogEntry, LogLevel } from '@/types';
@@ -257,7 +258,7 @@ export default function Index({ entries, existing, tab, level, period, search, s
                             aria-label={formatDay(dayEntries[0].created_at)}
                             className="not-first-of-type:border-t"
                         >
-                            <h2 className="sticky top-0 z-10 border-b bg-surface-raised/95 px-5 py-1.5 text-xs font-medium text-muted-foreground backdrop-blur max-md:[section:first-of-type>&]:rounded-t-xl">
+                            <h2 className="sticky top-14 z-9 border-b bg-surface-raised/95 px-5 py-1.5 text-xs font-medium text-muted-foreground backdrop-blur max-md:[section:first-of-type>&]:rounded-t-xl">
                                 {dayLabel(dayEntries[0].created_at)}
                             </h2>
                             <ul className="divide-y">
@@ -286,33 +287,6 @@ export default function Index({ entries, existing, tab, level, period, search, s
             </p>
         </>
     );
-}
-
-/** The entries under the day they happened on, in the reader's own time zone. */
-function byDay(entries: LogEntry[]): [string, LogEntry[]][] {
-    const days = new Map<string, LogEntry[]>();
-
-    for (const entry of entries) {
-        const key = dayKey(entry.created_at);
-        days.set(key, [...(days.get(key) ?? []), entry]);
-    }
-
-    return [...days];
-}
-
-function dayLabel(timestamp: string): string {
-    const day = 24 * 60 * 60 * 1000;
-    const now = new Date();
-
-    if (dayKey(timestamp) === dayKey(now.toISOString())) {
-        return t('logs.days.today');
-    }
-
-    if (dayKey(timestamp) === dayKey(new Date(now.getTime() - day).toISOString())) {
-        return t('logs.days.yesterday');
-    }
-
-    return formatDay(timestamp, now);
 }
 
 function Entry({ entry, canOpen, isArrival }: { entry: LogEntry; canOpen: boolean; isArrival: boolean }) {
