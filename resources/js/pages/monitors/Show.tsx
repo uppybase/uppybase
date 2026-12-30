@@ -25,6 +25,7 @@ import { useState, type ReactNode } from 'react';
 import { bucketLength } from '@/components/bucket-summary';
 import { CheckList, PhaseBar, phases } from '@/components/check-list';
 import { EnvironmentLabel } from '@/components/environment-label';
+import { ManagedByBadge } from '@/components/managed-by';
 import { DeleteMonitorDialog, checkNow, duplicateHref, togglePause, visitUrl } from '@/components/monitor-actions';
 import { filterHref } from '@/components/monitor-filters';
 import { ResponseChart } from '@/components/response-chart';
@@ -64,6 +65,7 @@ import type {
     CheckResult,
     Incident,
     LogEntry,
+    ManagedBy,
     MonitorSettings,
     MonitorSummary,
     PushSettings,
@@ -77,6 +79,7 @@ import type { ChannelKind } from '@/types';
 
 interface Props {
     monitor: MonitorSummary;
+    managedBy: ManagedBy | null;
     range: Range;
     results: CheckResult[];
     /** The bucket picked in the chart and its checks; null while nothing is picked. */
@@ -99,6 +102,7 @@ const SELECTED_LIMIT = 200;
 
 export default function Show({
     monitor,
+    managedBy,
     range,
     results,
     selected,
@@ -222,6 +226,7 @@ export default function Show({
                         )}
                         <Target monitor={monitor} />
                     </p>
+                    <ManagedByBadge managedBy={managedBy} className="mt-2" />
                     <TagList tags={monitor.tags} className="mt-2" />
                 </div>
                 {isAdmin && (
@@ -261,7 +266,11 @@ export default function Show({
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
-                        <DeleteMonitorDialog monitor={monitor} open={isDeleting} onOpenChange={setIsDeleting} />
+                        <DeleteMonitorDialog
+                            monitor={{ ...monitor, managed_by: managedBy }}
+                            open={isDeleting}
+                            onOpenChange={setIsDeleting}
+                        />
                     </div>
                 )}
             </div>

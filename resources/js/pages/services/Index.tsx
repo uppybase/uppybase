@@ -5,6 +5,7 @@ import { useState, type ReactNode } from 'react';
 
 import { ReportIncidentDialog } from '@/components/incident-report';
 import { RowActions } from '@/components/row-actions';
+import { ManagedByBadge } from '@/components/managed-by';
 import { DeleteServiceDialog, ServiceMenuItems } from '@/components/service-actions';
 import { RoleChip, RoleDetail } from '@/components/service-roles';
 import { MutedLabel, ServiceStatusDot, ServiceStatusLabel } from '@/components/service-status';
@@ -139,6 +140,7 @@ function ServiceRow({ service, reach, isAdmin }: { service: ServiceSummary; reac
                     {service.name}
                 </Link>
                 {service.muted_at && <MutedLabel />}
+                <ManagedByBadge managedBy={service.managed_by} iconOnly />
                 <div className="flex flex-wrap items-center gap-2 max-md:hidden">
                     {service.roles.map((role) => (
                         <RoleChip key={role.id} role={role} />

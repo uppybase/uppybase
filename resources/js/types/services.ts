@@ -1,5 +1,5 @@
 import type { DisplayStatus } from '@/components/status-dot';
-import type { MonitorKind } from '@/types';
+import type { ManagedBy, MonitorKind } from '@/types';
 
 export type ServiceStatus = 'pending' | 'up' | 'paused' | 'maintenance' | 'at_risk' | 'degraded' | 'down';
 
@@ -67,6 +67,7 @@ export interface ServiceSummary {
     /** Since when nothing is sent about the service itself; null when it is not muted. */
     muted_at: string | null;
     environments: string[];
+    managed_by: ManagedBy | null;
     roles: ServiceRole[];
 }
 

@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import { Copy, ExternalLink, Eye, MoreHorizontal, Pause, Pencil, Play, RefreshCw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
+import { ManagedByNotice } from '@/components/managed-by';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -21,9 +22,9 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { t } from '@/lib/i18n';
-import type { MonitorSummary } from '@/types';
+import type { ManagedBy, MonitorSummary } from '@/types';
 
-type Monitor = Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target' | 'paused'>;
+type Monitor = Pick<MonitorSummary, 'id' | 'name' | 'kind' | 'target' | 'paused'> & { managed_by: ManagedBy | null };
 
 export function togglePause(monitor: Pick<MonitorSummary, 'id' | 'paused'>) {
     router.visit(`/monitors/${monitor.id}/pause`, {
@@ -121,7 +122,7 @@ export function DeleteMonitorDialog({
     open,
     onOpenChange,
 }: {
-    monitor: Pick<MonitorSummary, 'id' | 'name'>;
+    monitor: Pick<MonitorSummary, 'id' | 'name'> & { managed_by: ManagedBy | null };
     open: boolean;
     onOpenChange: (open: boolean) => void;
 }) {
@@ -132,6 +133,7 @@ export function DeleteMonitorDialog({
                     <AlertDialogTitle>{t('monitors.danger.confirmTitle', { name: monitor.name })}</AlertDialogTitle>
                     <AlertDialogDescription>{t('monitors.danger.confirmDescription')}</AlertDialogDescription>
                 </AlertDialogHeader>
+                <ManagedByNotice managedBy={monitor.managed_by} />
                 <AlertDialogFooter>
                     <AlertDialogCancel>{t('monitors.cancel')}</AlertDialogCancel>
                     <AlertDialogAction
