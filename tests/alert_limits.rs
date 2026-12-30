@@ -831,6 +831,52 @@ async fn a_recovery_reaches_whoever_heard_of_the_outage_past_the_channel_and_run
     Ok(())
 }
 
+#[laravel::test]
+async fn a_recovery_flow_out_of_runs_still_tells_whoever_heard_of_the_outage(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let _mail = mail::fake();
+    for (name, max) in [("Down alerts", 2), ("Recovery alerts", 1)] {
+        let mut flow = Flow::query().filter(Flow::name.eq(name)).first_or_fail().await?;
+        update!(flow {
+            max_runs_per_hour: Some(max)
+        })
+        .await?;
+    }
+    install_limit(None).await?;
+    channel("Ops", None).await?;
+
+    // The third outage is turned away, so nobody heard of it.
+    let mut monitors = Vec::new();
+    for name in ["API", "Shop", "Blog"] {
+        monitors.push(go_down(&app, name).await?);
+    }
+    for monitor in &monitors {
+        let mut incident = monitor.incidents().first_or_fail().await?;
+        update!(incident {
+            resolved_at: laravel::now()
+        })
+        .await?;
+        let event = events::store(EventType::MonitorUp, monitor, Some(&incident)).await?;
+        app.job(MatchFlows { event_id: event.id }).await.assert_succeeded();
+    }
+
+    let titles = |event: &str| -> Vec<String> {
+        let mut titles: Vec<String> = queue
+            .pushed::<SendAlert>()
+            .iter()
+            .filter(|job| job.alert.event == event)
+            .map(|job| job.alert.title.clone())
+            .collect();
+        titles.sort();
+        titles
+    };
+    assert_eq!(titles("monitor.down").len(), 2);
+    assert_eq!(titles("monitor.up"), ["API is up again", "Shop is up again"]);
+    assert_eq!(held(HoldReason::FlowLimit).await?, 2);
+
+    Ok(())
+}
+
 async fn queued(channel: &NotificationChannel, backup_for: Option<&AlertDelivery>) -> laravel::Result<AlertDelivery> {
     create!(AlertDelivery {
         notification_channel_id: Some(channel.id),

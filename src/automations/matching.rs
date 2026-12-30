@@ -233,6 +233,7 @@ async fn start(event: &RecordedEvent, trigger: &FlowTrigger, subject: &Subject) 
     if !known
         && let Some(flow) = Flow::find(trigger.flow_id).await?
         && limits::is_out_of_runs(&flow).await?
+        && !ends_what_was_told(event).await?
     {
         return turn_away(event, trigger, subject, &dedupe_key).await;
     }
@@ -351,6 +352,27 @@ async fn hold_alerts(event: &RecordedEvent, run: &FlowRun, subject: &Subject) ->
     }
 
     Ok(())
+}
+
+/// Whether the event is the end of an outage that somebody was alerted about, and so has to hear is over. There are never
+/// more of these than alerts that the limits let through.
+async fn ends_what_was_told(event: &RecordedEvent) -> laravel::Result<bool> {
+    let is_the_end = matches!(
+        EventType::named(&event.kind),
+        Some(EventType::MonitorUp | EventType::ServiceUp)
+    );
+    let Some(incident_id) = event.incident_id.filter(|_| is_the_end) else {
+        return Ok(false);
+    };
+
+    scope::deliveries()
+        .filter(
+            AlertDelivery::incident_id.eq(incident_id)
+                & AlertDelivery::status.is_in(DeliveryStatus::OUT)
+                & AlertDelivery::kind.is_in([DeliveryKind::Alert, DeliveryKind::Escalation, DeliveryKind::Reminder]),
+        )
+        .exists()
+        .await
 }
 
 /// Whether the trouble the event is the start of ended before anyone could be told, which a run would not alert about.
