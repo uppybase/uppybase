@@ -256,6 +256,10 @@ async fn fall_back(
         return Ok(Fallback::AlreadyBackup);
     }
 
+    if let Some(told) = backup_of(failed.id).await? {
+        return Ok(Fallback::SentTo(told.channel_name));
+    }
+
     let backup = match channel.backup_channel_id {
         Some(id) => NotificationChannel::find(id).await?,
         None => None,

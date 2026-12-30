@@ -18,6 +18,7 @@ pub mod invitations;
 pub mod logs;
 pub mod mail_log;
 pub mod mail_settings;
+pub mod mail_webhooks;
 pub mod maintenance;
 pub mod monitor_sources;
 pub mod monitor_transfer;

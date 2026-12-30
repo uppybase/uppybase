@@ -39,6 +39,7 @@ pub mod log_exports;
 pub mod logs;
 pub mod mail_settings;
 pub mod mail_settings_tests;
+pub mod mail_webhook_receipts;
 pub mod maintenance_completions;
 pub mod maintenance_extensions;
 pub mod maintenance_windows;

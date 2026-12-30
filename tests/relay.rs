@@ -875,3 +875,31 @@ async fn the_new_server_answers_on_the_address_it_took_over_on(app: Application)
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_mail_webhook_that_reaches_the_old_server_is_passed_on_as_it_came(app: Application) -> laravel::Result<()> {
+    let _process = postgres_tools();
+    left(&app).await?;
+    let send = async || {
+        app.post("/webhooks/mail/shipmail")
+            .header("x-shipmail-timestamp", "1700000000")
+            .header("x-shipmail-signature", "abc123")
+            .body(r#"{"event_type":  "message.sent"}"#)
+            .await
+    };
+
+    let http = client::fake().with("*", client::response().status(200));
+    send().await.assert_ok();
+    http.assert_sent(|request| {
+        request.url() == format!("{OTHER}/webhooks/mail/shipmail")
+            && request.body() == br#"{"event_type":  "message.sent"}"#
+            && request.header("x-shipmail-signature") == Some("abc123")
+            && request.header("x-move-passed-on") == Some("1")
+    });
+
+    // The provider keeps it and tries again.
+    let _http = client::fake().with("*", client::failed_connection());
+    send().await.assert_status(503);
+
+    Ok(())
+}
