@@ -1,5 +1,8 @@
-use app::models::{CheckResult, Incident, MaintenanceWindow, Monitor, MonitorStatus, User};
-use laravel::model::create;
+use app::models::{
+    CheckResult, Incident, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus, Service,
+    ServiceRole, ServiceRoleMember, StatusPage, Tag, User,
+};
+use laravel::model::{create, update};
 use laravel::testing::prelude::*;
 
 #[laravel::test]
@@ -193,8 +196,147 @@ async fn a_large_outage_names_the_most_alarming_monitors_only(app: Application) 
         .await
         .assert_inertia()
         .equals("counts.down", 51)
-        .has_count("attention", 50)
+        .has_count("attention", 10)
         .equals("attention.0.name", "Site 00");
+
+    Ok(())
+}
+
+async fn monitors(count: usize, prefix: &str, status: MonitorStatus) -> laravel::Result<Vec<Monitor>> {
+    let mut monitors = Vec::new();
+    for number in 0..count {
+        monitors.push(create!(Monitor::factory() { name: format!("{prefix} {number:02}"), status }).await?);
+    }
+
+    Ok(monitors)
+}
+
+#[laravel::test]
+async fn an_outage_is_summed_up_once_the_list_cannot_hold_it(app: Application) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    monitors(10, "Down", MonitorStatus::Down).await?;
+
+    app.get("/")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .has_count("attention", 10)
+        .equals("outage", json!(null));
+
+    monitors(1, "Eleventh", MonitorStatus::Down).await?;
+
+    app.get("/")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .has_count("attention", 10)
+        .equals("outage.down", 11)
+        .equals("outage.groups", 0)
+        .equals("outage.status_pages", 0)
+        .has_count("outage.shared", 0);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_outage_names_what_the_monitors_that_are_down_share_and_the_others_do_not(
+    app: Application,
+) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    let host = create!(Tag::factory() { name: "host-ams1" }).await?;
+    let everywhere = create!(Tag::factory() { name: "client" }).await?;
+    let rare = create!(Tag::factory() { name: "rare" }).await?;
+    let production = create!(MonitorEnvironment::factory() { name: "Production" }).await?;
+    let down = monitors(12, "Down", MonitorStatus::Down).await?;
+    let up = monitors(12, "Up", MonitorStatus::Up).await?;
+
+    host.monitors().attach(&down[..11]).await?;
+    host.monitors().attach(&up[..1]).await?;
+    // Worn by all that is down, but as much by what is up.
+    everywhere.monitors().attach(&down).await?;
+    everywhere.monitors().attach(&up).await?;
+    // Only on what is down, but on too little of it.
+    rare.monitors().attach(&down[..5]).await?;
+    for monitor in &down[..6] {
+        let mut monitor = Monitor::find_or_fail(monitor.id).await?;
+        update!(monitor {
+            environment_id: Some(production.id)
+        })
+        .await?;
+    }
+
+    app.get("/")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .has_count("outage.shared", 2)
+        .equals("outage.shared.0.kind", "tag")
+        .equals("outage.shared.0.name", "host-ams1")
+        .equals("outage.shared.0.down", 11)
+        .equals("outage.shared.0.total", 12)
+        .equals("outage.shared.1.kind", "environment")
+        .equals("outage.shared.1.name", "Production");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_outage_counts_the_groups_and_public_pages_it_reaches_but_no_maintenance(
+    app: Application,
+) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    let down = monitors(13, "Down", MonitorStatus::Down).await?;
+    let up = monitors(1, "Up", MonitorStatus::Up).await?;
+    for (name, monitor) in [("Acme", &down[0]), ("Bolt", &down[12]), ("Calm", &up[0])] {
+        let group = create!(MonitorGroup::factory() { name }).await?;
+        let mut monitor = Monitor::find_or_fail(monitor.id).await?;
+        update!(monitor {
+            group_id: Some(group.id)
+        })
+        .await?;
+    }
+    let window = MaintenanceWindow::factory().create().await?;
+    window.monitors().attach(&down[12]).await?;
+    for (slug, published, monitor) in [
+        ("public", true, &down[0]),
+        ("draft", false, &down[0]),
+        ("healthy", true, &up[0]),
+        ("maintained", true, &down[12]),
+    ] {
+        let page = create!(StatusPage::factory() { slug, published }).await?;
+        page.monitors().attach(monitor).await?;
+    }
+
+    app.get("/")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .equals("outage.down", 12)
+        .equals("outage.groups", 1)
+        .equals("outage.status_pages", 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_dashboard_lists_ten_services_with_a_problem_and_counts_them_all(app: Application) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    for monitor in monitors(12, "Down", MonitorStatus::Down).await? {
+        let service = create!(Service::factory() { name: monitor.name.clone() }).await?;
+        let role = create!(ServiceRole::factory() { service_id: service.id }).await?;
+        create!(ServiceRoleMember {
+            service_role_id: role.id,
+            monitor_id: monitor.id
+        })
+        .await?;
+    }
+
+    app.get("/")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .has_count("services", 10)
+        .equals("servicesTotal", 12);
 
     Ok(())
 }

@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 
 import { EngineWarning, type Engine } from '@/components/engine-warning';
 import { GettingStarted, type Onboarding } from '@/components/getting-started';
+import { OutageSummary, type Outage } from '@/components/outage-summary';
 import { ServiceStatusLabel } from '@/components/service-status';
 import { StatusDot, statusLabel, type DisplayStatus } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
@@ -53,6 +54,8 @@ interface Props {
     onboarding: Onboarding | null;
     total: number;
     counts: Partial<Record<DisplayStatus, number>>;
+    /** The outage as a whole, once more is down than `attention` holds. */
+    outage: Outage | null;
     /** The most alarming monitors; the counts tell how many there are in all. */
     attention: Attention[];
     uptime: { day: number | null; month: number | null };
@@ -62,8 +65,10 @@ interface Props {
     maintenance: MaintenanceAhead[];
     /** Email channels whose alerts have nowhere else to go when mail fails. Admins only. */
     channelsWithoutBackup: { id: string; name: string }[];
-    /** The services that are not simply up, most alarming first. */
+    /** The most alarming services that are not simply up. */
     services: { id: string; name: string; status: ServiceStatus; cause: { id: string; name: string } | null }[];
+    /** How many of those there are, listed or not. */
+    servicesTotal: number;
 }
 
 const countOrder: DisplayStatus[] = ['up', 'degraded', 'down', 'maintenance', 'pending', 'paused'];
@@ -73,6 +78,7 @@ export default function Show({
     onboarding,
     total,
     counts,
+    outage,
     attention,
     uptime,
     avgResponseMs,
@@ -80,17 +86,20 @@ export default function Show({
     maintenance,
     channelsWithoutBackup,
     services,
+    servicesTotal,
 }: Props) {
     useLive([
         'engine',
         'onboarding',
         'total',
         'counts',
+        'outage',
         'attention',
         'events',
         'maintenance',
         'channelsWithoutBackup',
         'services',
+        'servicesTotal',
     ]);
     // Figures over a day and a month barely move, so they are asked for less often.
     useLive(['uptime', 'avgResponseMs'], 60_000);
@@ -155,6 +164,8 @@ export default function Show({
                         <Stat label={t('dashboard.stats.response')} value={formatDuration(response)} />
                     </dl>
 
+                    {outage && <OutageSummary outage={outage} />}
+
                     <NeedsAttention attention={attention} counts={counts} />
 
                     {services.length > 0 && (
@@ -185,6 +196,14 @@ export default function Show({
                                     </li>
                                 ))}
                             </ul>
+                            {servicesTotal > services.length && (
+                                <Link
+                                    href="/services?problems=1"
+                                    className="block border-t px-5 py-3 text-sm font-medium text-brand hover:underline"
+                                >
+                                    {t('dashboard.services.more', { count: servicesTotal })}
+                                </Link>
+                            )}
                         </section>
                     )}
 
@@ -280,7 +299,7 @@ function Panel({ title, action, children }: { title: string; action?: ReactNode;
 }
 
 function NeedsAttention({ attention, counts }: Pick<Props, 'attention' | 'counts'>) {
-    const more = (counts.down ?? 0) + (counts.degraded ?? 0) - attention.length;
+    const { down = 0, degraded = 0 } = counts;
 
     if (attention.length === 0) {
         return (
@@ -333,20 +352,28 @@ function NeedsAttention({ attention, counts }: Pick<Props, 'attention' | 'counts
                         {monitor.incident && (
                             <Button variant="outline" size="sm" asChild>
                                 <Link href={`/incidents/${monitor.incident.id}`}>
-                                    {t('monitors.show.outage.view')} <ArrowRight />
+                                    <span className="max-sm:sr-only">{t('monitors.show.outage.view')}</span>{' '}
+                                    <ArrowRight />
                                 </Link>
                             </Button>
                         )}
                     </li>
                 ))}
             </ul>
-            {more > 0 && (
-                <Link
-                    href="/monitors?status=down"
-                    className="block border-t px-5 py-3 text-sm font-medium text-brand hover:underline"
-                >
-                    {t('dashboard.attention.more', { count: more })}
-                </Link>
+            {down + degraded > attention.length && (
+                <p className="flex flex-wrap gap-x-4 gap-y-1 border-t px-5 py-3 text-sm text-muted-foreground">
+                    {t('dashboard.attention.all')}
+                    {down > 0 && (
+                        <Link href="/monitors?status=down" className="font-medium text-brand hover:underline">
+                            {t('dashboard.attention.allDown', { count: down })}
+                        </Link>
+                    )}
+                    {degraded > 0 && (
+                        <Link href="/monitors?status=degraded" className="font-medium text-brand hover:underline">
+                            {t('dashboard.attention.allDegraded', { count: degraded })}
+                        </Link>
+                    )}
+                </p>
             )}
         </section>
     );

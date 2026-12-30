@@ -817,7 +817,7 @@ pub struct Neighbour {
 /// Every service with how it reads, and who depends on whom.
 pub struct Overview {
     pub services: Vec<Service>,
-    links: Vec<Link>,
+    pub links: Vec<Link>,
     readings: HashMap<Uuid, Reading>,
     uptimes: HashMap<Uuid, f64>,
 }

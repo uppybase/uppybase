@@ -29,6 +29,7 @@ pub mod moves;
 pub mod names;
 pub mod notification_channels;
 pub mod onboarding;
+pub mod outages;
 pub mod page_feed;
 pub mod page_mails;
 pub mod page_outages;

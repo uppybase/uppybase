@@ -9,18 +9,21 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::actions::engine;
-use crate::actions::maintenance::{self, Maintenance};
+use crate::actions::maintenance;
 use crate::actions::notification_channels;
 use crate::actions::onboarding;
+use crate::actions::outages;
 use crate::actions::recent_history;
-use crate::actions::services;
+use crate::actions::services::{self, Overview};
 use crate::actions::uptime;
 use crate::models::{DisplayStatus, Incident, Monitor, ServiceStatus, User};
 
 const DAY_SECONDS: i64 = 24 * 60 * 60;
 const MONTH_DAYS: i64 = 30;
-/// A large outage can take hundreds of monitors down; the counts tell how many, and the overview lists them all.
-const ATTENTION: usize = 50;
+/// A large outage can take hundreds of monitors down. Once more are down than this list holds, the page also sums the
+/// outage up; the overview lists them all.
+const ATTENTION: usize = 10;
+const SERVICES: usize = 10;
 const RECENT_EVENTS: usize = 10;
 const MAINTENANCE_AHEAD: usize = 3;
 
@@ -125,6 +128,13 @@ pub async fn show(
         })
         .collect();
 
+    let overview = services::overview(&current).await?;
+    let outage = match counts.get(&DisplayStatus::Down) {
+        Some(down) if *down > ATTENTION => Some(outages::summary(&monitors, &statuses, &overview, &current).await?),
+        _ => None,
+    };
+    let services = services_needing_attention(&overview);
+
     let events = recent_events(&monitors).await?;
     let total = monitors.len();
 
@@ -135,13 +145,15 @@ pub async fn show(
             onboarding => onboarding::progress(&user).await?,
             total,
             counts,
+            outage,
             attention,
             uptime => inertia::lazy(async move || average_uptime(&monitors).await),
             avgResponseMs => inertia::defer(average_response),
             events,
             maintenance => maintenance_ahead().await?,
             channelsWithoutBackup => channels_without_backup(&user).await?,
-            services => services_needing_attention(&current).await?,
+            servicesTotal => services.len(),
+            services => services.into_iter().take(SERVICES).collect::<Vec<_>>(),
         },
     )
     .into_response())
@@ -242,8 +254,7 @@ async fn maintenance_ahead() -> laravel::Result<Vec<Value>> {
 }
 
 /// The services that are not simply up, most alarming first. A paused or unchecked service asks for nothing.
-async fn services_needing_attention(maintenance: &Maintenance) -> laravel::Result<Vec<Value>> {
-    let overview = services::overview(maintenance).await?;
+fn services_needing_attention(overview: &Overview) -> Vec<Value> {
     let mut services: Vec<(ServiceStatus, Value)> = overview
         .services
         .iter()
@@ -263,5 +274,5 @@ async fn services_needing_attention(maintenance: &Maintenance) -> laravel::Resul
         .collect();
     services.sort_by_key(|(status, _)| std::cmp::Reverse(*status));
 
-    Ok(services.into_iter().map(|(_, service)| service).collect())
+    services.into_iter().map(|(_, service)| service).collect()
 }
