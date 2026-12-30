@@ -23,7 +23,8 @@ The two halves report separately that they are alive, and the dashboard warns wh
 - Naming `alerts` among the queues of a worker does no harm, but does not replace the second process, as checks could still take every place there. Someone who wants to run the worker for alerts separately can start `queue:work --queue=alerts` as well; the two share the work.
 - Runs of automations that were started before the upgrade stay on `default`, where the worker still finds them.
 - Going back to an image from before this decision leaves alerts that were still waiting on a queue that image does not know.
-- When the worker stops, it first finishes its checks and only then stops the worker for alerts, so what those checks find can still go out.
+- When the worker stops, it first finishes its checks and only then stops the worker for alerts, so what those checks find can still go out. The worker for alerts then has a minute for what it is sending, and `SERVER_SHUTDOWN_TIMEOUT` is 65 seconds by default to leave room for that. A lower value can break off an alert, which another worker then sends again.
+- The worker for checks has to keep running. With `--stop-when-empty` it leaves as soon as the checks are done, and its worker for alerts with it.
 - A worker that is killed outright cannot stop its second process. A container or systemd cleans that up; anywhere else it keeps sending alerts, with the version it was started from, until someone stops it.
 
 ## Alternatives considered
