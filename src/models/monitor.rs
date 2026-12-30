@@ -58,6 +58,11 @@ pub struct Monitor {
     /// When the job behind a push monitor said it started, for as long as it has not said it is done.
     #[serde(skip)]
     pub run_started_at: Option<Timestamp>,
+    /// Whether maintenance gave the job behind a push monitor a fresh start since it was last heard of. It does so once,
+    /// or a window every day would hide for ever that the job stopped.
+    #[default]
+    #[serde(skip)]
+    pub excused: bool,
     pub last_checked_at: Option<Timestamp>,
     pub status_changed_at: Option<Timestamp>,
     /// When false, only the channels in `notification_channels` are alerted.
