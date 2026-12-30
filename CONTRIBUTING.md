@@ -45,7 +45,10 @@ docker push localhost:5001/uppybase:try
 export UPPYBASE_REPOSITORY_RAW_URL="file://$PWD"
 .github/scripts/try-install.sh localhost:5001/uppybase:try          # a new installation
 .github/scripts/try-install.sh localhost:5001/uppybase:try v0.9.3   # an upgrade of 0.9.3
+.github/scripts/try-browser.sh localhost:5001/uppybase:try          # the browser tests
 ```
+
+The browser tests in `tests/browser` follow one story: set up, sign in, add a monitor, see an outage, publish a status page, open every page. Keep them that small and test details in Rust. They need a browser: run `npx playwright install chromium` once, or set `BROWSER_CHANNEL=chrome` to use the one you have.
 
 ## Branches
 
