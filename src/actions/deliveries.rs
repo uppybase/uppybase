@@ -1,13 +1,17 @@
 use laravel::http::client;
 use laravel::mail as mailer;
+use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::str::{Uuid, uuid7};
 use serde_json::json;
 
 use crate::actions::alerts::{Alert, Severity};
 use crate::actions::logs::{self, Event};
-use crate::mail::{self, AlertMail};
-use crate::models::{ChannelConfig, NotificationChannel};
+use crate::automations::limits::Limits;
+use crate::automations::notices;
+use crate::jobs::SendAlert;
+use crate::mail::{self, AlertMail, Fallback};
+use crate::models::{AlertDelivery, ChannelConfig, DeliveryKind, DeliveryStatus, NotificationChannel};
 
 const ZERO_WIDTH_SPACE: char = '\u{200B}';
 
@@ -22,6 +26,7 @@ pub async fn deliver(channel: &NotificationChannel, alert: &Alert, delivery_id: 
                 .send(AlertMail {
                     sender: mail::sender().await?,
                     alert: alert.clone(),
+                    delivery_id,
                 })
                 .await?;
         }
@@ -194,6 +199,146 @@ pub async fn deliver(channel: &NotificationChannel, alert: &Alert, delivery_id: 
             }
         }
     }
+
+    Ok(())
+}
+
+/// Records that a channel could not deliver an alert, passes it on to the channel's backup, and tells the admins.
+pub async fn give_up(
+    channel: &NotificationChannel,
+    alert: &Alert,
+    delivery_id: Option<Uuid>,
+    error: &laravel::Error,
+) -> laravel::Result<()> {
+    finish(channel, alert, delivery_id, Some(error)).await?;
+    let fallback = fall_back(channel, alert, delivery_id).await?;
+
+    if let Fallback::SentTo(backup) | Fallback::HeldAt(backup) = &fallback {
+        logs::record(Event::AlertPassedToBackup)
+            .by_system()
+            .on(channel)
+            .with("alert", &alert.event)
+            .with("monitor", alert.monitor.as_ref().or(alert.service.as_ref()))
+            .with("backup", backup)
+            .await?;
+    }
+
+    notices::channel_failed(channel, &error.to_string(), fallback).await;
+
+    Ok(())
+}
+
+/// What became of an alert at the channel's backup, when it went there.
+pub async fn backup_of(delivery_id: Uuid) -> laravel::Result<Option<AlertDelivery>> {
+    AlertDelivery::query()
+        .filter(AlertDelivery::backup_for_id.eq(delivery_id))
+        .first()
+        .await
+}
+
+/// Sends the alert to the channel's backup as a delivery of its own, under the same limits as
+/// any other alert. An alert that was already a backup's goes no further, so a chain of
+/// backups never passes one alert along it.
+async fn fall_back(
+    channel: &NotificationChannel,
+    alert: &Alert,
+    delivery_id: Option<Uuid>,
+) -> laravel::Result<Fallback> {
+    let failed = match delivery_id {
+        Some(id) => AlertDelivery::find(id).await?,
+        None => None,
+    };
+    let Some(failed) = failed else {
+        return Ok(Fallback::Missing);
+    };
+
+    if failed.backup_for_id.is_some() {
+        return Ok(Fallback::AlreadyBackup);
+    }
+
+    if let Some(told) = backup_of(failed.id).await? {
+        return Ok(Fallback::SentTo(told.channel_name));
+    }
+
+    let backup = match channel.backup_channel_id {
+        Some(id) => NotificationChannel::find(id).await?,
+        None => None,
+    };
+    let Some(backup) = backup.filter(|backup| backup.enabled) else {
+        return Ok(Fallback::Missing);
+    };
+
+    // No limit holds a summary back, wherever it ends up...
+    let mut limits = Limits::outside_a_run().await?;
+    let reason = match failed.kind {
+        DeliveryKind::Summary => None,
+        _ => limits.check(&backup).await?,
+    };
+
+    let delivery = create!(AlertDelivery {
+        team_id: failed.team_id,
+        flow_run_id: failed.flow_run_id,
+        node_id: failed.node_id.clone(),
+        notification_channel_id: Some(backup.id),
+        channel_name: backup.name.clone(),
+        channel_kind: backup.kind,
+        incident_id: failed.incident_id,
+        event: failed.event.clone(),
+        kind: failed.kind,
+        status: if reason.is_some() {
+            DeliveryStatus::Held
+        } else {
+            DeliveryStatus::Queued
+        },
+        held_by: reason,
+        backup_for_id: Some(failed.id),
+        created_at: laravel::now(),
+    })
+    .await?;
+
+    if reason.is_some() {
+        limits.held(&delivery, &backup).await?;
+
+        return Ok(Fallback::HeldAt(backup.name));
+    }
+
+    SendAlert {
+        channel_id: backup.id,
+        alert: alert.clone(),
+        delivery_id: Some(delivery.id),
+    }
+    .dispatch()
+    .await?;
+
+    Ok(Fallback::SentTo(backup.name))
+}
+
+/// Logs how an alert ended, and keeps that on its record.
+pub async fn finish(
+    channel: &NotificationChannel,
+    alert: &Alert,
+    delivery_id: Option<Uuid>,
+    error: Option<&laravel::Error>,
+) -> laravel::Result<()> {
+    let error = record(channel, alert, error).await?;
+    let status = match error {
+        Some(_) => DeliveryStatus::Failed,
+        None => DeliveryStatus::Sent,
+    };
+
+    mark(delivery_id, status, error).await
+}
+
+pub async fn mark(delivery_id: Option<Uuid>, status: DeliveryStatus, error: Option<String>) -> laravel::Result<()> {
+    let Some(id) = delivery_id else {
+        return Ok(());
+    };
+
+    update!(AlertDelivery::query().filter(AlertDelivery::id.eq(id)) {
+        status,
+        error,
+    })
+    .await?;
 
     Ok(())
 }

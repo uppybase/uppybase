@@ -314,3 +314,24 @@ impl Destination {
 fn is_pushover_key(key: &str) -> bool {
     key.len() == 30 && key.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
+
+/// The email channels an alert has no way around when mail itself fails: no backup that is turned on, or one that
+/// needs mail as well.
+pub async fn mail_without_a_way_around() -> laravel::Result<Vec<NotificationChannel>> {
+    let channels = NotificationChannel::query()
+        .filter(NotificationChannel::enabled.eq(true))
+        .order_by(NotificationChannel::name.asc())
+        .get()
+        .await?;
+    let ways_around: Vec<Uuid> = channels
+        .iter()
+        .filter(|channel| channel.kind != ChannelKind::Email)
+        .map(|channel| channel.id)
+        .collect();
+
+    Ok(channels
+        .into_iter()
+        .filter(|channel| channel.kind == ChannelKind::Email)
+        .filter(|channel| !channel.backup_channel_id.is_some_and(|id| ways_around.contains(&id)))
+        .collect())
+}

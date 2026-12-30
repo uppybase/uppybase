@@ -9,7 +9,9 @@ mod incident;
 mod installation;
 mod invitation;
 mod log_entry;
+mod mail_message;
 mod mail_settings;
+mod mail_webhook;
 mod maintenance_window;
 mod monitor;
 mod monitor_environment;
@@ -36,7 +38,9 @@ pub use incident::{AffectedService, Incident, IncidentMessage, ReportedStatus};
 pub use installation::{Installation, InstallationRole};
 pub use invitation::Invitation;
 pub use log_entry::{ActorKind, LogCategory, LogEntry, LogLevel};
+pub use mail_message::{MailKind, MailMessage, MailStatus};
 pub use mail_settings::{MailConfig, MailProvider, MailSettings, MailSettingsFactory, MailgunRegion};
+pub use mail_webhook::MailWebhook;
 pub use maintenance_window::{
     DayOfWeek, Frequency, FrequencyKind, MaintenanceWindow, MaintenanceWindowFactory, Occurrence, Recurrence,
 };

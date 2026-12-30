@@ -6,6 +6,7 @@ import {
     KeyRound,
     Layers,
     Mail,
+    MailCheck,
     ShieldCheck,
     Tags,
     Truck,
@@ -24,6 +25,8 @@ interface Props {
     description: string;
     /** The section's primary action, shown level with its title. */
     action?: ReactNode;
+    /** For a list with columns, which uses the room a form leaves empty. */
+    isWide?: boolean;
     children: ReactNode;
 }
 
@@ -34,6 +37,7 @@ const sections: { href: string; label: string; icon: LucideIcon; adminOnly: bool
     { href: '/settings/tags', label: t('settings.tags'), icon: Tags, adminOnly: true },
     { href: '/settings/environments', label: t('settings.environments'), icon: Layers, adminOnly: true },
     { href: '/settings/mail', label: t('settings.mail'), icon: Mail, adminOnly: true },
+    { href: '/settings/mail-log', label: t('settings.mailLog'), icon: MailCheck, adminOnly: true },
     { href: '/settings/backups', label: t('settings.backups'), icon: DatabaseBackup, adminOnly: true },
     { href: '/settings/move', label: t('settings.move'), icon: Truck, adminOnly: true },
     { href: '/settings/import', label: t('settings.import'), icon: ArrowLeftRight, adminOnly: true },
@@ -41,9 +45,11 @@ const sections: { href: string; label: string; icon: LucideIcon; adminOnly: bool
     { href: '/settings/security', label: t('settings.security'), icon: ShieldCheck, adminOnly: false },
 ];
 
-export function SettingsLayout({ title, description, action, children }: Props) {
+export function SettingsLayout({ title, description, action, isWide = false, children }: Props) {
     const { url } = usePage();
     const isAdmin = useIsAdmin();
+    const path = url.split('?')[0];
+    const isCurrent = (href: string) => path === href || path.startsWith(`${href}/`);
 
     return (
         <div className="grid gap-8 md:grid-cols-[12rem_minmax(0,1fr)]">
@@ -58,10 +64,10 @@ export function SettingsLayout({ title, description, action, children }: Props) 
                             <Link
                                 key={href}
                                 href={href}
-                                aria-current={url.startsWith(href) ? 'page' : undefined}
+                                aria-current={isCurrent(href) ? 'page' : undefined}
                                 className={cn(
                                     'flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground',
-                                    url.startsWith(href) && 'bg-accent text-foreground',
+                                    isCurrent(href) && 'bg-accent text-foreground',
                                 )}
                             >
                                 <Icon className="size-4" /> {label}
@@ -70,7 +76,7 @@ export function SettingsLayout({ title, description, action, children }: Props) 
                 </nav>
             </aside>
 
-            <div className="max-w-2xl">
+            <div className={cn('min-w-0', !isWide && 'max-w-2xl')}>
                 <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
                         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
