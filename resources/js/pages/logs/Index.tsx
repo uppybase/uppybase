@@ -1,7 +1,7 @@
 import { Time } from '@/components/time';
 import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { ArrowUp, CalendarRange, ChevronDown, Download, ScrollText, SignalHigh, X } from 'lucide-react';
+import { ArrowUp, CalendarRange, ChevronDown, Download, ScrollText, SignalHigh, UserRound, X } from 'lucide-react';
 import { useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 
 import { LogDetails, logActor, logDetails, LogSentence } from '@/components/log-entry';
@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 import type { LogEntry, LogLevel } from '@/types';
 
 type Tab = 'check' | 'alert' | 'change' | 'team' | 'api' | 'system';
+type Actor = 'user' | 'api_key' | 'system';
 type Period = '24h' | '7d' | '30d';
 
 interface Entries {
@@ -37,6 +38,7 @@ interface Props {
     existing: string[];
     tab: Tab | null;
     level: LogLevel | null;
+    actor: Actor | null;
     period: Period | null;
     search: string | null;
     /** The one monitor, channel or other subject the log is narrowed to. */
@@ -47,6 +49,7 @@ interface Props {
 interface Filters {
     tab: Tab | null;
     level: LogLevel | null;
+    actor: Actor | null;
     period: Period | null;
     search: string | null;
     subject: string | null;
@@ -55,7 +58,7 @@ interface Filters {
 function query(filters: Filters): string {
     const params = new URLSearchParams();
 
-    for (const key of ['tab', 'level', 'period', 'search', 'subject'] as const) {
+    for (const key of ['tab', 'level', 'actor', 'period', 'search', 'subject'] as const) {
         const value = filters[key];
 
         if (value) {
@@ -124,9 +127,9 @@ function useHeld(entries: Entries, existing: string[]) {
     };
 }
 
-export default function Index({ entries, existing, tab, level, period, search, subject, retention }: Props) {
-    const active: Filters = { tab, level, period, search, subject: subject?.id ?? null };
-    const isFiltered = Boolean(tab || level || period || search || subject);
+export default function Index({ entries, existing, tab, level, actor, period, search, subject, retention }: Props) {
+    const active: Filters = { tab, level, actor, period, search, subject: subject?.id ?? null };
+    const isFiltered = Boolean(tab || level || actor || period || search || subject);
     const held = useHeld(entries, existing);
     useLiveWhile(held.isLive, ['entries', 'existing'], 10_000);
 
@@ -183,6 +186,17 @@ export default function Index({ entries, existing, tab, level, period, search, s
                     }))}
                     value={level}
                     hrefFor={(next) => logsHref({ ...active, level: next as LogLevel | null })}
+                />
+                <FilterMenu
+                    icon={UserRound}
+                    label={t('logs.filters.actor')}
+                    allLabel={t('logs.filters.allActors')}
+                    options={(['user', 'api_key', 'system'] as const).map((value) => ({
+                        value,
+                        label: t(`logs.actorKinds.${value}`),
+                    }))}
+                    value={actor}
+                    hrefFor={(next) => logsHref({ ...active, actor: next as Actor | null })}
                 />
                 <FilterMenu
                     icon={CalendarRange}

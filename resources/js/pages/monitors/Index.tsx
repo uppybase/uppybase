@@ -13,13 +13,15 @@ import {
     Play,
     Plus,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, type ReactNode } from 'react';
 
 import { EngineWarning, type Engine } from '@/components/engine-warning';
 import { EnvironmentLabel } from '@/components/environment-label';
+import { ManagedByBadge } from '@/components/managed-by';
 import { MonitorRowActions } from '@/components/monitor-actions';
 import { MonitorFilters, filterHref, inPlace, type Filters } from '@/components/monitor-filters';
 import { SelectionBar, useMonitorSelection, type MonitorSelection } from '@/components/monitor-selection';
+import { SelectionOutcome } from '@/components/selection-outcome';
 import { StatusDot, statusLabel, type DisplayStatus } from '@/components/status-dot';
 import { ServiceTabs } from '@/components/service-tabs';
 import { TagList } from '@/components/tag-chip';
@@ -41,13 +43,14 @@ import { useCollapsedSections } from '@/hooks/use-collapsed-sections';
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useKept } from '@/hooks/use-kept';
 import { useLive } from '@/hooks/use-live';
+import { useSearchInUrl } from '@/hooks/use-search-in-url';
 import { monitorSorts, useMonitorSort, type MonitorSort } from '@/hooks/use-monitor-sort';
 import { AppLayout } from '@/layouts/app-layout';
 import { toBuckets } from '@/lib/buckets';
 import { formatDuration, formatUptime } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import type { Bucket, MonitorEnvironment, MonitorGroup, MonitorListing, Slice } from '@/types';
+import type { Bucket, Channel, ManagedBy, MonitorEnvironment, MonitorGroup, MonitorListing, Slice } from '@/types';
 import type { Tag } from '@/types/tags';
 
 /** A run of monitors shown together: one group, or (with `group` null) the monitors in none. */
@@ -90,6 +93,12 @@ interface Props {
     environment: string | null;
     /** The status the list is narrowed to. */
     status: DisplayStatus | null;
+    /** The tools that keep monitors. */
+    managers: ManagedBy[];
+    /** The tool the list is narrowed to, or `by hand`. */
+    managedBy: string | null;
+    /** Every notification channel, once a dialog asked for them. */
+    channels?: Channel[];
     engine: Engine;
     /** Whether any service exists; viewers only get the way to them once one does. */
     hasServices: boolean;
@@ -98,14 +107,14 @@ interface Props {
 /** Below this many monitors the whole list is in view and a search field is only clutter. */
 const SEARCH_FROM = 5;
 /** What a row measures on a wide screen, until it has been drawn. */
-const ROW_HEIGHT = 73;
+const ROW_HEIGHT = 77;
 /** The bars and figures cover a day and names rarely change, so they are asked for less often than the statuses. */
 const SLOW_MS = 60_000;
 
 // The last column holds each row's menu and lines up with the menu of a group heading. A tablet has no room
 // for every figure next to a readable name, so the time of the last check waits for a wider screen.
 const columns =
-    'grid items-center gap-x-4 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_4.5rem_4.5rem_2rem] md:pr-3 lg:gap-x-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.8fr)_4.5rem_4.5rem_5.5rem_2rem]';
+    'grid items-center gap-x-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_4.5rem_4.5rem_2rem] md:pr-3 lg:gap-x-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_4.5rem_4.5rem_5.5rem_2rem]';
 
 export default function Index({
     monitors: listings,
@@ -119,6 +128,9 @@ export default function Index({
     environments,
     environment,
     status,
+    managers,
+    managedBy,
+    channels,
     engine,
     hasServices,
 }: Props) {
@@ -130,9 +142,10 @@ export default function Index({
     const isAdmin = useIsAdmin();
     const isGrouped = sections.some((section) => section.group !== null);
     const { sort, choose, sorted } = useMonitorSort();
-    const [term, setTerm] = useState('');
+    const narrowed = { group, environment, tag, managed_by: managedBy, status, sort: sort === 'name' ? null : sort };
+    const [term, setTerm] = useSearchInUrl((search) => filterHref({ ...narrowed, search }));
+    const active = { ...narrowed, search: term.trim() || null };
     const needle = term.trim().toLowerCase();
-    const active = { group, environment, tag, status };
     // Status and name narrow the list here, so the counts above keep covering every monitor.
     const ordered = sorted(monitors).filter(
         (monitor) =>
@@ -142,7 +155,7 @@ export default function Index({
                 (monitor.target ?? '').toLowerCase().includes(needle)),
     );
     const listed = ordered.map((monitor) => monitor.id);
-    const picked = useMonitorSelection(listed);
+    const picked = useMonitorSelection(listed, filterHref({ ...active, sort: null }));
     // Only admins act on monitors, so only they get checkboxes.
     const selection = isAdmin ? picked : null;
 
@@ -172,6 +185,7 @@ export default function Index({
                     groups={groups.map(({ name }) => name)}
                     environments={environments.map(({ name }) => name)}
                     tags={tags}
+                    managers={managers}
                     active={active}
                 />
             </div>
@@ -184,7 +198,7 @@ export default function Index({
                 <p className="mt-6 rounded-xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">
                     {t('monitors.noMatch')}{' '}
                     <Link
-                        href={filterHref({ group, environment, tag })}
+                        href={filterHref({ ...active, status: null, search: null })}
                         preserveScroll
                         preserveState
                         onClick={() => setTerm('')}
@@ -204,6 +218,7 @@ export default function Index({
                                     ids={listed}
                                     selection={selection}
                                     label={t('monitors.selection.selectAll')}
+                                    isEverything
                                 />
                             )}
                             {t('monitors.columns.monitor')}
@@ -216,7 +231,7 @@ export default function Index({
                     </div>
                     {/* A new filter swaps the rows in place with a short fade; polling keeps the key and stays still. */}
                     <div
-                        key={filterHref(active)}
+                        key={filterHref({ ...active, search: null, sort: null })}
                         className="animate-in duration-200 fade-in motion-reduce:animate-none"
                     >
                         {isGrouped ? (
@@ -249,10 +264,14 @@ export default function Index({
                     {selection.ids.length > 0 && <div aria-hidden className="h-20" />}
                     <SelectionBar
                         selection={selection}
-                        listed={listed}
+                        listed={ordered}
+                        filters={active}
                         groups={groups.map(({ name }) => name)}
+                        environments={environments.map(({ name }) => name)}
                         tags={tags.map(({ name }) => name)}
+                        channels={channels}
                     />
+                    <SelectionOutcome />
                 </>
             )}
         </>
@@ -528,37 +547,46 @@ function MonitorRow({
                     />
                 )}
                 <StatusDot status={status} />
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                         <Link
                             href={`/monitors/${monitor.id}`}
                             style={{ viewTransitionName: `monitor-${monitor.id}` }}
-                            className="truncate rounded-sm font-medium outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                            title={monitor.name}
+                            // The end of a name is where names differ, so a long one takes a second line.
+                            className="line-clamp-2 max-w-full shrink-0 rounded-sm font-medium wrap-break-word outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
                         >
                             {monitor.name}
                         </Link>
                         <span className="sr-only">{statusLabel(status)}</span>
+                        {/* Tags take what room is left. One that does not fit wraps out of sight instead of being cut. */}
+                        <TagList
+                            tags={monitor.tags}
+                            className="h-5 min-w-0 flex-1 overflow-hidden before:h-5 before:content-['']"
+                        />
+                    </div>
+                    {/* The labels go with the address, so a name has the width to itself. */}
+                    <div className="mt-0.5 flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
                         {monitor.environment && (
                             <EnvironmentLabel
                                 name={monitor.environment.name}
                                 color={monitor.environment.color}
-                                className="min-w-10 shrink-[99]"
+                                isShort
+                                className="max-w-24 shrink-0"
                             />
                         )}
+                        <ManagedByBadge managedBy={monitor.managed_by} iconOnly />
                         {status === 'paused' && (
-                            <span className="rounded-full border px-1.5 text-[11px] text-muted-foreground">
+                            <span className="shrink-0 rounded-full border px-1.5 font-sans text-[11px] text-muted-foreground">
                                 {t('monitors.status.paused')}
                             </span>
                         )}
                         {status === 'maintenance' && (
-                            <span className="rounded-full border border-status-maintenance/40 px-1.5 text-[11px] text-status-maintenance">
+                            <span className="shrink-0 rounded-full border border-status-maintenance/40 px-1.5 font-sans text-[11px] text-status-maintenance">
                                 {t('maintenance.status')}
                             </span>
                         )}
-                        <TagList tags={monitor.tags} className="min-w-0 shrink-[999] flex-nowrap overflow-hidden" />
-                    </div>
-                    <div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
-                        {monitor.service && (
+                        {monitor.service && monitor.service.name !== monitor.group?.name && (
                             <>
                                 <Link
                                     href={`/services/${monitor.service.id}`}
@@ -700,11 +728,14 @@ function SelectBox({
     ids,
     selection,
     label,
+    isEverything = false,
     className,
 }: {
     ids: string[];
     selection: MonitorSelection;
     label: string;
+    /** `ids` is all that the filters show. */
+    isEverything?: boolean;
     className?: string;
 }) {
     const count = ids.filter(selection.isSelected).length;
@@ -715,7 +746,9 @@ function SelectBox({
             aria-label={label}
             checked={checked}
             disabled={ids.length === 0}
-            onCheckedChange={() => selection.toggle(ids, checked !== true)}
+            onCheckedChange={() =>
+                isEverything && checked !== true ? selection.selectAll() : selection.toggle(ids, checked !== true)
+            }
             className={className}
         />
     );

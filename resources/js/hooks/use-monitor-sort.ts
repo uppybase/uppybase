@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { usePage } from '@inertiajs/react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { DisplayStatus } from '@/components/status-dot';
+import { urlParam } from '@/hooks/use-search-in-url';
 
 export const monitorSorts = ['name', 'status', 'response', 'uptime'] as const;
 
@@ -41,17 +43,30 @@ const comparers: Record<MonitorSort, (a: Sortable, b: Sortable) => number> = {
     uptime: (a, b) => byNumber(a.uptime, b.uptime, 1),
 };
 
-/** How this viewer orders the overview. It is a convenience, so blocked storage only means it doesn't last. */
+function isSort(value: string | null): value is MonitorSort {
+    return monitorSorts.some((known) => known === value);
+}
+
+/**
+ * How the overview is ordered: as the address says, and otherwise as this viewer last chose. Remembering is a
+ * convenience, so blocked storage only means it doesn't last.
+ */
 export function useMonitorSort() {
-    const [sort, setSort] = useState<MonitorSort>('name');
+    const inUrl = urlParam(usePage().url, 'sort');
+    const [sort, setSort] = useState<MonitorSort>(isSort(inUrl) ? inUrl : 'name');
+    const isGiven = useRef(isSort(inUrl));
 
     // Read after mounting, so the server render and the first client render agree.
     useEffect(() => {
+        if (isGiven.current) {
+            return;
+        }
+
         try {
             const stored = localStorage.getItem(storageKey);
 
-            if (monitorSorts.some((known) => known === stored)) {
-                setSort(stored as MonitorSort);
+            if (isSort(stored)) {
+                setSort(stored);
             }
         } catch {
             // Unreadable or blocked storage leaves the monitors by name.
