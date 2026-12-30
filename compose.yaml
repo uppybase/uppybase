@@ -44,7 +44,8 @@ services:
 
     worker:
         <<: *uppybase
-        # Checks mostly wait on the network, so one worker process can run many of them side by side.
+        # Checks mostly wait on the network, so one worker process can run many of them side by side. It starts a second
+        # process for alerts by itself. For around 1000 monitors, see "Many monitors" in README.md.
         command: queue:work --queue=default,subscribers --concurrency=${WORKER_CONCURRENCY:-8}
         stop_grace_period: 2m
         healthcheck:

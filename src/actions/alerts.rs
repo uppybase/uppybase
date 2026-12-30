@@ -3,7 +3,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::automations::limits;
+use crate::automations::limits::{self, Outages};
 use crate::http::handlers::{alerting_settings, monitors, services};
 use crate::models::{Incident, Monitor, MonitorStatus, Probe, Service};
 
@@ -345,7 +345,7 @@ impl Alert {
     }
 
     /// Tells a channel how many alerts a limit kept from it, and about which monitors.
-    pub fn held_back(count: usize, monitors: &[String]) -> laravel::Result<Self> {
+    pub fn held_back(count: usize, monitors: &[String], outages: &Outages) -> laravel::Result<Self> {
         let title = match count {
             1 => "1 alert was held back".to_owned(),
             count => format!("{count} alerts were held back"),
@@ -354,12 +354,18 @@ impl Alert {
             [] => String::new(),
             monitors => format!(" They were about: {}.", limits::listed(monitors)),
         };
+        let standing = match (outages.ongoing(), outages.total) {
+            (_, 0) => String::new(),
+            (0, _) => " It is all over by now.".to_owned(),
+            (1, 1) => " The outage is not over yet.".to_owned(),
+            (ongoing, total) => format!(" {ongoing} of {total} outages are not over yet."),
+        };
 
         Ok(Self {
             event: "alerts.held".into(),
             title,
             body: format!(
-                "uppybase did not send them because an alert limit was reached.{about} \
+                "uppybase did not send them because an alert limit was reached.{about}{standing} \
                  The limits can be changed under Settings, Alerting."
             ),
             url: Some(route!(alerting_settings::edit)?),

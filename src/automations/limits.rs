@@ -2,9 +2,12 @@
 //! whole installation's per hour, the run's own, and the channel's per window. An alert over a limit
 //! is held: recorded, not sent, and counted in one summary the channel gets once the window is over.
 
+use std::collections::HashSet;
+
 use laravel::db::{self, values};
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
 use crate::actions::alerts::Alert;
@@ -12,8 +15,8 @@ use crate::actions::installation;
 use crate::automations::{notices, scope};
 use crate::jobs::SendAlert;
 use crate::models::{
-    AlertDelivery, AlertSummary, AlertingSettings, DeliveryKind, DeliveryStatus, Flow, FlowRun, HoldReason, Monitor,
-    NotificationChannel, RunMode, RunStatus, Service,
+    AlertDelivery, AlertSummary, AlertingSettings, DeliveryKind, DeliveryStatus, Flow, FlowRun, HoldReason, Incident,
+    Monitor, NotificationChannel, RunMode, RunStatus, Service,
 };
 
 const AN_HOUR: i64 = 60 * 60;
@@ -50,7 +53,7 @@ pub struct Limits {
 }
 
 struct FlowRunRef {
-    id: laravel::str::Uuid,
+    id: Uuid,
     is_test: bool,
 }
 
@@ -77,7 +80,7 @@ impl Limits {
             settings: AlertingSettings::current().await?,
             per_run: None,
             run: FlowRunRef {
-                id: laravel::str::Uuid::nil(),
+                id: Uuid::nil(),
                 is_test: false,
             },
             would_send: Vec::new(),
@@ -160,18 +163,33 @@ impl Limits {
             }
         };
 
-        db::table("alert_summaries")
-            .insert_or_ignore(values! {
-                id: laravel::str::uuid7(),
-                team_id: scope::team_id(),
-                notification_channel_id: channel.id,
-                starts_at: now,
-                due_at: due_at,
-                pending: true,
-            })
+        loop {
+            db::table("alert_summaries")
+                .insert_or_ignore(values! {
+                    id: laravel::str::uuid7(),
+                    team_id: scope::team_id(),
+                    notification_channel_id: channel.id,
+                    starts_at: now,
+                    due_at: due_at,
+                    pending: true,
+                })
+                .await?;
+
+            // Workers hold alerts side by side. Whoever opened the summary may have done so for a later alert than
+            // this one, and the lock this takes keeps the summary from leaving before this alert can be counted. When
+            // it left just now, the next one is opened.
+            let channel_id = channel.id;
+            let is_counted = db::query!(
+                "UPDATE alert_summaries SET starts_at = LEAST(starts_at, {now})
+                 WHERE notification_channel_id = {channel_id} AND pending"
+            )
+            .update()
             .await?;
 
-        Ok(())
+            if is_counted > 0 {
+                return Ok(());
+            }
+        }
     }
 
     /// Marks the installation's limit as reached and returns since when. Only the step that finds it
@@ -319,7 +337,8 @@ async fn send_summary(mut summary: AlertSummary) -> laravel::Result<()> {
         return Ok(());
     };
 
-    let alert = Alert::held_back(held.len(), &subjects_of(&held).await?)?;
+    let outages = Outages::among(&held).await?;
+    let alert = Alert::held_back(held.len(), &subjects_of(&held, &outages).await?, &outages)?;
     let delivery = create!(AlertDelivery {
         team_id: summary.team_id,
         notification_channel_id: Some(channel.id),
@@ -343,8 +362,44 @@ async fn send_summary(mut summary: AlertSummary) -> laravel::Result<()> {
     Ok(())
 }
 
-/// The names of the monitors and services the held alerts were about, each once, in the order they were first held.
-async fn subjects_of(held: &[AlertDelivery]) -> laravel::Result<Vec<String>> {
+/// How the outages stand that held alerts were about. Their recovery is not told to a channel that only has the
+/// summary, so the summary says which part is over.
+#[derive(Default)]
+pub struct Outages {
+    pub total: usize,
+    ongoing: HashSet<Uuid>,
+}
+
+impl Outages {
+    async fn among(held: &[AlertDelivery]) -> laravel::Result<Self> {
+        let ids: HashSet<Uuid> = held
+            .iter()
+            .filter(|delivery| delivery.kind != DeliveryKind::Recovery)
+            .filter_map(|delivery| delivery.incident_id)
+            .collect();
+        let ongoing = Incident::query()
+            .filter(Incident::id.is_in(ids.iter().copied().collect::<Vec<_>>()) & Incident::resolved_at.is_null())
+            .pluck(Incident::id)
+            .await?;
+
+        Ok(Self {
+            total: ids.len(),
+            ongoing: ongoing.into_iter().collect(),
+        })
+    }
+
+    pub fn ongoing(&self) -> usize {
+        self.ongoing.len()
+    }
+
+    fn is_ongoing(&self, delivery: &AlertDelivery) -> bool {
+        delivery.incident_id.is_some_and(|id| self.ongoing.contains(&id))
+    }
+}
+
+/// The names of the monitors and services the held alerts were about, each once: first those still in trouble, and
+/// then in the order they were first held.
+async fn subjects_of(held: &[AlertDelivery], outages: &Outages) -> laravel::Result<Vec<String>> {
     let run_ids: Vec<_> = held.iter().filter_map(|delivery| delivery.flow_run_id).collect();
     let runs = scope::runs().filter(FlowRun::id.is_in(run_ids)).get().await?;
     let monitor_ids: Vec<_> = runs.iter().filter_map(|run| run.monitor_id).collect();
@@ -353,7 +408,8 @@ async fn subjects_of(held: &[AlertDelivery]) -> laravel::Result<Vec<String>> {
     let services = Service::query().filter(Service::id.is_in(service_ids)).get().await?;
 
     let mut names: Vec<String> = Vec::new();
-    for delivery in held {
+    let (ongoing, rest): (Vec<_>, Vec<_>) = held.iter().partition(|delivery| outages.is_ongoing(delivery));
+    for delivery in ongoing.into_iter().chain(rest) {
         let Some(run) = runs.iter().find(|run| Some(run.id) == delivery.flow_run_id) else {
             continue;
         };

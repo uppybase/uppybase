@@ -150,6 +150,27 @@ The database, Redis and driver settings are fixed in `compose.yaml`. The app spe
 
 Ping monitors use unprivileged ICMP sockets, so the containers run with every Linux capability dropped. `compose.yaml` sets `net.ipv4.ping_group_range` for this.
 
+### Many monitors
+
+Checks mostly wait for an answer, so the worker runs several side by side. When many sites stop answering at once, each of those checks lasts until its timeout. With too few places, the other checks then run late. Alerts do not wait for that: the worker starts a second process that handles nothing but alerts.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `WORKER_CONCURRENCY` | `8` | How many checks run side by side. Read by `compose.yaml`; without Docker, pass `--concurrency` to `queue:work`. |
+| `ALERT_WORKER_CONCURRENCY` | `4` | How many jobs about alerts run side by side, on top of the checks. |
+| `DB_MAX_CONNECTIONS` | `10` | The most database connections each process opens. |
+
+The defaults suit an installation with up to a few hundred monitors. For around 1000 on a small server, start with this in `.env` and run `docker compose up -d`:
+
+```ini
+WORKER_CONCURRENCY=32
+DB_MAX_CONNECTIONS=20
+```
+
+These are starting points, not measured limits. If checks still run late, raise `WORKER_CONCURRENCY` first. Four processes use the database: the web app, the worker, its process for alerts and the scheduler. Keep four times `DB_MAX_CONNECTIONS` below the 100 connections PostgreSQL allows by default, with some room for backups and migrations.
+
+The scheduler and the worker have to share one cache, or a monitor can be queued twice. `compose.yaml` uses Redis for it; without Docker, set `CACHE_STORE` to `redis` or `database`.
+
 ### Custom status page domains
 
 A status page can have its own domain, such as `status.acme.com`, set in its form. That domain then shows the page at `/`, with its feed and the links in subscriber emails, and nothing else: the dashboard, login and API are not reachable on it. `/status/<address>` on your main URL keeps working.
@@ -204,7 +225,7 @@ Going back to an older version works the same way, as long as the newer one didn
 
 ### Running without Docker
 
-Each [release](https://github.com/uppybase/uppybase/releases) also has Linux builds for x86_64 and aarch64, with a `checksums.txt` to verify them. An archive holds the `uppybase` binary and the `public/`, `resources/views/` and `storage/` directories it reads, so start it from the extracted directory. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12) and the system's time zone data, the `tzdata` package, which minimal container images leave out. You bring PostgreSQL and its client tools for [backups](#without-docker), Redis if your `.env` uses it for the queue, cache or sessions, a `.env` based on the included `.env.example`, and a process manager such as systemd that keeps three processes running: `./uppybase`, `./uppybase queue:work --queue=default,subscribers` and `./uppybase schedule:work`. Run `./uppybase migrate --force` on every upgrade before starting them.
+Each [release](https://github.com/uppybase/uppybase/releases) also has Linux builds for x86_64 and aarch64, with a `checksums.txt` to verify them. An archive holds the `uppybase` binary and the `public/`, `resources/views/` and `storage/` directories it reads, so start it from the extracted directory. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12) and the system's time zone data, the `tzdata` package, which minimal container images leave out. You bring PostgreSQL and its client tools for [backups](#without-docker), Redis if your `.env` uses it for the queue, cache or sessions, a `.env` based on the included `.env.example`, and a process manager such as systemd that keeps three processes running: `./uppybase`, `./uppybase queue:work --queue=default,subscribers --concurrency=8` and `./uppybase schedule:work`. The worker starts the process for alerts itself. Run `./uppybase migrate --force` on every upgrade before starting them.
 
 ### Backups
 

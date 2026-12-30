@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -6,6 +8,7 @@ use laravel::time::Timestamp;
 
 use crate::actions::heartbeats::{self, Rhythm};
 use crate::actions::logs::{self, Event};
+use crate::actions::maintenance::Maintenance;
 use crate::actions::probes::Outcome;
 use crate::actions::tags::{self, TagChoice};
 use crate::actions::{
@@ -356,28 +359,107 @@ pub async fn dispatch_due() -> laravel::Result<()> {
     let maintenance = maintenance::current().await?;
     maintenance::hold_due(&maintenance).await?;
 
-    let due = Monitor::query()
-        .filter(Monitor::paused.eq(false) & Monitor::next_check_at.le(laravel::now().timestamp()))
-        .get()
-        .await?;
-
-    for monitor in due {
-        if maintenance.covers(monitor.id) {
-            continue;
-        }
-
-        let is_claimed = match monitor.probe.kind() {
-            ProbeKind::Push => heartbeats::claim(&monitor).await?,
-            _ => claim(&monitor).await?,
-        };
-
-        if is_claimed {
-            CheckMonitor { monitor_id: monitor.id }.dispatch().await?;
-        }
-    }
+    check_due(&maintenance).await?;
 
     // Pauses, maintenance and edits move a service without a check, so those are caught up with here...
     Box::pin(service_incidents::sync()).await
+}
+
+/// Queues a check of every monitor whose time has come. One whose last check has not run yet is passed over and stays
+/// due, so a worker that cannot keep up finds each monitor on the queue once, however far behind it gets.
+async fn check_due(maintenance: &Maintenance) -> laravel::Result<()> {
+    let now = laravel::now().timestamp();
+    let Some(covered) = maintenance.monitor_ids() else {
+        return Ok(());
+    };
+    let due = Monitor::query()
+        .filter(Monitor::paused.eq(false) & Monitor::next_check_at.le(now))
+        .filter(Monitor::id.is_not_in(covered))
+        .get()
+        .await?;
+    let mut queued = Vec::new();
+
+    for monitor in due {
+        let is_queued = CheckMonitor { monitor_id: monitor.id }.dispatch().await?.is_some();
+
+        // The deadline of a push monitor stays until its check has looked at it, so a heartbeat that comes in first
+        // still counts.
+        if is_queued && monitor.probe.kind() != ProbeKind::Push {
+            queued.push(monitor);
+        }
+    }
+
+    schedule_next(&queued, now).await
+}
+
+/// How often the scheduler looks for monitors that are due.
+const TICK_SECONDS: usize = 5;
+
+/// So many monitors at once are no burden, whatever their share.
+const FEW: usize = 5;
+
+/// Moves monitors that were just queued to their next check. This comes after the queueing: a scheduler that is killed
+/// in between checks a monitor twice, and the other way around it would skip one, which for some takes a day.
+async fn schedule_next(queued: &[Monitor], now: Timestamp) -> laravel::Result<()> {
+    let crowded = crowded_intervals(queued).await?;
+    let (crowded, steady): (Vec<&Monitor>, Vec<&Monitor>) = queued
+        .iter()
+        .partition(|monitor| crowded.contains(&monitor.interval_seconds));
+    let ids = |monitors: Vec<&Monitor>| monitors.iter().map(|monitor| monitor.id).collect::<Vec<Uuid>>();
+    let (crowded, steady) = (ids(crowded), ids(steady));
+
+    // Both leave a monitor alone whose next check was set in the meantime, by an edit or by the check itself.
+    // Counting from the previous deadline keeps a monitor on its rhythm; counting from "now" would let every late tick
+    // push it back for good...
+    if !steady.is_empty() {
+        db::query!(
+            "UPDATE monitors SET next_check_at = CASE
+                WHEN next_check_at + make_interval(secs => interval_seconds) > {now}
+                THEN next_check_at + make_interval(secs => interval_seconds)
+                ELSE {now} + make_interval(secs => interval_seconds)
+             END
+             WHERE id IN ({...steady}) AND next_check_at <= {now}"
+        )
+        .update()
+        .await?;
+    }
+
+    // Sooner than their interval and never later, and not so soon that two failures in a row say little.
+    if !crowded.is_empty() {
+        db::query!(
+            "UPDATE monitors SET next_check_at = {now} + make_interval(secs => interval_seconds * (0.5 + random() / 2))
+             WHERE id IN ({...crowded}) AND next_check_at <= {now}"
+        )
+        .update()
+        .await?;
+    }
+
+    Ok(())
+}
+
+/// The intervals with far more monitors due at once than their share. An import, a resume or the end of maintenance
+/// lines monitors up, and without this they would all be checked in the same second from then on.
+async fn crowded_intervals(queued: &[Monitor]) -> laravel::Result<Vec<i32>> {
+    let mut due: HashMap<i32, usize> = HashMap::new();
+    for monitor in queued {
+        *due.entry(monitor.interval_seconds).or_default() += 1;
+    }
+    due.retain(|_, count| *count > FEW);
+
+    let mut crowded = Vec::new();
+    for (interval, count) in due {
+        let running = Monitor::query()
+            .filter(Monitor::paused.eq(false) & Monitor::interval_seconds.eq(interval))
+            .count()
+            .await?;
+        let share = usize::try_from(running)? * TICK_SECONDS / usize::try_from(interval)?.max(TICK_SECONDS);
+
+        if count > FEW + share + share / 2 {
+            crowded.push(interval);
+        }
+    }
+
+    Ok(crowded)
 }
 
 pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<Monitor> {
@@ -588,25 +670,4 @@ async fn track_incident(
         }
         _ => Ok(None),
     }
-}
-
-// Only the runner whose update still matches the loaded deadline may dispatch, so concurrent schedulers never double-check a monitor...
-async fn claim(monitor: &Monitor) -> laravel::Result<bool> {
-    let claimed = update!(Monitor::query().filter(
-        Monitor::id.eq(monitor.id) & Monitor::next_check_at.eq(monitor.next_check_at)
-    ) {
-        next_check_at: next_deadline(monitor),
-    })
-    .await?;
-
-    Ok(claimed == 1)
-}
-
-// Counting from the previous deadline keeps a monitor on its rhythm; counting from "now" would let every late tick push it back for good...
-fn next_deadline(monitor: &Monitor) -> laravel::time::Timestamp {
-    let now = laravel::now().timestamp();
-    let interval = monitor.interval_seconds.seconds();
-    let on_rhythm = monitor.next_check_at.plus(interval);
-
-    if on_rhythm > now { on_rhythm } else { now.plus(interval) }
 }

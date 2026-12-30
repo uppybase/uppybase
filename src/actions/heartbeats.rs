@@ -1,6 +1,5 @@
 //! Push monitors: what a job reports about itself, and when its silence counts as a failure.
 
-use laravel::cache;
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -323,14 +322,6 @@ pub async fn wait_afresh(monitors: Vec<Monitor>) -> laravel::Result<()> {
     }
 
     Ok(())
-}
-
-/// Whether this scheduler run is the one to have the missed deadline looked at. The deadline itself stays until that
-/// has happened, so a heartbeat that arrives first still counts; a job that got lost is sent again after a while.
-pub async fn claim(monitor: &Monitor) -> laravel::Result<bool> {
-    let key = format!("heartbeat-due:{}:{}", monitor.id, monitor.next_check_at);
-
-    cache::add(&key, true, 5.minutes()).await
 }
 
 async fn expect(monitor: &mut Monitor, next: Expectation) -> laravel::Result<()> {
