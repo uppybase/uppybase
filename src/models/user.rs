@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use laravel::auth::{Authenticatable, RememberToken};
 use laravel::crypt::Encrypted;
 use laravel::db;
@@ -43,6 +45,9 @@ pub struct User {
     /// Where signing in leads when the person was not on their way somewhere else.
     #[default]
     pub start_page: StartPage,
+    /// How the person left the list of monitors.
+    #[serde(skip)]
+    pub monitor_list: Option<MonitorList>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -77,6 +82,24 @@ pub enum StartPage {
     Monitors,
     Services,
     Incidents,
+}
+
+/// Only what the person chose. The rest depends on how many monitors there are.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, db::Json)]
+#[serde(default)]
+pub struct MonitorList {
+    pub sort: Option<MonitorSort>,
+    /// Whether a group is open, by its id. The nil id is for the monitors in none.
+    pub groups: HashMap<Uuid, bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum MonitorSort {
+    Name,
+    Status,
+    Response,
+    Uptime,
 }
 
 impl User {

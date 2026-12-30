@@ -67,4 +67,4 @@ pub use service::{
 };
 pub use status_page::{PagePlacement, PageService, PageServiceRole, PageTheme, StatusPage, StatusPageFactory};
 pub use tag::{Tag, TagColor, TagFactory};
-pub use user::{Clock, Role, StartPage, User, UserFactory};
+pub use user::{Clock, MonitorList, MonitorSort, Role, StartPage, User, UserFactory};

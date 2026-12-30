@@ -493,7 +493,8 @@
             "pause": "Pause all",
             "resume": "Resume all",
             "only": "Show only this group",
-            "show": "Show every monitor in {name}"
+            "show": "Show every monitor in {name}",
+            "planMaintenance": "Plan maintenance"
         },
         "selection": {
             "label": "Actions for the selected monitors",
@@ -626,7 +627,9 @@
                 },
                 "more": "and {count} more",
                 "close": "Close"
-            }
+            },
+            "maintenance": "Plan maintenance",
+            "maintenanceTooMany": "A window takes at most {max} hand-picked monitors. Filter on a tag, group or environment and select them all: the window then follows it, also for monitors you add later."
         },
         "environment": {
             "label": "Environment",

@@ -71,20 +71,6 @@ pub struct IndexQuery {
     managed_by: Option<String>,
     /// Narrows the list to one status. The page does the narrowing, so the counts keep covering every monitor.
     status: Option<DisplayStatus>,
-    /// Narrows the list to names and targets that hold this, on the page as well.
-    #[validate(max_length(255))]
-    search: Option<String>,
-    sort: Option<Sort>,
-}
-
-/// The order of the overview. The page does the sorting, as it follows the statuses.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
-#[serde(rename_all = "snake_case")]
-pub enum Sort {
-    Name,
-    Status,
-    Response,
-    Uptime,
 }
 
 #[laravel::query]
@@ -171,7 +157,7 @@ struct Section {
     status: DisplayStatus,
 }
 
-pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
+pub async fn index(Authenticated(user): Authenticated<User>, Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
     // Tags no monitor wears would only filter down to an empty page...
     let tags = Tag::query().has(Tag::monitors).order_by(Tag::name.asc()).get().await?;
     let groups = MonitorGroup::query()
@@ -238,8 +224,7 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             managers,
             managedBy => shown.managed_by,
             status => query.status,
-            search => query.search,
-            sort => query.sort,
+            preferences => user.monitor_list.unwrap_or_default(),
             channels => inertia::optional(channel_options),
             hasServices => Service::query().exists().await?,
         },

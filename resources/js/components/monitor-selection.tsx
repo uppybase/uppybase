@@ -12,6 +12,7 @@ import {
     Tags,
     Timer,
     Trash2,
+    Wrench,
     X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -46,6 +47,8 @@ import type { Channel, MonitorListing } from '@/types';
 const MAX_PICKED = 5000;
 /** The form for a service gets the picked monitors in its address, which has to stay within what a proxy accepts. */
 const MAX_IN_SERVICE = 200;
+/** The form for maintenance gets hand-picked monitors the same way. */
+const MAX_IN_MAINTENANCE = 100;
 /** Matches how many the server deletes while someone waits; more go in the background. */
 const DELETED_AT_ONCE = 10;
 /** Pausing more than this is worth a second look: nobody hears of an outage of any of them. */
@@ -122,6 +125,8 @@ interface Props {
     /** The monitors the overview lists. */
     listed: MonitorListing[];
     filters: Filters;
+    /** The form for maintenance over everything the filters show, when a window can follow them. */
+    labelsHref: string | null;
     groups: string[];
     environments: string[];
     tags: string[];
@@ -130,7 +135,7 @@ interface Props {
 }
 
 /** The actions for the picked monitors, floating at the bottom of the screen while anything is picked. */
-export function SelectionBar({ selection, listed, filters, groups, environments, tags, channels }: Props) {
+export function SelectionBar({ selection, listed, filters, labelsHref, groups, environments, tags, channels }: Props) {
     const [action, setAction] = useState<Action>(null);
     const [isBusy, setBusy] = useState(false);
     const selected = useMemo(() => {
@@ -169,6 +174,24 @@ export function SelectionBar({ selection, listed, filters, groups, environments,
         });
     }
 
+    function planMaintenance() {
+        if (selection.isAll && labelsHref) {
+            router.visit(labelsHref);
+        } else if (count > MAX_IN_MAINTENANCE) {
+            toast.info(t('monitors.selection.maintenanceTooMany', { max: MAX_IN_MAINTENANCE }));
+        } else {
+            router.visit(`/maintenance/create?monitors=${selection.ids.join(',')}`);
+        }
+    }
+
+    function createService() {
+        if (count > MAX_IN_SERVICE) {
+            toast.info(t('monitors.selection.serviceTooMany', { max: MAX_IN_SERVICE }));
+        } else {
+            router.visit(`/services/create?monitors=${selection.ids.join(',')}`);
+        }
+    }
+
     const pause = () => send('post', '/pause');
     const isDisabled = isBusy || isTooMany;
     const dialog = (of: NonNullable<Action>) => ({
@@ -198,7 +221,7 @@ export function SelectionBar({ selection, listed, filters, groups, environments,
             <div
                 role="toolbar"
                 aria-label={t('monitors.selection.label')}
-                className="fixed inset-x-4 bottom-4 z-20 mx-auto flex max-w-3xl animate-in flex-wrap items-center gap-2 rounded-xl border bg-card px-3 py-2 shadow-lg duration-200 fade-in slide-in-from-bottom-2 motion-reduce:animate-none"
+                className="fixed inset-x-4 bottom-4 z-20 mx-auto flex max-w-4xl animate-in flex-wrap items-center gap-2 rounded-xl border bg-card px-3 py-2 shadow-lg duration-200 fade-in slide-in-from-bottom-2 motion-reduce:animate-none"
             >
                 <WithTooltip label={t('monitors.selection.clear')}>
                     <Button
@@ -264,23 +287,12 @@ export function SelectionBar({ selection, listed, filters, groups, environments,
                             ))}
                         </DropdownMenuContent>
                     </DropdownMenu>
-                    <WithTooltip
-                        label={
-                            count > MAX_IN_SERVICE && t('monitors.selection.serviceTooMany', { max: MAX_IN_SERVICE })
-                        }
-                    >
-                        {/* The tooltip has to say why, and a disabled button hears no pointer. */}
-                        <span tabIndex={count > MAX_IN_SERVICE ? 0 : undefined}>
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={isDisabled || count > MAX_IN_SERVICE}
-                                onClick={() => router.visit(`/services/create?monitors=${selection.ids.join(',')}`)}
-                            >
-                                <Boxes /> {t('monitors.selection.service')}
-                            </Button>
-                        </span>
-                    </WithTooltip>
+                    <Button variant="ghost" size="sm" disabled={isDisabled} onClick={planMaintenance}>
+                        <Wrench /> {t('monitors.selection.maintenance')}
+                    </Button>
+                    <Button variant="ghost" size="sm" disabled={isDisabled} onClick={createService}>
+                        <Boxes /> {t('monitors.selection.service')}
+                    </Button>
                     <Button
                         variant="ghost"
                         size="sm"

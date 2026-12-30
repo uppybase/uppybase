@@ -39,7 +39,7 @@ export function ManagedByBadge({
         <WithTooltip label={iconOnly ? `${label}. ${t('managedBy.hint')}` : t('managedBy.hint')}>
             <span
                 className={cn(
-                    'relative z-10 inline-flex shrink-0 items-center gap-1 text-muted-foreground',
+                    'inline-flex shrink-0 items-center gap-1 text-muted-foreground',
                     iconOnly ? 'text-subtle' : 'max-w-full rounded-full border px-2 py-0.5 text-xs',
                     className,
                 )}

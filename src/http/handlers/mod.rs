@@ -50,6 +50,7 @@ pub mod monitor_checks;
 pub mod monitor_exports;
 pub mod monitor_import_previews;
 pub mod monitor_imports;
+pub mod monitor_list_preferences;
 pub mod monitor_pauses;
 pub mod monitor_selection_channels;
 pub mod monitor_selection_environments;
