@@ -78,9 +78,10 @@ To try all this without publishing anything, start the workflow by hand from the
 **An urgent fix while `main` already holds work for the next version** gets a branch from the last release:
 
 ```shell
-git switch -c release/1.2 v1.2.3
+git push origin 'v1.2.3^{commit}:refs/heads/release/1.2'
+git fetch origin
+git switch -c fix/for-1.2 origin/release/1.2
 git cherry-pick <the fix on main>
-git push -u origin release/1.2
 ```
 
-Set the version and add the notes on that branch, wait for CI and tag it there. `latest` stays with the highest version. Add the notes to `main` as well.
+Set the version and add the notes there too, and open a pull request to `release/1.2`: like `main`, it takes nothing else. Then tag the merged commit on `release/1.2`. `latest` stays with the highest version. Add the notes to `main` as well.
