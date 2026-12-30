@@ -32,6 +32,13 @@ pub struct Shown {
     unpublished: Vec<Uuid>,
 }
 
+/// An announcement as it was when someone looked at it.
+#[laravel::input]
+pub struct Seen {
+    id: Uuid,
+    updated_at: Timestamp,
+}
+
 pub struct Text {
     pub title: String,
     pub body: Option<String>,
@@ -201,18 +208,26 @@ pub async fn create(
 }
 
 /// Changes what the pages say. A page with a text of its own keeps it, except those in `overwrite`: the announcements
-/// someone saw and chose to replace. Whether it is resolved is up to each page and does not change.
+/// someone saw and chose to replace. When one of those says something else by now, nothing happens. Whether it is resolved is up to each page and does not change.
 pub async fn update(
     shared: &SharedAnnouncement,
     text: Text,
-    overwrite: &[Uuid],
+    overwrite: &[Seen],
     notify_subscribers: bool,
 ) -> laravel::Result<(SharedAnnouncement, Outcome)> {
     let (shared, changed, left_alone, emails) = db::transaction(async |_| {
         let (mut shared, announcements) = hold(shared).await?;
-        let (changed, others): (Vec<Announcement>, Vec<Announcement>) = announcements
-            .into_iter()
-            .partition(|it| it.says_the_same_as(&shared) || overwrite.contains(&it.id));
+        let seen: HashMap<Uuid, Timestamp> = overwrite.iter().map(|seen| (seen.id, seen.updated_at)).collect();
+        let (mut changed, own): (Vec<Announcement>, Vec<Announcement>) =
+            announcements.into_iter().partition(|it| it.says_the_same_as(&shared));
+        let (replaced, others): (Vec<Announcement>, Vec<Announcement>) =
+            own.into_iter().partition(|it| seen.contains_key(&it.id));
+
+        if replaced.iter().any(|it| seen.get(&it.id) != Some(&it.updated_at)) {
+            invalid!("overwrite" => "Nothing was changed. A page with its own text was changed in the meantime. Look at what it says now and try again.");
+        }
+
+        changed.extend(replaced);
         let changed: Vec<Uuid> = changed.iter().map(|announcement| announcement.id).collect();
 
         update!(Announcement::query().filter(Announcement::id.is_in(&changed)) {

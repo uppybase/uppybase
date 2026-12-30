@@ -360,7 +360,7 @@ async fn a_change_for_all_pages_leaves_a_page_with_its_own_text_alone(app: Appli
     // Only what someone saw and chose is replaced.
     app.put(&url)
         .acting_as(&admin)
-        .json(json!({ "title": "Fixed soon", "level": "info", "overwrite": [own.id] }))
+        .json(json!({ "title": "Fixed soon", "level": "info", "overwrite": [{ "id": own.id, "updated_at": on(&bolt).await?.updated_at }] }))
         .await
         .assert_redirect();
     assert_eq!(on(&bolt).await?.title, "Fixed soon");
@@ -368,6 +368,62 @@ async fn a_change_for_all_pages_leaves_a_page_with_its_own_text_alone(app: Appli
         .await
         .assert_inertia()
         .equals("status.announcements.0.title", "Fixed soon");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_text_that_changed_after_someone_saw_it_is_not_replaced(app: Application) -> laravel::Result<()> {
+    MailSettings::factory().create().await?;
+    let mail = mail::fake();
+    let admin = User::factory().create().await?;
+    let (acme, bolt) = (page("Acme").await?, page("Bolt").await?);
+    follow(&bolt, &["bob@example.com"]).await?;
+    let shared = post(&app, &admin, &[&acme, &bolt]).await?;
+    let url = format!("/announcements/{}", shared.id);
+    let own_url = format!("/status-pages/{}/announcements/{}", bolt.id, on(&bolt).await?.id);
+    let say = async |title: &str| {
+        app.put(&own_url)
+            .acting_as(&admin)
+            .json(json!({ "title": title }))
+            .await
+            .assert_redirect();
+    };
+
+    say("Only your shop is down").await;
+    let page = app.get(&url).acting_as(&admin).await.assert_inertia();
+    let seen = json!([{ "id": page.prop("copies.1.id"), "updated_at": page.prop("copies.1.updated_at") }]);
+    say("Your shop works, your mail does not").await;
+
+    app.put(&url)
+        .acting_as(&admin)
+        .json(json!({ "title": "Fixed soon", "level": "info", "notify_subscribers": true, "overwrite": seen }))
+        .await
+        .assert_invalid(&["overwrite"]);
+    assert_eq!(on(&bolt).await?.title, "Your shop works, your mail does not");
+    assert_eq!(on(&acme).await?.title, "Host is down", "nothing changes at all");
+    mail.assert_nothing_sent();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_form_without_pages_says_what_was_looked_for(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let monitor = Monitor::factory().create().await?;
+    let monitors = format!("monitors={}", monitor.id);
+
+    for (query, missed) in [
+        (monitors.as_str(), json!("monitors")),
+        ("outage=true", json!("outage")),
+        ("", json!(null)),
+    ] {
+        app.get(format!("/announcements/create?{query}"))
+            .acting_as(&admin)
+            .await
+            .assert_inertia()
+            .equals("missed", missed);
+    }
 
     Ok(())
 }

@@ -22,11 +22,13 @@ interface Props {
     labels: LabelOptions;
     /** The pages to start with. */
     chosen: string[];
+    /** What it was opened for, when no page shows that. */
+    missed: 'monitors' | 'outage' | null;
     /** The labels to start with. */
     selector: MaintenanceSelector | null;
 }
 
-export default function Create({ pages, labels, chosen, selector }: Props) {
+export default function Create({ pages, labels, chosen, missed, selector }: Props) {
     const [way, setWay] = useState<Way>(selector ? 'labels' : 'chosen');
     const [pageIds, setPageIds] = useState(chosen);
     const [choices, setChoices] = useState<SelectorChoices>(() => choicesOf(selector));
@@ -86,6 +88,11 @@ export default function Create({ pages, labels, chosen, selector }: Props) {
                 </Section>
 
                 <Section title={t('statusPages.shared.form.where')}>
+                    {missed && (
+                        <p className="rounded-lg border border-status-degraded/40 px-4 py-3 text-sm">
+                            {t(`statusPages.shared.form.missed.${missed}`)}
+                        </p>
+                    )}
                     <div>
                         <Segmented<Way>
                             label={t('statusPages.shared.form.by')}

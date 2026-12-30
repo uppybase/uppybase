@@ -25,6 +25,7 @@ export interface AnnouncementCopy {
     id: string;
     page: { id: string; name: string; slug: string; published: boolean };
     resolved_at: string | null;
+    updated_at: string;
     /** What the page says instead, when it was changed there. */
     own: { title: string; body: string | null; level: AnnouncementLevel } | null;
     /** How many people an email about this page reaches. */

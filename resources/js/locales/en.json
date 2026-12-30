@@ -1263,6 +1263,10 @@
                     "none": "Post announcement",
                     "one": "Post on 1 page",
                     "other": "Post on {count} pages"
+                },
+                "missed": {
+                    "monitors": "No status page shows the monitors you selected, by themselves or as part of a service. Choose the pages yourself.",
+                    "outage": "No published status page shows an outage now. Choose the pages yourself."
                 }
             },
             "notify": {

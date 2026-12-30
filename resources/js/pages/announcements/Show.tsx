@@ -139,19 +139,37 @@ function EditEverywhere({
     copies: AnnouncementCopy[];
 }) {
     const own = copies.filter((copy) => copy.own);
-    const form = useForm<AnnouncementWords & { notify_subscribers: boolean; overwrite: string[] }>({
+    const form = useForm<AnnouncementWords & { notify_subscribers: boolean; overwrite: boolean }>({
         title: announcement.title,
         body: announcement.body ?? '',
         level: announcement.level,
         notify_subscribers: false,
-        overwrite: [],
+        overwrite: false,
     });
-    const changed = copies.filter((copy) => !copy.own || form.data.overwrite.includes(copy.id));
+    const errors = form.errors as Record<string, string | undefined>;
+    const changed = copies.filter((copy) => !copy.own || form.data.overwrite);
     const emails = changed.filter((copy) => !copy.resolved_at).reduce((sum, copy) => sum + copy.readers, 0);
+
+    // The server refuses when one of these changed after it was shown here.
+    form.transform((data) => ({
+        ...data,
+        overwrite: data.overwrite ? own.map(({ id, updated_at }) => ({ id, updated_at })) : [],
+    }));
 
     function submit(event: FormEvent) {
         event.preventDefault();
-        form.put(url, { ...keepErrorsInView, preserveScroll: true });
+        form.put(url, {
+            ...keepErrorsInView,
+            preserveScroll: true,
+            onError: (rejected) => {
+                keepErrorsInView.onError();
+
+                // What the pages say is new by now, so replacing it takes another look.
+                if ('overwrite' in rejected) {
+                    form.setData('overwrite', false);
+                }
+            },
+        });
     }
 
     return (
@@ -170,9 +188,14 @@ function EditEverywhere({
                                 : t('statusPages.shared.show.overwrite.other', { count: own.length })
                         }
                         hint={own.map((copy) => copy.page.name).join(', ')}
-                        checked={form.data.overwrite.length > 0}
-                        onChange={(checked) => form.setData('overwrite', checked ? own.map((copy) => copy.id) : [])}
+                        checked={form.data.overwrite}
+                        onChange={(checked) => form.setData('overwrite', checked)}
                     />
+                )}
+                {errors.overwrite && (
+                    <p role="alert" className="text-sm text-destructive">
+                        {errors.overwrite}
+                    </p>
                 )}
                 {emails > 0 && (
                     <Extra
@@ -227,7 +250,12 @@ function Copy({
                         </span>
                     )}
                 </div>
-                {own && <p className="text-xs wrap-break-word text-muted-foreground">{own.title}</p>}
+                {own && (
+                    <div className="grid gap-0.5 text-xs wrap-break-word text-muted-foreground">
+                        <p>{own.title}</p>
+                        {own.body && <p className="whitespace-pre-line text-subtle">{own.body}</p>}
+                    </div>
+                )}
             </div>
             <span className={cn('text-xs', isAlone ? 'text-status-degraded' : 'text-muted-foreground')}>{state}</span>
         </div>

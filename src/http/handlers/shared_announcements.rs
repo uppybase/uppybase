@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::actions::coverage::{self, Choices};
 use crate::actions::logs::{self, Event};
-use crate::actions::shared_announcements::{self as shared_actions, Pages, Shown, Text};
+use crate::actions::shared_announcements::{self as shared_actions, Pages, Seen, Shown, Text};
 use crate::actions::{maintenance, outages, page_mails, services};
 use crate::http::handlers::maintenance_windows::{ids_in, label_options};
 use crate::http::toast;
@@ -73,7 +73,7 @@ pub struct SharedAnnouncementChanges {
     /// Announcements with a text of their own to replace all the same.
     #[serde(default)]
     #[validate(max_items(50000))]
-    overwrite: Vec<Uuid>,
+    overwrite: Vec<Seen>,
 }
 
 pub async fn index() -> laravel::Result<Page> {
@@ -126,6 +126,12 @@ pub async fn create(Query(query): Query<CreateQuery>, request: Request) -> larav
     } else {
         shared_actions::showing(&monitor_ids).await?
     };
+    // Someone who came from somewhere with pages in mind should not find an empty form without a reason.
+    let missed = match page_ids.is_empty() {
+        true if query.outage => Some("outage"),
+        true if !monitor_ids.is_empty() => Some("monitors"),
+        _ => None,
+    };
     let labelled = request.uri().query().unwrap_or_default();
     let selector = coverage::selecting(
         ids_in(labelled, "tag"),
@@ -154,6 +160,7 @@ pub async fn create(Query(query): Query<CreateQuery>, request: Request) -> larav
                 .collect::<Vec<_>>(),
             labels => label_options().await?,
             chosen => page_ids,
+            missed,
             selector => match &selector {
                 Some(selector) => Some(coverage::describe_selector(selector).await?),
                 None => None,
@@ -201,6 +208,7 @@ pub async fn show(shared_announcement: SharedAnnouncement) -> laravel::Result<Pa
                     "id": announcement.id,
                     "page": { "id": page.id, "name": page.name, "slug": page.slug, "published": page.published },
                     "resolved_at": announcement.resolved_at,
+                    "updated_at": announcement.updated_at,
                     "own": own.then(|| json!({
                         "title": announcement.title,
                         "body": announcement.body,
