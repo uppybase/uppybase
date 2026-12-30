@@ -124,9 +124,9 @@ jobs:
             - name: Publish the multi-architecture image
               working-directory: digests
               run: |
-                  docker buildx imagetools create \
-                      $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-                      $(printf "$IMAGE@sha256:%s " *)
+                  mapfile -t tags < <(jq -r '.tags[] | "--tag", .' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+                  digests=(*)
+                  docker buildx imagetools create "${tags[@]}" "${digests[@]/#/$IMAGE@sha256:}"
 
     binary:
         name: Binary (${{ matrix.arch }})
@@ -200,6 +200,6 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
                   GH_REPO: ${{ github.repository }}
               run: |
-                  sha256sum *.tar.gz > checksums.txt
+                  sha256sum -- *.tar.gz > checksums.txt
                   case "$GITHUB_REF_NAME" in *-*) prerelease=--prerelease ;; *) prerelease= ;; esac
-                  gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $prerelease *.tar.gz checksums.txt
+                  gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $prerelease -- *.tar.gz checksums.txt
