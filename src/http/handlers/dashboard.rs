@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::actions::engine;
 use crate::actions::maintenance::{self, Maintenance};
+use crate::actions::notification_channels;
 use crate::actions::onboarding;
 use crate::actions::services;
 use crate::actions::uptime::{self, Bucket};
@@ -136,10 +137,24 @@ pub async fn show(
             avgResponseMs => uptime::totals(&all_day).avg_response_ms,
             events => recent_events(&monitors).await?,
             maintenance => maintenance_ahead().await?,
+            channelsWithoutBackup => channels_without_backup(&user).await?,
             services => services_needing_attention(&current).await?,
         },
     )
     .into_response())
+}
+
+/// Named to admins, who can give them one. A new installation has other things to do first.
+async fn channels_without_backup(user: &User) -> laravel::Result<Vec<Value>> {
+    if !user.is_admin() || !Monitor::query().exists().await? {
+        return Ok(Vec::new());
+    }
+
+    Ok(notification_channels::mail_without_a_way_around()
+        .await?
+        .iter()
+        .map(|channel| json!({ "id": channel.id, "name": channel.name }))
+        .collect())
 }
 
 /// The mean of every monitor's uptime over its buckets, leaving out monitors without checks there.

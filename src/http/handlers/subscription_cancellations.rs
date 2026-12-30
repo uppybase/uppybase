@@ -1,7 +1,7 @@
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
-use crate::actions::page_subscribers;
+use crate::actions::{mail_log, page_subscribers};
 use crate::http::handlers::public_page_subscribers::ensure_active;
 use crate::models::StatusPage;
 
@@ -14,6 +14,7 @@ pub async fn store(
     ensure_active().await?;
     if let Some(subscriber) = page_subscribers::holding(&status_page, &token).await? {
         subscriber.delete().await?;
+        mail_log::forget_former_subscribers().await?;
     }
 
     Ok(Json(json!({ "ok": true })))

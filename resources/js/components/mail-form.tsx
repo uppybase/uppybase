@@ -10,7 +10,7 @@ import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
-const providers = ['smtp', 'resend', 'postmark', 'mailersend', 'mailgun'] as const;
+const providers = ['smtp', 'resend', 'postmark', 'mailersend', 'mailgun', 'shipmail'] as const;
 
 type Provider = (typeof providers)[number];
 type Encryption = 'tls' | 'starttls' | 'none';
@@ -20,6 +20,7 @@ export interface MailSettings {
     provider: Provider;
     from_address: string;
     from_name: string | null;
+    reply_to?: string | null;
     host?: string | null;
     port?: number | null;
     encryption?: Encryption | null;
@@ -29,6 +30,8 @@ export interface MailSettings {
     /** Secrets stay on the server; these only say whether one is stored. */
     has_password?: boolean;
     has_api_key?: boolean;
+    /** A Shipmail test key, which delivers nothing to anyone. */
+    is_test_key?: boolean;
 }
 
 const encryptions: { value: Encryption; label: string }[] = [
@@ -61,6 +64,7 @@ export function MailForm({ settings, stored, action, submitLabel, secondary, aft
         provider: settings.provider,
         from_address: settings.from_address,
         from_name: settings.from_name ?? '',
+        reply_to: settings.reply_to ?? '',
         host: settings.host ?? '',
         port: settings.port ? String(settings.port) : '',
         encryption: settings.encryption ?? ('starttls' as Encryption),
@@ -84,6 +88,7 @@ export function MailForm({ settings, stored, action, submitLabel, secondary, aft
             provider: data.provider,
             from_address: data.from_address,
             from_name: data.from_name,
+            reply_to: data.reply_to,
             ...(data.provider === 'smtp'
                 ? {
                       host: data.host,
@@ -99,7 +104,16 @@ export function MailForm({ settings, stored, action, submitLabel, secondary, aft
     }
 
     const text = (
-        name: 'from_address' | 'from_name' | 'host' | 'port' | 'username' | 'password' | 'api_key' | 'domain',
+        name:
+            | 'from_address'
+            | 'from_name'
+            | 'reply_to'
+            | 'host'
+            | 'port'
+            | 'username'
+            | 'password'
+            | 'api_key'
+            | 'domain',
     ) => ({
         name,
         value: data[name],
@@ -211,6 +225,15 @@ export function MailForm({ settings, stored, action, submitLabel, secondary, aft
                         />
                     )}
 
+                    {data.provider === 'shipmail' && isStoredProvider && settings.is_test_key && (
+                        <p
+                            role="status"
+                            className="rounded-lg border border-status-degraded/40 bg-status-degraded/10 px-4 py-3 text-sm"
+                        >
+                            {t('mail.form.testKey')}
+                        </p>
+                    )}
+
                     {data.provider === 'mailgun' && (
                         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
                             <Field
@@ -247,6 +270,12 @@ export function MailForm({ settings, stored, action, submitLabel, secondary, aft
                         />
                         <Field {...text('from_name')} label={t('mail.form.fromName')} required />
                     </div>
+                    <Field
+                        {...text('reply_to')}
+                        type="email"
+                        label={t('mail.form.replyTo')}
+                        hint={t('mail.form.replyToHint')}
+                    />
                 </Section>
 
                 <div className="flex items-center justify-end gap-3">

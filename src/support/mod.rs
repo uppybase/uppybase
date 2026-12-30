@@ -1,5 +1,7 @@
 pub mod backup_bucket;
 pub mod mail_providers;
+pub mod mail_verdict;
+pub mod mail_webhooks;
 pub mod mailer;
 pub mod move_channel;
 pub mod postgres;

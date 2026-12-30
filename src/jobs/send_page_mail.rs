@@ -1,7 +1,7 @@
 use laravel::queue::{Queueable, job};
 use laravel::str::Uuid;
 
-use crate::actions::{installation, page_mails};
+use crate::actions::{installation, mail_log, page_mails};
 use crate::models::PageMailStatus;
 
 /// Sends one mailing to one subscriber.
@@ -21,7 +21,8 @@ impl SendPageMail {
         page_mails::deliver(self.delivery_id).await
     }
 
-    async fn failed(self, _error: &laravel::Error) -> laravel::Result<()> {
+    async fn failed(self, error: &laravel::Error) -> laravel::Result<()> {
+        mail_log::give_up(self.delivery_id, &error.to_string()).await?;
         page_mails::mark(self.delivery_id, PageMailStatus::Failed).await
     }
 }

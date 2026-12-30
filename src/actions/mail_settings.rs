@@ -9,6 +9,7 @@ use crate::models::{MailConfig, MailProvider, MailSettings, MailgunRegion};
 pub struct MailChoices {
     pub from_address: String,
     pub from_name: String,
+    pub reply_to: Option<String>,
     pub provider: MailProvider,
     pub delivery: Delivery,
 }
@@ -44,6 +45,7 @@ pub async fn save(choices: MailChoices) -> laravel::Result<MailSettings> {
             update!(settings {
                 from_address: choices.from_address,
                 from_name: choices.from_name,
+                reply_to: choices.reply_to,
                 config,
             })
             .await?;
@@ -54,6 +56,7 @@ pub async fn save(choices: MailChoices) -> laravel::Result<MailSettings> {
             create!(MailSettings {
                 from_address: choices.from_address,
                 from_name: choices.from_name,
+                reply_to: choices.reply_to,
                 config,
             })
             .await?
@@ -125,6 +128,10 @@ impl Delivery {
                     region: self.region.unwrap_or(MailgunRegion::Us),
                 }
             }
+            MailProvider::Shipmail => MailConfig::Shipmail {
+                key: required_key(self.api_key, stored)?,
+            },
+            MailProvider::Log => invalid!(provider => "Only MAIL_MAILER in .env can send mail to the log."),
         };
 
         Ok(config)
@@ -133,7 +140,10 @@ impl Delivery {
 
 fn required_key(entered: Option<String>, stored: Option<&MailConfig>) -> laravel::Result<String> {
     let stored = stored.and_then(|stored| match stored {
-        MailConfig::Resend { key } | MailConfig::MailerSend { key } | MailConfig::Mailgun { key, .. } => Some(key),
+        MailConfig::Resend { key }
+        | MailConfig::MailerSend { key }
+        | MailConfig::Mailgun { key, .. }
+        | MailConfig::Shipmail { key } => Some(key),
         MailConfig::Postmark { token } => Some(token),
         MailConfig::Smtp { .. } => None,
     });

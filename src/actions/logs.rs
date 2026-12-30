@@ -195,6 +195,11 @@ events! {
     MailSettingsUpdated => "mail.settings_updated", System, Info;
     MailSettingsRemoved => "mail.settings_removed", System, Warning;
     MailTested => "mail.tested", System, Info;
+    MailFailed => "mail.failed", System, Error;
+    MailBounced => "mail.bounced", System, Warning;
+    MailComplained => "mail.complained", System, Warning;
+    MailWebhookSet => "mail.webhook_set", System, Info;
+    MailWebhookRemoved => "mail.webhook_removed", System, Warning;
     LogDownloaded => "log.downloaded", System, Info;
     AlertingSettingsUpdated => "alerting.settings_updated", System, Info;
 }

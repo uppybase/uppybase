@@ -329,6 +329,21 @@ impl Alert {
         }
     }
 
+    /// The same alert for someone who only hears of the outage now that it is over.
+    pub fn once_over(self, incident: &Incident) -> Self {
+        let resolved_at = incident.resolved_at.unwrap_or_else(|| laravel::now().timestamp());
+        let downtime = downtime(incident.started_at, resolved_at);
+
+        Self {
+            title: format!("{} (over by now)", self.title),
+            body: format!(
+                "This is over: it lasted {downtime}. The email about it could not be sent any sooner.\n\n{}",
+                self.body
+            ),
+            ..self
+        }
+    }
+
     /// Tells a channel how many alerts a limit kept from it, and about which monitors.
     pub fn held_back(count: usize, monitors: &[String]) -> laravel::Result<Self> {
         let title = match count {
