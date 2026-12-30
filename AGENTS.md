@@ -26,6 +26,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - Format Rust: `cargo fmt`
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
+- Browser tests against a Docker image: `.github/scripts/try-browser.sh <image>`
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
 
 ## Conventions

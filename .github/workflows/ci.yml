@@ -162,7 +162,8 @@ jobs:
                   changed=true
                   if [ -n "$BASE" ] && git diff --quiet "$BASE...HEAD" -- \
                       Dockerfile .dockerignore compose.yaml install.sh .cargo build.rs Cargo.toml Cargo.lock \
-                      package.json package-lock.json vite.config.ts database/migrations \
+                      package.json package-lock.json vite.config.ts database/migrations resources \
+                      playwright.config.ts tests/browser \
                       .github/scripts .github/workflows; then
                       changed=false
                   fi
@@ -198,6 +199,28 @@ jobs:
 
             - name: Try an upgrade of the last release
               run: .github/scripts/try-install.sh "$IMAGE" "$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*')"
+
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version-file: .nvmrc
+                  cache: npm
+
+            - name: Install the browser
+              run: |
+                  npm ci --no-audit --no-fund
+                  npx playwright install --with-deps chromium
+
+            - name: Use it in a browser
+              run: .github/scripts/try-browser.sh "$IMAGE"
+
+            - name: Keep what the browser showed
+              if: failure()
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: browser
+                  path: target/browser
+                  if-no-files-found: ignore
+                  retention-days: 7
 
             # People run the installer from main, which can be ahead of the release it installs.
             - name: Try this installer with the last release
