@@ -16,6 +16,7 @@ use crate::actions::hosts;
 use crate::actions::identity::Identity;
 use crate::actions::logs::{self, Event, Subject};
 use crate::actions::maintenance::{self, Maintenance};
+use crate::actions::monitor_filters::{BY_HAND, MonitorFilter};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
 use crate::actions::recent_history;
 use crate::actions::services::{self, ServiceRef};
@@ -28,9 +29,9 @@ use crate::http::handlers::heartbeats;
 use crate::http::toast;
 use crate::models::{
     CheckResult, CronSchedule, DisplayStatus, DnsRecordType, Flow, FlowVersion, HttpAuth, HttpHeader, HttpMethod,
-    HttpProbe, Incident, JsonAssertion, JsonOperator, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment,
-    MonitorGroup, MonitorStatus, NotificationChannel, Occurrence, Probe, ProbeKind, PushProbe, Service, StatusRange,
-    Tag, User,
+    HttpProbe, Incident, JsonAssertion, JsonOperator, LogEntry, MaintenanceWindow, ManagedBy, ManagedByFilter, Monitor,
+    MonitorEnvironment, MonitorGroup, MonitorStatus, NotificationChannel, Occurrence, Probe, ProbeKind, PushProbe,
+    Service, StatusRange, Tag, User,
 };
 
 const RECENT_RESULTS: u64 = 50;
@@ -62,16 +63,28 @@ impl Range {
     }
 }
 
-/// The statuses the overview can be narrowed to, as the page names them.
-const STATUSES: [&str; 6] = ["up", "degraded", "down", "maintenance", "pending", "paused"];
-
 #[laravel::query]
 pub struct IndexQuery {
     tag: Option<String>,
     group: Option<String>,
     environment: Option<String>,
+    managed_by: Option<String>,
     /// Narrows the list to one status. The page does the narrowing, so the counts keep covering every monitor.
-    status: Option<String>,
+    status: Option<DisplayStatus>,
+    /// Narrows the list to names and targets that hold this, on the page as well.
+    #[validate(max_length(255))]
+    search: Option<String>,
+    sort: Option<Sort>,
+}
+
+/// The order of the overview. The page does the sorting, as it follows the statuses.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Sort {
+    Name,
+    Status,
+    Response,
+    Uptime,
 }
 
 #[laravel::query]
@@ -128,6 +141,7 @@ struct MonitorRow {
     group: Option<MonitorGroup>,
     environment: Option<MonitorEnvironment>,
     service: Option<ServiceRef>,
+    managed_by: Option<ManagedBy>,
 }
 
 /// How a monitor stands and the Unix time of its latest check. The overview asks for every monitor's each few
@@ -171,36 +185,24 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
         .get()
         .await?;
 
+    let managers = managers().await?;
+
     // A filter naming something that no longer exists shows everything rather than an empty page...
-    let tag = query.tag.filter(|name| tags.iter().any(|tag| &tag.name == name));
-    let group = query
-        .group
-        .and_then(|name| groups.iter().find(|group| group.name == name));
-    let environment = query
-        .environment
-        .and_then(|name| environments.iter().find(|environment| environment.name == name));
+    let shown = MonitorFilter {
+        tag: query.tag.filter(|name| tags.iter().any(|tag| &tag.name == name)),
+        group: query
+            .group
+            .filter(|name| groups.iter().any(|group| &group.name == name)),
+        environment: query
+            .environment
+            .filter(|name| environments.iter().any(|environment| &environment.name == name)),
+        managed_by: query
+            .managed_by
+            .filter(|name| name == BY_HAND || managers.iter().any(|by| ManagedByFilter::parse(name).is(Some(by)))),
+        ..MonitorFilter::default()
+    };
 
-    let status = query.status.filter(|status| STATUSES.contains(&status.as_str()));
-
-    let mut monitors = Monitor::query().with(Monitor::group);
-
-    if let Some(name) = &tag {
-        monitors = monitors.has_where(Monitor::tags, Tag::name.eq(name));
-    }
-
-    if let Some(group) = group {
-        monitors = monitors.filter(Monitor::group_id.eq(group.id));
-    }
-
-    if let Some(environment) = environment {
-        monitors = monitors.filter(Monitor::environment_id.eq(environment.id));
-    }
-
-    let monitors = monitors
-        .order_by(Monitor::name.asc())
-        .order_by(Monitor::id.asc())
-        .get()
-        .await?;
+    let monitors = shown.query().with(Monitor::group).get().await?;
     let maintenance = maintenance::current().await?;
     let sections = sections(&monitors, &maintenance);
     let statuses: HashMap<Uuid, Standing> = monitors
@@ -218,8 +220,6 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
         .iter()
         .map(|monitor| (monitor.id, monitor.created_at))
         .collect();
-    let group = group.map(|group| group.name.clone());
-    let environment = environment.map(|environment| environment.name.clone());
 
     Ok(inertia::render(
         "monitors/Index",
@@ -230,15 +230,39 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             sections,
             history => inertia::defer(async move || recent_day(created).await),
             tags,
-            tag,
+            tag => shown.tag,
             groups,
-            group,
+            group => shown.group,
             environments,
-            environment,
-            status,
+            environment => shown.environment,
+            managers,
+            managedBy => shown.managed_by,
+            status => query.status,
+            search => query.search,
+            sort => query.sort,
+            channels => inertia::optional(channel_options),
             hasServices => Service::query().exists().await?,
         },
     ))
+}
+
+/// The tools that keep monitors, each configuration of one by itself.
+async fn managers() -> laravel::Result<Vec<ManagedBy>> {
+    let mut managers: Vec<ManagedBy> = Vec::new();
+    let kept = Monitor::query()
+        .distinct()
+        .filter(Monitor::managed_by.is_not_null())
+        .pluck(Monitor::managed_by)
+        .await?;
+
+    for by in kept.into_iter().flatten() {
+        if !managers.contains(&by) {
+            managers.push(by);
+        }
+    }
+    managers.sort_by(|a, b| (&a.tool, &a.scope).cmp(&(&b.tool, &b.scope)));
+
+    Ok(managers)
 }
 
 async fn rows(mut monitors: Vec<Monitor>) -> laravel::Result<Vec<MonitorRow>> {
@@ -255,6 +279,7 @@ async fn rows(mut monitors: Vec<Monitor>) -> laravel::Result<Vec<MonitorRow>> {
             group: (*monitor.group).clone(),
             environment: (*monitor.environment).clone(),
             service: services.remove(&monitor.id),
+            managed_by: monitor.managed_by,
             name: monitor.name,
         })
         .collect())
@@ -402,6 +427,7 @@ pub async fn show(
             incidents,
             settings,
             maintenance,
+            managedBy => &monitor.managed_by,
             alerting => alerting(&monitor).await?,
             activity => activity(&user, &monitor).await?,
         },
@@ -685,6 +711,7 @@ pub async fn edit(mut monitor: Monitor) -> laravel::Result<Page> {
         props! {
             monitor => form_values(&monitor),
             paused => monitor.paused,
+            managedBy => monitor.managed_by,
             pushUrl => push_url,
             tagOptions => Tag::query().order_by(Tag::name.asc()).get().await?,
             groupOptions => group_options().await?,

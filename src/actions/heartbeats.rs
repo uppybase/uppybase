@@ -1,7 +1,10 @@
 //! Push monitors: what a job reports about itself, and when its silence counts as a failure.
 
+use std::collections::HashMap;
+
 use laravel::model::update;
 use laravel::prelude::*;
+use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use laravel::time::tz::TimeZone;
 use serde::{Deserialize, Serialize};
@@ -327,16 +330,37 @@ pub async fn check(mut monitor: Monitor) -> laravel::Result<()> {
 /// Gives every push monitor among these its full time from now on, for after a stretch in which nobody listened.
 pub async fn wait_afresh(monitors: Vec<Monitor>) -> laravel::Result<()> {
     let now = laravel::now().timestamp();
+    let expectations = monitors.iter().filter_map(|monitor| {
+        let next = Rhythm::of(monitor)?.after(now);
+        let is_afresh = monitor.next_check_at < next.deadline || monitor.run_started_at.is_some();
 
-    for mut monitor in monitors {
-        let Some(rhythm) = Rhythm::of(&monitor) else {
-            continue;
-        };
-        let next = rhythm.after(now);
+        is_afresh.then_some((monitor.id, next, None))
+    });
 
-        if monitor.next_check_at < next.deadline || monitor.run_started_at.is_some() {
-            expect(&mut monitor, next).await?;
-        }
+    expect_all(expectations).await
+}
+
+/// Sets what is expected of many monitors, and since when their jobs run. Those that keep the same pace share a
+/// statement, and most of them do.
+pub async fn expect_all(
+    expectations: impl IntoIterator<Item = (Uuid, Expectation, Option<Timestamp>)>,
+) -> laravel::Result<()> {
+    let mut alike: HashMap<(Timestamp, Timestamp, Option<Timestamp>), Vec<Uuid>> = HashMap::new();
+
+    for (id, next, run_started_at) in expectations {
+        alike
+            .entry((next.expected_at, next.deadline, run_started_at))
+            .or_default()
+            .push(id);
+    }
+
+    for ((expected_at, deadline, run_started_at), ids) in alike {
+        update!(Monitor::query().filter(Monitor::id.is_in(&ids)) {
+            expected_at: Some(expected_at),
+            next_check_at: deadline,
+            run_started_at,
+        })
+        .await?;
     }
 
     Ok(())

@@ -89,6 +89,7 @@ pub async fn index() -> laravel::Result<Page> {
         .map(|channel| {
             let mut listing = channel.listing();
             listing["needs_backup"] = json!(stranded.contains(&channel.id));
+            listing["managed_by"] = json!(channel.managed_by);
 
             listing
         })
@@ -126,7 +127,7 @@ pub async fn store(Valid(form): Valid<ChannelForm>) -> laravel::Result<Redirect>
 pub async fn edit(channel: NotificationChannel) -> laravel::Result<Page> {
     Ok(inertia::render(
         "notifications/Edit",
-        props! { channel => form_values(&channel), backups => backup_options(Some(channel.id)).await? },
+        props! { channel => form_values(&channel), managedBy => &channel.managed_by, backups => backup_options(Some(channel.id)).await? },
     ))
 }
 

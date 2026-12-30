@@ -12,12 +12,13 @@ use crate::http::handlers::{
     invitation_resends, invitations, log_exports, logs, mail_messages, mail_settings, mail_settings_tests,
     mail_webhook_receipts, mail_webhooks, maintenance_completions, maintenance_extensions, maintenance_windows,
     monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
-    monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors,
-    notification_channel_tests, notification_channels, onboarding_dismissals, page_subscribers, password_reset_links,
-    password_resets, passwords, profile, public_page_subscribers, public_status_pages, recovery_codes, security,
-    server_move_arrivals, server_move_closures, server_move_copies, server_move_rehearsals, server_move_takeovers,
-    server_moves, service_checks, service_incidents, service_mutes, service_pauses, services, sessions, settings,
-    setup, setup_backups, setup_mail, setup_moves, status_page_badges, status_page_feeds, status_page_monitor_badges,
+    monitor_selection_channels, monitor_selection_environments, monitor_selection_groups, monitor_selection_intervals,
+    monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors, notification_channel_tests,
+    notification_channels, onboarding_dismissals, page_subscribers, password_reset_links, password_resets, passwords,
+    profile, public_page_subscribers, public_status_pages, recovery_codes, security, server_move_arrivals,
+    server_move_closures, server_move_copies, server_move_rehearsals, server_move_takeovers, server_moves,
+    service_checks, service_incidents, service_mutes, service_pauses, services, sessions, settings, setup,
+    setup_backups, setup_mail, setup_moves, status_page_badges, status_page_feeds, status_page_monitor_badges,
     status_pages, subscription_cancellations, subscription_confirmations, subscriptions, tags, two_factor,
     two_factor_challenges, two_factor_confirmations, user_two_factor, users,
 };
@@ -178,6 +179,12 @@ fn admin_routes(route: &mut Router) {
     route.delete("/monitor-selection/pause", monitor_selection_pauses::destroy);
     route.put("/monitor-selection/group", monitor_selection_groups::update);
     route.post("/monitor-selection/tags", monitor_selection_tags::store);
+    route.delete("/monitor-selection/tags", monitor_selection_tags::destroy);
+    route.put("/monitor-selection/environment", monitor_selection_environments::update);
+    route.put("/monitor-selection/interval", monitor_selection_intervals::update);
+    route.post("/monitor-selection/channels", monitor_selection_channels::store);
+    route.put("/monitor-selection/channels", monitor_selection_channels::update);
+    route.delete("/monitor-selection/channels", monitor_selection_channels::destroy);
 
     route.get("/logs", logs::index);
     route.get("/logs/export", log_exports::show);

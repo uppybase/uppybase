@@ -45,7 +45,7 @@ pub use mail_webhook::MailWebhook;
 pub use maintenance_window::{
     DayOfWeek, Frequency, FrequencyKind, MaintenanceWindow, MaintenanceWindowFactory, Occurrence, Recurrence,
 };
-pub use managed_by::ManagedBy;
+pub use managed_by::{ManagedBy, ManagedByFilter};
 pub use monitor::{
     CronSchedule, DisplayStatus, DnsRecordType, HttpAuth, HttpHeader, HttpMethod, HttpProbe, JsonAssertion,
     JsonOperator, Monitor, MonitorFactory, MonitorStatus, Probe, ProbeKind, PushProbe, StatusRange,

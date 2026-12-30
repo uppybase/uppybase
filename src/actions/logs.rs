@@ -93,10 +93,15 @@ events! {
     MonitorResumed => "monitor.resumed", Change, Info;
     MonitorChecked => "monitor.checked", Change, Info;
     MonitorsDeleted => "monitors.deleted", Change, Warning;
+    MonitorsDeleteFailed => "monitors.delete_failed", System, Error;
     MonitorsPaused => "monitors.paused", Change, Info;
     MonitorsResumed => "monitors.resumed", Change, Info;
     MonitorsGrouped => "monitors.grouped", Change, Info;
     MonitorsTagged => "monitors.tagged", Change, Info;
+    MonitorsUntagged => "monitors.untagged", Change, Info;
+    MonitorsIntervalChanged => "monitors.interval_changed", Change, Info;
+    MonitorsEnvironmentChanged => "monitors.environment_changed", Change, Info;
+    MonitorsChannelsChanged => "monitors.channels_changed", Change, Info;
     MonitorsImported => "monitors.imported", Change, Info;
     MonitorsExported => "monitors.exported", Change, Info;
     GroupCreated => "group.created", Change, Info;

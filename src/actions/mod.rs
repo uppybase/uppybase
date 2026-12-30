@@ -22,6 +22,8 @@ pub mod mail_log;
 pub mod mail_settings;
 pub mod mail_webhooks;
 pub mod maintenance;
+pub mod monitor_filters;
+pub mod monitor_selections;
 pub mod monitor_sources;
 pub mod monitor_transfer;
 pub mod monitors;

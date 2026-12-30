@@ -10,7 +10,7 @@ use crate::actions::services::{self, ServiceSettings};
 use crate::http::handlers::api::filters;
 use crate::http::handlers::api::references::ensure_known;
 use crate::http::handlers::services::{ServiceForm, ServiceSummary};
-use crate::models::{ManagedBy, Monitor, Service};
+use crate::models::{Monitor, Service};
 
 #[derive(Serialize)]
 pub struct ServiceResource {
@@ -19,7 +19,6 @@ pub struct ServiceResource {
     muted: bool,
     /// What scripts and tools find it by.
     key: Option<String>,
-    managed_by: Option<ManagedBy>,
     created_at: Timestamp,
     updated_at: Timestamp,
 }
@@ -30,7 +29,6 @@ impl ServiceResource {
             summary,
             muted: service.muted_at.is_some(),
             key: service.key.clone(),
-            managed_by: service.managed_by.clone(),
             created_at: service.created_at,
             updated_at: service.updated_at,
         }
