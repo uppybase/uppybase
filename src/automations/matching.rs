@@ -87,7 +87,8 @@ pub async fn match_flows(event: &RecordedEvent) -> laravel::Result<()> {
             if limits::is_first_turned_away(run).await? {
                 notices::nobody_alerted(
                     event,
-                    "the automation that covers it had started as many runs as it may within an hour.",
+                    "the automation that covers it had started as many runs as it may within an hour. \
+                     Its channels hear of this outage, and of others until it may run again, in a summary later on.",
                 )
                 .await;
                 break;

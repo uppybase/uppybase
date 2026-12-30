@@ -52,6 +52,8 @@ A service bundles the monitors that keep one thing running, so you see whether t
 - **Mute a service** to stop the messages about it while its checks, incidents and uptime go on, and its monitors still alert.
 - **Uptime per service**, counted from those incidents and from outages elsewhere that took it down.
 
+**Many sites on one server?** Make a service of each server, with a monitor on the server itself, such as a ping or a TCP port, as its critical role. Then make the sites or their services depend on it. When the server goes down, everything on it reads as down because of that server. uppybase never guesses this itself: during a large outage the dashboard shows what the monitors that are down have in common, such as a tag, and leaves the conclusion to you. With hundreds of sites, let a script make these services [through the API](#rest-api).
+
 Alerts are still per monitor.
 
 ### Alerts
