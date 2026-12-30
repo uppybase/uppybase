@@ -1,27 +1,76 @@
-use laravel::mail::{Address, Mailable, Message};
+use laravel::mail::{Address, Mailable, Message, TransportOption};
+use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use laravel::view::{data, view};
+use serde::{Deserialize, Serialize};
 
 use crate::actions::alerts::Alert;
 use crate::http::middleware::host_of;
-use crate::models::{MailSettings, PageMailKind, Role, StatusPage};
+use crate::models::{MailKind, MailSettings, PageMailKind, Role, StatusPage};
 
-/// The sender an admin chose in the mail settings, or `None` to send from `MAIL_FROM_ADDRESS`.
-pub async fn sender() -> laravel::Result<Option<Address>> {
-    Ok(MailSettings::current().await?.map(|settings| settings.sender()))
+/// Who an email comes from and where answers to it go.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sender {
+    /// `None` sends from `MAIL_FROM_ADDRESS`.
+    pub from: Option<Address>,
+    pub reply_to: Option<Address>,
+}
+
+impl Sender {
+    fn message(&self, kind: MailKind) -> Message {
+        self.message_about(kind, None)
+    }
+
+    fn message_about(&self, kind: MailKind, reference: Option<Uuid>) -> Message {
+        let mut message = Message::new().with(Purpose { kind, reference });
+        if let Some(from) = &self.from {
+            message = message.from(from.clone());
+        }
+        if let Some(reply_to) = &self.reply_to {
+            message = message.reply_to(reply_to.clone());
+        }
+
+        message
+    }
+}
+
+/// What an email is for. It travels beside the email to the transport, which logs it, and is never part of what is
+/// sent.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Purpose {
+    pub kind: MailKind,
+    /// The record the email belongs to. Sending the email again keeps it, so a provider can tell a second attempt from
+    /// a second email.
+    pub reference: Option<Uuid>,
+}
+
+impl TransportOption for Purpose {
+    const NAME: &'static str = "uppybase.purpose";
+}
+
+/// The sender an admin chose in the mail settings.
+pub async fn sender() -> laravel::Result<Sender> {
+    Ok(MailSettings::current()
+        .await?
+        .map(|settings| settings.sender())
+        .unwrap_or_default())
 }
 
 /// The same sender under the name of a status page, which is what its visitors know.
-pub async fn page_sender(page: &StatusPage) -> laravel::Result<Address> {
-    let sender = sender().await?.unwrap_or_else(|| laravel::config().mail.from.clone());
+pub async fn page_sender(page: &StatusPage) -> laravel::Result<Sender> {
+    let sender = sender().await?;
+    let from = sender.from.unwrap_or_else(|| laravel::config().mail.from.clone());
 
-    // Some providers refuse a name with these in it.
-    Ok(sender.with_name(page.name.replace(['<', '>'], "")))
+    Ok(Sender {
+        // Some providers refuse a name with these in it.
+        from: Some(from.with_name(page.name.replace(['<', '>'], ""))),
+        reply_to: sender.reply_to,
+    })
 }
 
 /// The link that lets someone who forgot their password choose a new one.
 pub struct ResetPassword {
-    pub sender: Option<Address>,
+    pub sender: Sender,
     pub name: String,
     pub url: String,
 }
@@ -30,7 +79,9 @@ impl Mailable for ResetPassword {
     fn build(&self) -> laravel::Result<Message> {
         let Self { name, url, .. } = self;
 
-        Ok(from(&self.sender)
+        Ok(self
+            .sender
+            .message(MailKind::PasswordReset)
             .subject("Reset your uppybase password")
             .html(view(
                 "mail.reset-password",
@@ -48,7 +99,7 @@ impl Mailable for ResetPassword {
 
 /// An offer to join, with the link that creates the account.
 pub struct TeamInvitation {
-    pub sender: Option<Address>,
+    pub sender: Sender,
     pub inviter: String,
     pub role: Role,
     pub url: String,
@@ -62,7 +113,9 @@ impl Mailable for TeamInvitation {
             Role::Viewer => "a viewer",
         };
 
-        Ok(from(&self.sender)
+        Ok(self
+            .sender
+            .message(MailKind::Invitation)
             .subject("You're invited to uppybase")
             .html(view(
                 "mail.team-invitation",
@@ -79,8 +132,10 @@ impl Mailable for TeamInvitation {
 
 /// What an email notification channel receives: a monitor going down or recovering, or a test.
 pub struct AlertMail {
-    pub sender: Option<Address>,
+    pub sender: Sender,
     pub alert: Alert,
+    /// The record of the alert, which all attempts share. A test has none.
+    pub delivery_id: Option<Uuid>,
 }
 
 impl Mailable for AlertMail {
@@ -94,7 +149,9 @@ impl Mailable for AlertMail {
             _ => ("warning", "Warning"),
         };
 
-        Ok(from(&self.sender)
+        Ok(self
+            .sender
+            .message_about(MailKind::Alert, self.delivery_id)
             .subject(&alert.title)
             .html(view(
                 "mail.alert",
@@ -106,21 +163,25 @@ impl Mailable for AlertMail {
 
 /// Proves to an admin that the mail settings deliver.
 pub struct TestMail {
-    pub sender: Option<Address>,
+    pub sender: Sender,
 }
 
 impl Mailable for TestMail {
     fn build(&self) -> laravel::Result<Message> {
-        Ok(from(&self.sender).subject("Test email from uppybase").text(format!(
-            "If you can read this, uppybase at {} can send email.",
-            installation()
-        )))
+        Ok(self
+            .sender
+            .message(MailKind::Test)
+            .subject("Test email from uppybase")
+            .text(format!(
+                "If you can read this, uppybase at {} can send email.",
+                installation()
+            )))
     }
 }
 
 /// Tells the admins a backup did not make it, since nobody watches the backups page every day.
 pub struct BackupFailed {
-    pub sender: Option<Address>,
+    pub sender: Sender,
     /// Each destination that has no backup, with what went wrong there.
     pub failures: Vec<(String, String)>,
 }
@@ -134,7 +195,9 @@ impl Mailable for BackupFailed {
             .collect::<Vec<_>>()
             .join("\n");
 
-        Ok(from(&self.sender)
+        Ok(self
+            .sender
+            .message(MailKind::AdminNotice)
             .subject(format!("A backup of uppybase at {} failed", installation()))
             .text(format!(
                 "A database backup did not complete:\n\n\
@@ -149,7 +212,7 @@ impl Mailable for BackupFailed {
 
 /// Warns the people who rely on an API key that it stops working soon, while there is still time to rotate it.
 pub struct ApiKeyExpiring {
-    pub sender: Option<Address>,
+    pub sender: Sender,
     pub name: String,
     pub is_team: bool,
     pub expires_at: Timestamp,
@@ -164,7 +227,9 @@ impl Mailable for ApiKeyExpiring {
         };
         let date = self.expires_at.strftime("%-d %b %Y, %H:%M UTC").to_string();
 
-        Ok(from(&self.sender)
+        Ok(self
+            .sender
+            .message(MailKind::AdminNotice)
             .subject(format!("The {kind} {} expires soon", self.name))
             .text(format!(
                 "The {kind} \"{}\" on uppybase at {} expires on {date}. \
@@ -181,7 +246,7 @@ impl Mailable for ApiKeyExpiring {
 
 /// Tells the admins that a monitor went down and no automation told anyone, so the silence is not mistaken for calm.
 pub struct AlertingFailed {
-    pub sender: Option<Address>,
+    pub sender: Sender,
     pub monitor: String,
     /// Why nobody was alerted, as a sentence.
     pub reason: String,
@@ -189,7 +254,9 @@ pub struct AlertingFailed {
 
 impl Mailable for AlertingFailed {
     fn build(&self) -> laravel::Result<Message> {
-        Ok(from(&self.sender)
+        Ok(self
+            .sender
+            .message(MailKind::AdminNotice)
             .subject(format!("Nobody was alerted that {} is down", self.monitor))
             .text(format!(
                 "{} went down on uppybase at {}, and no alert was sent: {}\n\n\
@@ -205,14 +272,16 @@ impl Mailable for AlertingFailed {
 
 /// Tells the admins the installation reached its alert limit, so they know alerts are missing and why.
 pub struct AlertsPaused {
-    pub sender: Option<Address>,
+    pub sender: Sender,
     /// The alerts per hour the installation allows.
     pub limit: i32,
 }
 
 impl Mailable for AlertsPaused {
     fn build(&self) -> laravel::Result<Message> {
-        Ok(from(&self.sender)
+        Ok(self
+            .sender
+            .message(MailKind::AdminNotice)
             .subject(format!("Alerts are paused on uppybase at {}", installation()))
             .text(format!(
                 "uppybase at {} has sent {} alerts within an hour, which is the most it is set to send. \
@@ -230,7 +299,7 @@ impl Mailable for AlertsPaused {
 
 /// Tells the admins a channel gave up on an alert after every attempt, and where the alert went instead.
 pub struct ChannelFailed {
-    pub sender: Option<Address>,
+    pub sender: Sender,
     pub channel: String,
     pub error: String,
     pub fallback: Fallback,
@@ -262,7 +331,9 @@ impl Mailable for ChannelFailed {
             }
         };
 
-        Ok(from(&self.sender)
+        Ok(self
+            .sender
+            .message(MailKind::AdminNotice)
             .subject(format!("{} could not deliver an alert", self.channel))
             .text(format!(
                 "The channel {} on uppybase at {} could not deliver an alert after every attempt: {}\n\n\
@@ -282,7 +353,9 @@ impl Mailable for ChannelFailed {
 /// Asks a visitor of a status page whether they want its news. Nothing in it says who runs the page beyond what the
 /// page itself shows.
 pub struct ConfirmSubscription {
-    pub sender: Address,
+    pub sender: Sender,
+    /// Shared by all attempts.
+    pub reference: Uuid,
     pub page: String,
     pub page_url: String,
     /// Where they confirm. It only shows a button, as mail scanners open links too.
@@ -295,8 +368,9 @@ impl Mailable for ConfirmSubscription {
             page, page_url, url, ..
         } = self;
 
-        Ok(Message::new()
-            .from(self.sender.clone())
+        Ok(self
+            .sender
+            .message_about(MailKind::SubscriptionConfirmation, Some(self.reference))
             .subject(one_line(&format!("Confirm your subscription to {page}")))
             .html(view("mail.confirm-subscription", data! { page, page_url, url }))
             .text(format!(
@@ -309,7 +383,8 @@ impl Mailable for ConfirmSubscription {
 
 /// What a subscriber of a status page gets when there is news. It says only what the page shows.
 pub struct PageNews {
-    pub sender: Address,
+    pub sender: Sender,
+    pub delivery_id: Uuid,
     pub kind: PageMailKind,
     pub page: String,
     pub page_url: String,
@@ -337,8 +412,9 @@ impl Mailable for PageNews {
         };
         let text = body.as_deref().map_or_else(String::new, |body| format!("{body}\n\n"));
 
-        Ok(Message::new()
-            .from(self.sender.clone())
+        Ok(self
+            .sender
+            .message_about(MailKind::PageNews, Some(self.delivery_id))
             .subject(one_line(subject))
             .header("List-Unsubscribe", format!("<{unsubscribe_url}>"))
             .header("List-Unsubscribe-Post", "List-Unsubscribe=One-Click")
@@ -356,13 +432,6 @@ impl Mailable for PageNews {
 /// People put anything in a name, but a subject is one line.
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn from(sender: &Option<Address>) -> Message {
-    match sender {
-        Some(sender) => Message::new().from(sender.clone()),
-        None => Message::new(),
-    }
 }
 
 /// The host of this installation's APP_URL, so recipients can tell which uppybase sent the email.

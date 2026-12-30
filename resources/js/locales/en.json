@@ -2525,7 +2525,12 @@
             "mail": {
                 "settings_updated": "Changed the mail settings",
                 "settings_removed": "Removed the mail settings",
-                "tested": "Sent a test email"
+                "tested": "Sent a test email",
+                "failed": "An email could not be sent",
+                "bounced": "An email bounced",
+                "complained": "A recipient reported an email as spam",
+                "webhook_set": "Set up the webhook of a mail provider",
+                "webhook_removed": "Removed the webhook of a mail provider"
             },
             "log": {
                 "downloaded": "Downloaded the log"

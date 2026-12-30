@@ -7,8 +7,8 @@ use laravel::prelude::*;
 use laravel::schedule::{self, Schedule};
 
 use crate::actions::{
-    api_keys, backups as backup_actions, installation as installation_actions, monitors, page_mails, page_outages,
-    retention,
+    api_keys, backups as backup_actions, installation as installation_actions, mail_log, monitors, page_mails,
+    page_outages, retention,
 };
 use crate::automations::limits;
 
@@ -58,6 +58,13 @@ fn schedule(schedule: &mut Schedule) {
     schedule
         .call(page_mails::dispatch_due)
         .name("send-subscriber-mail")
+        .every_minute()
+        .on_one_runner()
+        .without_overlapping_for(10.minutes());
+
+    schedule
+        .call(mail_log::close_lost)
+        .name("close-lost-mail")
         .every_minute()
         .on_one_runner()
         .without_overlapping_for(10.minutes());

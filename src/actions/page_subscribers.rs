@@ -43,6 +43,7 @@ pub async fn subscribe(page: &StatusPage, email: &str) -> laravel::Result<()> {
 
     SendSubscriptionConfirmation {
         subscriber_id: subscriber.id,
+        reference: laravel::str::uuid7(),
     }
     .dispatch()
     .await?;

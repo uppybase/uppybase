@@ -22,6 +22,7 @@ pub async fn deliver(channel: &NotificationChannel, alert: &Alert, delivery_id: 
                 .send(AlertMail {
                     sender: mail::sender().await?,
                     alert: alert.clone(),
+                    delivery_id,
                 })
                 .await?;
         }

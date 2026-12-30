@@ -1,9 +1,10 @@
 use app::actions::{installation, page_subscribers, retention};
 use app::jobs::SendSubscriptionConfirmation;
-use app::mail::ConfirmSubscription;
+use app::mail::{ConfirmSubscription, Sender};
 use app::models::{LogEntry, MailSettings, PageSubscriber, StatusPage, User};
 use laravel::mail::{self, Mailable};
 use laravel::model::create;
+use laravel::str::uuid7;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 
@@ -101,6 +102,7 @@ async fn an_address_gets_one_confirmation_an_hour(app: Application) -> laravel::
     let subscriber = PageSubscriber::query().first_or_fail().await?;
     app.job(SendSubscriptionConfirmation {
         subscriber_id: subscriber.id,
+        reference: uuid7(),
     })
     .await;
     mail.assert_sent_times::<ConfirmSubscription>(1);
@@ -218,7 +220,11 @@ async fn subscribing_works_on_a_custom_domain(app: Application) -> laravel::Resu
 #[laravel::test]
 async fn the_confirmation_names_the_page_and_not_the_installation(_app: Application) -> laravel::Result<()> {
     let message = ConfirmSubscription {
-        sender: "news@acme.test".into(),
+        sender: Sender {
+            from: Some("news@acme.test".into()),
+            reply_to: None,
+        },
+        reference: uuid7(),
         page: "Acme <status>".into(),
         page_url: "https://status.acme.test".into(),
         url: "https://status.acme.test/subscription/abc".into(),
@@ -267,6 +273,7 @@ async fn a_server_that_does_not_do_the_work_changes_no_subscription(app: Applica
     let mail = mail::fake();
     app.job(SendSubscriptionConfirmation {
         subscriber_id: subscriber.id,
+        reference: uuid7(),
     })
     .await;
     mail.assert_nothing_sent();

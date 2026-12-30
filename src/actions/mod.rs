@@ -16,6 +16,7 @@ pub mod incident_reports;
 pub mod installation;
 pub mod invitations;
 pub mod logs;
+pub mod mail_log;
 pub mod mail_settings;
 pub mod maintenance;
 pub mod monitor_sources;

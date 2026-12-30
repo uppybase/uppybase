@@ -299,7 +299,13 @@ async fn the_secrets_arrive_readable_for_a_server_with_its_own_key(app: Applicat
 
     assert_eq!(secrets["monitors"][0]["id"], json!(monitor.id));
     assert_eq!(secrets["monitors"][0]["probe"], serde_json::to_value(&*monitor.probe)?);
-    for table in ["notification_channels", "mail_settings", "backup_settings", "users"] {
+    for table in [
+        "notification_channels",
+        "mail_settings",
+        "mail_webhooks",
+        "backup_settings",
+        "users",
+    ] {
         assert!(secrets[table].is_array(), "{table}");
     }
     assert!(logged("move.secrets_sent").await?);
@@ -421,6 +427,7 @@ fn every_encrypted_column_is_carried_by_a_move() {
     let tables = [
         ("BackupSettings", "backup_settings"),
         ("MailSettings", "mail_settings"),
+        ("MailWebhook", "mail_webhooks"),
         ("Monitor", "monitors"),
         ("NotificationChannel", "notification_channels"),
         ("ServerMove", "server_moves"),

@@ -15,6 +15,9 @@ pub struct MailForm {
     from_address: String,
     #[validate(required, max_length(255))]
     from_name: String,
+    #[transform(lowercase)]
+    #[validate(email, max_length(255))]
+    reply_to: Option<String>,
     provider: MailProvider,
 
     #[validate(max_length(255), regex(r"\A[A-Za-z0-9.-]+\z").message("Enter a host name or IP address, without a scheme or port."))]
@@ -81,6 +84,7 @@ impl MailForm {
         MailChoices {
             from_address: self.from_address,
             from_name: self.from_name,
+            reply_to: self.reply_to,
             provider: self.provider,
             delivery: Delivery {
                 host: self.host,
@@ -102,6 +106,7 @@ fn form_values(settings: &MailSettings) -> Value {
         "provider": settings.config.provider(),
         "from_address": settings.from_address,
         "from_name": settings.from_name,
+        "reply_to": settings.reply_to,
     });
     let delivery = match &*settings.config {
         MailConfig::Smtp {
@@ -120,6 +125,11 @@ fn form_values(settings: &MailSettings) -> Value {
         MailConfig::Resend { .. } | MailConfig::Postmark { .. } | MailConfig::MailerSend { .. } => {
             json!({ "has_api_key": true })
         }
+        // Such a key sends nothing to anyone, which the page has to say.
+        MailConfig::Shipmail { key } => json!({
+            "has_api_key": true,
+            "is_test_key": key.starts_with("sm_test_"),
+        }),
         MailConfig::Mailgun { domain, region, .. } => json!({
             "domain": domain,
             "region": region,
