@@ -513,9 +513,15 @@ pub async fn current() -> laravel::Result<Maintenance> {
     in_effect(None).await
 }
 
-/// Whether the monitor is under maintenance now. Every check asks this, so it reads nothing about other monitors.
+/// The same for whoever asks about only these monitors: of others it knows nothing. Whatever happens once per check
+/// or outage uses this, as `current` reads everything the windows in progress cover.
+pub async fn current_for(monitor_ids: &[Uuid]) -> laravel::Result<Maintenance> {
+    in_effect(Some(monitor_ids)).await
+}
+
+/// Whether the monitor is under maintenance now.
 pub async fn is_over(monitor_id: Uuid) -> laravel::Result<bool> {
-    Ok(in_effect(Some(&[monitor_id])).await?.covers(monitor_id))
+    Ok(current_for(&[monitor_id]).await?.covers(monitor_id))
 }
 
 async fn in_effect(among: Option<&[Uuid]>) -> laravel::Result<Maintenance> {

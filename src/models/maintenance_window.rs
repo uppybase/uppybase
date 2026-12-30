@@ -69,7 +69,8 @@ pub struct Label {
 }
 
 impl Selector {
-    fn fields(&self) -> [&Option<Vec<Label>>; 4] {
+    /// The tags, groups, environments and services it goes by, in that order.
+    pub fn fields(&self) -> [&Option<Vec<Label>>; 4] {
         [&self.tags, &self.groups, &self.environments, &self.services]
     }
 

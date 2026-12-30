@@ -161,6 +161,13 @@ pub fn placements(page: &StatusPage) -> Vec<Placement> {
         .collect()
 }
 
+async fn placed_on(page: &StatusPage) -> laravel::Result<Vec<Placement>> {
+    let mut page = StatusPage::find_or_fail(page.id).await?;
+    page.load(StatusPage::services.with(PageService::roles)).await?;
+
+    Ok(placements(&page))
+}
+
 /// The services of one page, with everything needed to tell how visitors should read them.
 pub struct PageServices {
     placements: Vec<Placement>,
@@ -170,10 +177,18 @@ pub struct PageServices {
 
 impl PageServices {
     pub async fn of(page: &StatusPage) -> laravel::Result<Self> {
-        let mut page = StatusPage::find_or_fail(page.id).await?;
-        page.load(StatusPage::services.with(PageService::roles)).await?;
-        let placements = placements(&page);
+        Self::load(placed_on(page).await?).await
+    }
 
+    /// As if the page had only these services.
+    pub async fn among(page: &StatusPage, service_ids: &[Uuid]) -> laravel::Result<Self> {
+        let mut placements = placed_on(page).await?;
+        placements.retain(|placement| service_ids.contains(&placement.id));
+
+        Self::load(placements).await
+    }
+
+    async fn load(placements: Vec<Placement>) -> laravel::Result<Self> {
         if placements.is_empty() {
             return Ok(Self {
                 placements,
@@ -188,6 +203,14 @@ impl PageServices {
             services: services::all().await?,
             links: services::links().await?,
         })
+    }
+
+    /// Every monitor that has a say in how these services read.
+    pub fn monitor_ids(&self) -> impl Iterator<Item = Uuid> {
+        self.services
+            .iter()
+            .flat_map(|service| service.roles.iter())
+            .flat_map(|role| role.members.iter().map(|member| member.monitor_id))
     }
 
     pub fn shown(&self, maintenance: &Maintenance) -> Vec<Shown> {

@@ -326,14 +326,41 @@ impl Shown {
 pub async fn shown(page: &StatusPage, maintenance: &Maintenance) -> laravel::Result<Vec<Shown>> {
     let monitors = in_page_order(page).await?;
     let mut shown = PageServices::of(page).await?.shown(maintenance);
-    shown.extend(monitors.into_iter().map(|monitor| Shown {
+    shown.extend(monitors.into_iter().map(|monitor| in_view(monitor, maintenance)));
+
+    Ok(shown)
+}
+
+/// What the page shows of these monitors and services alone. An outage asks this of every page it is on, so it reads
+/// nothing about the rest.
+pub async fn shown_among(page: &StatusPage, subjects: &[Uuid]) -> laravel::Result<Vec<Shown>> {
+    let monitors = page
+        .monitors()
+        .query()
+        .filter(Monitor::id.is_in(subjects.to_vec()))
+        .get()
+        .await?;
+    let services = PageServices::among(page, subjects).await?;
+    let concerned: Vec<Uuid> = monitors
+        .iter()
+        .map(|monitor| monitor.id)
+        .chain(services.monitor_ids())
+        .collect();
+    let maintenance = maintenance::current_for(&concerned).await?;
+
+    let mut shown = services.shown(&maintenance);
+    shown.extend(monitors.into_iter().map(|monitor| in_view(monitor, &maintenance)));
+
+    Ok(shown)
+}
+
+fn in_view(monitor: Monitor, maintenance: &Maintenance) -> Shown {
+    Shown {
         monitor_id: Some(monitor.id),
         service_id: None,
         status: state(&monitor, maintenance),
         name: monitor.name,
-    }));
-
-    Ok(shown)
+    }
 }
 
 // What is under maintenance is left out like what is paused, so planned work never reads as an outage...

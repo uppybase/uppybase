@@ -26,7 +26,7 @@ A deploy script has to be able to repeat every request, and to break off at any 
 
 - A monitor that gets the tag during the work is covered from the next check on, and one that loses it is checked again.
 - What a window covered in the past is not known once labels change. The list and the API therefore give no number for a window that is over; the log has the number at the start. Uptime and status pages do not look at past windows, so nothing there changes ([0001](0001-uptime-is-time-outside-incidents.md)). Only the deadline of a push monitor looks back, and by its present labels.
-- A check reads the windows in progress and the labels of its own monitor. The overviews read the labels of every monitor, in a fixed number of queries.
+- A check reads the windows in progress and the labels of its own monitor. An alert or outage asks only about the monitors it concerns. The overviews read who carries the labels that windows in progress follow, in a fixed number of queries.
 - Two deploys at the same moment need a key each. With one key the first to finish ends the work of both.
 - `duration_minutes` does not belong in a configuration that is applied every hour: it would start work every hour.
 
