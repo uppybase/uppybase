@@ -90,6 +90,10 @@ if [ -n "$from" ]; then
     say "Upgrading to $image"
     sed -i.bak "s|^UPPYBASE_IMAGE=.*|UPPYBASE_IMAGE=$image|" "$UPPYBASE_DIR/.env"
     sh "$checkout/install.sh"
+    backup="$(find "$UPPYBASE_DIR/backups" -name 'before-upgrade-*.dump' | head -n 1)"
+    [ -n "$backup" ] || fail "The upgrade made no backup."
+    compose exec -T postgres pg_restore --list <"$backup" | grep -F 'TABLE DATA public monitors' >/dev/null \
+        || fail "The backup from before the upgrade does not hold the monitors."
     after="$(sql "$counts")"
     [ "$before" = "$after" ] || fail "The upgrade changed the data: users, monitors, days of history and pages were $before and are $after."
 else

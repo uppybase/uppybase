@@ -158,7 +158,15 @@ These emails go through a queue of their own, `subscribers`, so a long list neve
 
 ### Upgrading
 
-Re-run the install command. It pulls the image and brings `compose.yaml` to the same version, or keeps both at the version you set in `.env`. When the release notes do not ask for a new `compose.yaml`, this from the install directory is enough:
+Re-run the install command. It pulls the image and brings `compose.yaml` to the same version, or keeps both at the version you set in `.env`. Before anything changes it saves the database in `backups/` in the install directory, where the last three stay. Afterwards it checks that the web interface, the worker and the scheduler run, and if not it shows how to go back to the version you had.
+
+To go to one version and stay there, name it. `--version latest` follows the newest release again, and `--no-backup` skips the backup:
+
+```shell
+curl -fsSL https://raw.githubusercontent.com/uppybase/uppybase/main/install.sh | sh -s -- --version 1.2.3
+```
+
+By hand, when the release notes do not ask for a new `compose.yaml`, this from the install directory is enough. It makes no backup:
 
 ```shell
 docker compose pull
