@@ -7,7 +7,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
 use crate::actions::heartbeats::{self, Rhythm};
-use crate::actions::identity::{self, Identity, Saved};
+use crate::actions::identity::{self, Identity, Saved, differing, differing_parts};
 use crate::actions::logs::{self, Event};
 use crate::actions::maintenance::Maintenance;
 use crate::actions::probes::Outcome;
@@ -22,6 +22,9 @@ use crate::jobs::CheckMonitor;
 use crate::models::{
     CheckResult, HttpAuth, HttpProbe, Incident, Monitor, MonitorStatus, NotificationChannel, Probe, ProbeKind,
 };
+
+/// How often a monitor that is checked from here may be checked, in seconds.
+pub const CHECK_INTERVALS: std::ops::RangeInclusive<i32> = 20..=24 * 60 * 60;
 
 /// Everything a person or API client chooses about a monitor.
 pub struct MonitorSettings {
@@ -62,7 +65,7 @@ impl MonitorSettings {
             ));
         }
 
-        if !is_push && !(20..=86_400).contains(&self.interval_seconds) {
+        if !is_push && !CHECK_INTERVALS.contains(&self.interval_seconds) {
             return Some(("interval_seconds", "The interval must be between 20 and 86400 seconds."));
         }
 
@@ -325,7 +328,7 @@ async fn change(
     let settings = settings(&monitor)?;
     settings.identity.claim::<Monitor>(monitor.key.as_ref()).await?;
 
-    let saved_at = monitor.updated_at;
+    let stored = monitor.clone();
     let push_token = match (&settings.probe, monitor.push_token.clone()) {
         (Probe::Push(_), None) => Some(laravel::str::random(32)),
         (_, existing) => existing,
@@ -369,15 +372,34 @@ async fn change(
     })
     .await?;
 
-    let is_related_anew = Box::pin(relate(&monitor, settings.tags, settings.notification_channel_ids)).await?;
-    // An update that finds every column as it should be writes nothing, not even this...
-    let is_changed = is_related_anew || monitor.updated_at != saved_at;
+    let mut changed = differing!(
+        stored,
+        monitor,
+        [
+            name,
+            interval_seconds,
+            timeout_seconds,
+            retries,
+            retry_interval_seconds,
+            reminder_minutes,
+            degraded_after_ms,
+            certificate_warning_days,
+            inverted,
+            group_id,
+            environment_id,
+            alert_all_channels,
+            key,
+            managed_by,
+        ]
+    );
+    changed.extend(differing_parts(&*stored.probe, &*monitor.probe)?);
+    changed.extend(Box::pin(relate(&monitor, settings.tags, settings.notification_channel_ids)).await?);
 
     if let Some(paused) = settings.paused.filter(|paused| *paused != monitor.paused) {
         set_paused(&mut monitor, paused).await?;
     }
 
-    Ok(Saved::updated(monitor, is_changed))
+    Ok(Saved::changed(monitor, changed))
 }
 
 async fn set_paused(monitor: &mut Monitor, paused: bool) -> laravel::Result<()> {
@@ -402,19 +424,21 @@ pub async fn delete(monitor: Monitor) -> laravel::Result<()> {
     flows::stop_runs_about(id).await
 }
 
-/// Says whether anything about the tags or channels changed.
+/// Says which of the tags and channels changed.
 async fn relate(
     monitor: &Monitor,
     tag_choices: Option<Vec<TagChoice>>,
     channel_ids: Option<Vec<Uuid>>,
-) -> laravel::Result<bool> {
-    let mut is_changed = false;
+) -> laravel::Result<Vec<String>> {
+    let mut changed = Vec::new();
 
     if let Some(choices) = tag_choices {
         let chosen = tags::resolve(choices).await?;
         let changes = monitor.tags().sync(&chosen.ids).await?;
 
-        is_changed |= chosen.recolored || changes != SyncChanges::default();
+        if chosen.recolored || changes != SyncChanges::default() {
+            changed.push("tags".to_owned());
+        }
     }
 
     // Ids of channels deleted while the form was open are dropped instead of failing the save...
@@ -425,10 +449,12 @@ async fn relate(
             .map(|channel| channel.id)
             .collect();
 
-        is_changed |= monitor.notification_channels().sync(&ids).await? != SyncChanges::default();
+        if monitor.notification_channels().sync(&ids).await? != SyncChanges::default() {
+            changed.push("notification_channels".to_owned());
+        }
     }
 
-    Ok(is_changed)
+    Ok(changed)
 }
 
 /// Resumes the paused monitors among these and says how many that were. They are checked right away, except that a

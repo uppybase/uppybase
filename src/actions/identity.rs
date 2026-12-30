@@ -6,6 +6,7 @@ use laravel::model::Model;
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::validation::{Field, RuleError, Sometimes, ValidationRule, invalid};
+use serde::Serialize;
 
 use crate::actions::logs::{self, Event, Subject};
 use crate::models::ManagedBy;
@@ -121,11 +122,29 @@ pub async fn hold<M: Model<Key = Uuid>>(id: Uuid) -> laravel::Result<()> {
     laravel::abort_if(row.is_none(), 404)
 }
 
+/// The same for many rows, always in the same order, so two who hold some of the same never wait for each other.
+pub async fn hold_all<M: Model<Key = Uuid>>(ids: &[Uuid]) -> laravel::Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+
+    let table = M::META.table;
+    let ids: Vec<String> = ids.iter().map(|id| format!("'{id}'")).collect();
+    let sql = format!(
+        "SELECT id::text FROM {table} WHERE id IN ({}) ORDER BY id FOR NO KEY UPDATE",
+        ids.join(",")
+    );
+    db::default_connection()?.query(AssertSqlSafe(sql)).select().await?;
+
+    Ok(())
+}
+
 /// What came of saving a record.
 #[derive(Debug)]
 pub enum Saved<T> {
     Created(T),
-    Updated(T),
+    /// With the names of the fields that differ, where those are known.
+    Updated(T, Vec<String>),
     /// It already was as the settings say, so nothing was written.
     Unchanged(T),
 }
@@ -133,8 +152,16 @@ pub enum Saved<T> {
 impl<T> Saved<T> {
     pub fn updated(record: T, is_changed: bool) -> Self {
         match is_changed {
-            true => Saved::Updated(record),
+            true => Saved::Updated(record, Vec::new()),
             false => Saved::Unchanged(record),
+        }
+    }
+
+    /// Says which fields changed, for the log. Without any, nothing did.
+    pub fn changed(record: T, fields: Vec<String>) -> Self {
+        match fields.is_empty() {
+            true => Saved::Unchanged(record),
+            false => Saved::Updated(record, fields),
         }
     }
 
@@ -144,7 +171,7 @@ impl<T> Saved<T> {
 
     pub fn into_inner(self) -> T {
         match self {
-            Saved::Created(record) | Saved::Updated(record) | Saved::Unchanged(record) => record,
+            Saved::Created(record) | Saved::Updated(record, _) | Saved::Unchanged(record) => record,
         }
     }
 
@@ -161,8 +188,50 @@ impl<T: Subject> Saved<T> {
     pub async fn log(&self, created: Event, updated: Event) -> laravel::Result<()> {
         match self {
             Saved::Created(record) => logs::record(created).on(record).await,
-            Saved::Updated(record) => logs::record(updated).on(record).await,
+            Saved::Updated(record, fields) => {
+                let entry = logs::record(updated).on(record);
+
+                match fields.is_empty() {
+                    true => entry.await,
+                    false => entry.with("fields", fields).await,
+                }
+            }
             Saved::Unchanged(_) => Ok(()),
         }
     }
+}
+
+/// The names of the fields in which two versions of a record differ. Never their values: some of those are secret.
+macro_rules! differing {
+    ($before:expr, $after:expr, [$($field:ident),+ $(,)?]) => {{
+        let mut fields: Vec<String> = Vec::new();
+        $(if $before.$field != $after.$field {
+            fields.push(stringify!($field).trim_end_matches("_id").to_owned());
+        })+
+
+        fields
+    }};
+}
+
+pub(crate) use differing;
+
+/// The same for the parts of something kept in one column, such as what a monitor checks. One of another type has
+/// nothing to compare, so then only its type is named.
+pub fn differing_parts(before: &impl Serialize, after: &impl Serialize) -> laravel::Result<Vec<String>> {
+    let (before, after) = (serde_json::to_value(before)?, serde_json::to_value(after)?);
+
+    if before["type"] != after["type"] {
+        return Ok(vec!["type".to_owned()]);
+    }
+
+    let mut names: Vec<String> = [&before, &after]
+        .iter()
+        .filter_map(|value| value.as_object())
+        .flat_map(|parts| parts.keys().cloned())
+        .collect();
+    names.sort();
+    names.dedup();
+    names.retain(|name| before[name.as_str()] != after[name.as_str()]);
+
+    Ok(names)
 }
