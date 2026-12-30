@@ -1,4 +1,5 @@
 use laravel::auth::Authenticatable;
+use laravel::console::clap;
 use laravel::hash::PasswordHash;
 use laravel::model::{BelongsTo, model};
 use laravel::prelude::*;
@@ -40,7 +41,7 @@ pub struct ApiKey {
     pub created_by: BelongsTo<Option<User>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, clap::ValueEnum)]
 #[serde(rename_all = "snake_case")]
 pub enum ApiAccess {
     /// Reads everything, changes nothing.
@@ -50,15 +51,19 @@ pub enum ApiAccess {
 }
 
 /// How long a new or rotated key works.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, Enum, clap::ValueEnum)]
 pub enum KeyLifetime {
     #[serde(rename = "30_days")]
+    #[value(name = "30_days")]
     ThirtyDays,
     #[serde(rename = "90_days")]
+    #[value(name = "90_days")]
     NinetyDays,
     #[serde(rename = "1_year")]
+    #[value(name = "1_year")]
     OneYear,
     #[serde(rename = "never")]
+    #[value(name = "never")]
     Never,
 }
 

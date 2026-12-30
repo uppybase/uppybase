@@ -92,6 +92,33 @@ The [install script](install.sh) installs into `~/uppybase`, asks for the port (
 
 To skip the questions, set `UPPYBASE_PORT`, `UPPYBASE_URL` and `UPPYBASE_DIR` (pipe into `sh` with the variables after it: `... | UPPYBASE_PORT=9000 sh`). `UPPYBASE_IMAGE` picks another image, and `UPPYBASE_SOURCE=/path/to/checkout` builds the image from a local checkout instead of pulling it.
 
+### Unattended install
+
+Everything can be set up without a browser, for example from Ansible or cloud-init. Give the install script the first admin, and it creates that account before the app starts to listen, so `/setup` is never open to anyone else:
+
+```shell
+export UPPYBASE_PORT=8000 UPPYBASE_URL=https://status.example.com
+export UPPYBASE_ADMIN_EMAIL=you@example.com UPPYBASE_ADMIN_PASSWORD='a long password'
+curl -fsSL https://raw.githubusercontent.com/uppybase/uppybase/main/install.sh | sh
+```
+
+Then, in the install directory, make a [team key](#rest-api) and script the rest through the REST API:
+
+```shell
+TOKEN="$(docker compose exec -T app uppybase api-key:create Terraform --access write --lifetime 1_year --if-missing)"
+```
+
+Only the token goes to standard output, once; everything else goes to standard error. Store it right away in your secret manager.
+
+| Command | What it does |
+| --- | --- |
+| `admin:create --email <address>` | Creates an admin. `--name` sets their name, and `--first` does nothing once anybody has an account. |
+| `api-key:create <name>` | Creates a team key. `--access` is `read` or `write`, and `--lifetime` is `30_days`, `90_days`, `1_year` or `never`. |
+
+Both are safe to run again. An admin who exists keeps their password, and a viewer is not made an admin. A team key that works is never replaced: the command fails, or with `--if-missing` succeeds and prints nothing. An expired key does not count as existing. `--if-missing` still fails when the key that exists has other access.
+
+The password is read from `UPPYBASE_ADMIN_PASSWORD` or asked for, never taken as an argument. Don't keep it in `.env`, which every container gets. On a server that is on [standby or retired](#moving-to-another-server) both commands refuse to make anything, because it would be lost.
+
 ### Manual install
 
 Copy `compose.yaml` of the [newest release](https://github.com/uppybase/uppybase/releases/latest), from its source code, into an empty directory and create a `.env` next to it:
@@ -308,7 +335,13 @@ Everything an admin sets up can also be scripted through the REST API at `/api/v
 - A **team key** belongs to the team, not to a person, so CI, Terraform and other automations keep working when the person who made it leaves. Only admins create and revoke them.
 - A **personal key** belongs to you, is deleted with your account and can never do more than your role allows.
 
-Each key is either read-only or read & write, and expires after 30 days, 90 days, a year, or never. A week before a key expires, the admins (for a team key) or its owner get an email; rotating the key gives it a new token and keeps its name and access. Admins can also revoke a teammate's personal key, for example when it leaked. The API reference is linked from that page; the OpenAPI 3.1 document is [`resources/openapi.json`](resources/openapi.json), also served at `/api/v1/openapi.json`.
+Each key is either read-only or read & write, and expires after 30 days, 90 days, a year, or never. A week before a key expires, the admins (for a team key) or its owner get an email; rotating the key gives it a new token and keeps its name and access. Admins can also revoke a teammate's personal key, for example when it leaked.
+
+[Commands](#unattended-install) make the first team key without a browser.
+
+Each key may make 600 reads and 300 writes per minute, counted apart; `API_READS_PER_MINUTE` and `API_WRITES_PER_MINUTE` in `.env` change that. The whole limit can be used at once, after which room returns evenly, so 1000 single reads take under a minute and 1000 single writes about two and a half. Past the limit the API answers `429` with `Retry-After`. Requests without a valid key are limited by address, which never holds up a valid key from that address. Behind a reverse proxy, set `TRUSTED_PROXIES` so uppybase sees those addresses.
+
+The API reference is linked from that page; the OpenAPI 3.1 document is [`resources/openapi.json`](resources/openapi.json), also served at `/api/v1/openapi.json`.
 
 ## Contributing
 
