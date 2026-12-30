@@ -191,21 +191,21 @@ impl PageServices {
     }
 
     pub fn shown(&self, maintenance: &Maintenance) -> Vec<Shown> {
-        let readings = self.readings_now(&now(maintenance));
+        let statuses = statuses(&self.services, &self.links, maintenance);
 
         self.placed()
             .map(|(placement, service)| Shown {
                 monitor_id: None,
                 service_id: Some(service.id),
                 name: public_name(placement, service),
-                status: status_of(&readings, service.id),
+                status: status_of(&statuses, service.id),
             })
             .collect()
     }
 
     pub async fn public(&self, maintenance: &Maintenance, days: i64) -> laravel::Result<Vec<PublicService>> {
         let status_now = now(maintenance);
-        let readings = self.readings_now(&status_now);
+        let statuses = statuses(&self.services, &self.links, maintenance);
         let placed: Vec<&Service> = self.placed().map(|(_, service)| service).collect();
         let uptimes = uptime::of_services(&placed, days).await?;
         let mut history = uptime::daily_service_history(&placed, days).await?;
@@ -214,7 +214,7 @@ impl PageServices {
             .placed()
             .map(|(placement, service)| PublicService {
                 name: public_name(placement, service),
-                status: status_of(&readings, service.id),
+                status: status_of(&statuses, service.id),
                 uptime: uptimes.get(&service.id).copied(),
                 days: history.remove(&service.id).unwrap_or_default(),
                 parts: services::states_by(service, &status_now)
@@ -257,7 +257,7 @@ impl PageServices {
             .get()
             .await?;
 
-        let readings = self.readings_now(&now(maintenance));
+        let statuses = statuses(&self.services, &self.links, maintenance);
 
         Ok(incidents
             .iter()
@@ -278,7 +278,7 @@ impl PageServices {
 
                 (!updates.is_empty()).then(|| PublicReport {
                     name: public_name(placement, service),
-                    status: status_of(&readings, service.id),
+                    status: status_of(&statuses, service.id),
                     updates,
                 })
             })
@@ -307,13 +307,16 @@ impl PageServices {
     /// The services on the page that visitors will notice this work on, by their public name. Work on a part that
     /// has others to take over is left out.
     pub fn touched_by(&self, window: &MaintenanceWindow) -> Vec<String> {
-        let readings = self.readings(&|monitor: &Monitor| match window.covers(monitor.id) {
+        let status = |monitor: &Monitor| match window.covers(monitor.id) {
             true => DisplayStatus::Maintenance,
             false => DisplayStatus::Up,
+        };
+        let statuses = readings(&self.services, &self.links, |service| {
+            own_status(&services::states_by(service, &status).0)
         });
 
         self.placed()
-            .filter(|(_, service)| status_of(&readings, service.id) != ServiceStatus::Up)
+            .filter(|(_, service)| status_of(&statuses, service.id) != ServiceStatus::Up)
             .map(|(placement, service)| public_name(placement, service))
             .collect()
     }
@@ -325,21 +328,28 @@ impl PageServices {
             Some((placement, service))
         })
     }
+}
 
-    /// With what people reported counted in, unlike `readings`.
-    fn readings_now(&self, status: &impl Fn(&Monitor) -> DisplayStatus) -> HashMap<Uuid, services::Reading> {
-        self.readings_of(|service| services::with_report(service, own_status(&services::states_by(service, status).0)))
-    }
+/// How visitors should read each of these services, with what people reported counted in.
+pub fn statuses(services: &[Service], links: &[Link], maintenance: &Maintenance) -> HashMap<Uuid, ServiceStatus> {
+    let status = now(maintenance);
 
-    fn readings(&self, status: &impl Fn(&Monitor) -> DisplayStatus) -> HashMap<Uuid, services::Reading> {
-        self.readings_of(|service| own_status(&services::states_by(service, status).0))
-    }
+    readings(services, links, |service| {
+        services::with_report(service, own_status(&services::states_by(service, &status).0))
+    })
+}
 
-    fn readings_of(&self, own: impl Fn(&Service) -> ServiceStatus) -> HashMap<Uuid, services::Reading> {
-        let own = self.services.iter().map(|service| (service.id, own(service))).collect();
+fn readings(
+    services: &[Service],
+    links: &[Link],
+    own: impl Fn(&Service) -> ServiceStatus,
+) -> HashMap<Uuid, ServiceStatus> {
+    let own = services.iter().map(|service| (service.id, own(service))).collect();
 
-        services::readings(&own, &self.links)
-    }
+    services::readings(&own, links)
+        .into_iter()
+        .map(|(id, reading)| (id, reading.status))
+        .collect()
 }
 
 fn now(maintenance: &Maintenance) -> impl Fn(&Monitor) -> DisplayStatus {
@@ -350,10 +360,8 @@ fn public_name(placement: &Placement, service: &Service) -> String {
     placement.public_name.clone().unwrap_or_else(|| service.name.clone())
 }
 
-fn status_of(readings: &HashMap<Uuid, services::Reading>, id: Uuid) -> ServiceStatus {
-    readings
-        .get(&id)
-        .map_or(ServiceStatus::Pending, |reading| reading.status)
+fn status_of(statuses: &HashMap<Uuid, ServiceStatus>, id: Uuid) -> ServiceStatus {
+    statuses.get(&id).copied().unwrap_or(ServiceStatus::Pending)
 }
 
 /// Slow answers and lost margin are for the team to watch. To visitors the part works.

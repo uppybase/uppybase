@@ -75,27 +75,34 @@ pub struct PageServiceRoleForm {
 
 pub async fn index() -> laravel::Result<Page> {
     let pages = StatusPage::query()
-        .with_count((StatusPage::monitors, StatusPage::services))
+        .with((StatusPage::monitors, StatusPage::services))
         .order_by(StatusPage::name.asc())
         .order_by(StatusPage::id.asc())
         .get()
         .await?;
+    let overalls = status_page_actions::overalls(
+        &pages,
+        &services::all().await?,
+        &services::links().await?,
+        &maintenance::current().await?,
+    );
 
-    let maintenance = maintenance::current().await?;
-    let mut summaries: Vec<Value> = Vec::with_capacity(pages.len());
-    for page in &pages {
-        summaries.push(json!({
-            "id": page.id,
-            "name": page.name,
-            "slug": page.slug,
-            "published": page.published,
-            "custom_domain": page.custom_domain,
-            "monitors_count": page.monitors.count(),
-            "services_count": page.services.count(),
-            "overall": status_page_actions::current_overall(page, &maintenance).await?,
-        }));
-    }
-    let pages = summaries;
+    let pages: Vec<Value> = pages
+        .iter()
+        .zip(overalls)
+        .map(|(page, overall)| {
+            json!({
+                "id": page.id,
+                "name": page.name,
+                "slug": page.slug,
+                "published": page.published,
+                "custom_domain": page.custom_domain,
+                "monitors_count": page.monitors.len(),
+                "services_count": page.services.len(),
+                "overall": overall,
+            })
+        })
+        .collect();
 
     Ok(inertia::render("status-pages/Index", props! { pages }))
 }
