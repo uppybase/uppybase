@@ -490,6 +490,8 @@ export interface Announcement {
     level: AnnouncementLevel;
     resolved_at: string | null;
     created_at: string;
+    /** Set when it was posted on several pages at once. */
+    shared_announcement_id: string | null;
 }
 
 export interface MonitorOption {

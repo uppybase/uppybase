@@ -5,6 +5,7 @@ import {
     ChevronDown,
     FolderClosed,
     Layers,
+    Megaphone,
     Pause,
     Play,
     SlidersHorizontal,
@@ -49,6 +50,8 @@ const MAX_PICKED = 5000;
 const MAX_IN_SERVICE = 200;
 /** The form for maintenance gets hand-picked monitors the same way. */
 const MAX_IN_MAINTENANCE = 100;
+/** Looking up which status pages show the picked monitors goes the same way. */
+const MAX_IN_ANNOUNCEMENT = 200;
 /** Matches how many the server deletes while someone waits; more go in the background. */
 const DELETED_AT_ONCE = 10;
 /** Pausing more than this is worth a second look: nobody hears of an outage of any of them. */
@@ -125,8 +128,8 @@ interface Props {
     /** The monitors the overview lists. */
     listed: MonitorListing[];
     filters: Filters;
-    /** The form for maintenance over everything the filters show, when a window can follow them. */
-    labelsHref: string | null;
+    /** Everything the filters show as labels in an address, when they are all labels. */
+    labelsQuery: string | null;
     groups: string[];
     environments: string[];
     tags: string[];
@@ -135,7 +138,7 @@ interface Props {
 }
 
 /** The actions for the picked monitors, floating at the bottom of the screen while anything is picked. */
-export function SelectionBar({ selection, listed, filters, labelsHref, groups, environments, tags, channels }: Props) {
+export function SelectionBar({ selection, listed, filters, labelsQuery, groups, environments, tags, channels }: Props) {
     const [action, setAction] = useState<Action>(null);
     const [isBusy, setBusy] = useState(false);
     const selected = useMemo(() => {
@@ -175,12 +178,22 @@ export function SelectionBar({ selection, listed, filters, labelsHref, groups, e
     }
 
     function planMaintenance() {
-        if (selection.isAll && labelsHref) {
-            router.visit(labelsHref);
+        if (selection.isAll && labelsQuery) {
+            router.visit(`/maintenance/create?${labelsQuery}`);
         } else if (count > MAX_IN_MAINTENANCE) {
             toast.info(t('monitors.selection.maintenanceTooMany', { max: MAX_IN_MAINTENANCE }));
         } else {
             router.visit(`/maintenance/create?monitors=${selection.ids.join(',')}`);
+        }
+    }
+
+    function announce() {
+        if (selection.isAll && labelsQuery) {
+            router.visit(`/announcements/create?${labelsQuery}`);
+        } else if (count > MAX_IN_ANNOUNCEMENT) {
+            toast.info(t('monitors.selection.announceTooMany', { max: MAX_IN_ANNOUNCEMENT }));
+        } else {
+            router.visit(`/announcements/create?monitors=${selection.ids.join(',')}`);
         }
     }
 
@@ -221,7 +234,7 @@ export function SelectionBar({ selection, listed, filters, labelsHref, groups, e
             <div
                 role="toolbar"
                 aria-label={t('monitors.selection.label')}
-                className="fixed inset-x-4 bottom-4 z-20 mx-auto flex max-w-4xl animate-in flex-wrap items-center gap-2 rounded-xl border bg-card px-3 py-2 shadow-lg duration-200 fade-in slide-in-from-bottom-2 motion-reduce:animate-none"
+                className="fixed inset-x-4 bottom-4 z-20 mx-auto flex max-w-5xl animate-in flex-wrap items-center gap-2 rounded-xl border bg-card px-3 py-2 shadow-lg duration-200 fade-in slide-in-from-bottom-2 motion-reduce:animate-none"
             >
                 <WithTooltip label={t('monitors.selection.clear')}>
                     <Button
@@ -289,6 +302,9 @@ export function SelectionBar({ selection, listed, filters, labelsHref, groups, e
                     </DropdownMenu>
                     <Button variant="ghost" size="sm" disabled={isDisabled} onClick={planMaintenance}>
                         <Wrench /> {t('monitors.selection.maintenance')}
+                    </Button>
+                    <Button variant="ghost" size="sm" disabled={isDisabled} onClick={announce}>
+                        <Megaphone /> {t('monitors.selection.announce')}
                     </Button>
                     <Button variant="ghost" size="sm" disabled={isDisabled} onClick={createService}>
                         <Boxes /> {t('monitors.selection.service')}

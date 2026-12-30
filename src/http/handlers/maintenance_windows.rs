@@ -272,7 +272,7 @@ pub async fn destroy(maintenance_window: MaintenanceWindow) -> laravel::Result<R
 }
 
 /// The ids given to a field that may be repeated, like `tag=1&tag=2`. A typed query keeps only the last of those.
-fn ids_in(query: &str, field: &str) -> Vec<Uuid> {
+pub fn ids_in(query: &str, field: &str) -> Vec<Uuid> {
     query
         .split('&')
         .filter_map(|pair| pair.split_once('='))
@@ -282,7 +282,7 @@ fn ids_in(query: &str, field: &str) -> Vec<Uuid> {
 }
 
 /// What a selector can go by. Services go by their id, as they have no name that is unique regardless of case.
-async fn label_options() -> laravel::Result<Value> {
+pub async fn label_options() -> laravel::Result<Value> {
     let tags = Tag::query().order_by(Tag::name.asc()).get().await?;
     let groups = MonitorGroup::query().order_by(MonitorGroup::name.asc()).get().await?;
     let environments = MonitorEnvironment::query()

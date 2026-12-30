@@ -67,7 +67,7 @@ Alerts are still per monitor.
 
 - **Public pages** with the current state and 90 days of history for each monitor.
 - **Services on a page**: show "Webshop" as one line, under a public name if you like. What is inside stays hidden, except the roles you choose to show.
-- **Announcements** for an outage or planned work.
+- **Announcements** for an outage or planned work. When it concerns many pages, write one, pick the pages by hand or by the tag, group or environment of what they show, and later change or resolve it on all of them together. Visitors of a page never see that others got it too.
 - **Subscribers**: visitors follow a page by RSS, or by email when you turn that on. They get the announcements and incident updates you choose to email, and outages automatically if you want that for the page.
 - **Your own look**: a logo, a theme and a footer text.
 - **Your own domain**, such as `status.example.com`.

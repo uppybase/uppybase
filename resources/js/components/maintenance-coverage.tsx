@@ -62,25 +62,13 @@ export function MaintenanceCoverage({ covers, monitorIds, choices, monitors, lab
             {covers === 'labels' && (
                 <>
                     <p className="text-sm text-muted-foreground">{t('maintenance.form.labelsHint')}</p>
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        {labelKinds.map((kind) => (
-                            <div key={kind} className="grid content-start gap-2">
-                                <Label asChild>
-                                    <span>{t(`maintenance.form.labels.${kind}`)}</span>
-                                </Label>
-                                <ChoiceList
-                                    label={t(`maintenance.form.labels.${kind}`)}
-                                    choices={[...goneChoices(kind, saved), ...labels[kind]]}
-                                    selected={choices[kind]}
-                                    onChange={(selected) => onChange({ choices: { ...choices, [kind]: selected } })}
-                                    empty={t(`maintenance.form.noLabels.${kind}`)}
-                                />
-                                {errors[`selector.${kind}`] && (
-                                    <p className="text-sm text-destructive">{errors[`selector.${kind}`]}</p>
-                                )}
-                            </div>
-                        ))}
-                    </div>
+                    <LabelChoices
+                        labels={labels}
+                        choices={choices}
+                        saved={saved}
+                        errors={errors}
+                        onChange={(next) => onChange({ choices: next })}
+                    />
                     {monitorIds.length > 0 && (
                         <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                             <span>
@@ -111,6 +99,37 @@ export function MaintenanceCoverage({ covers, monitorIds, choices, monitors, lab
             {(errors.selector ?? errors.monitor_ids) && (
                 <p className="text-sm text-destructive">{errors.selector ?? errors.monitor_ids}</p>
             )}
+        </div>
+    );
+}
+
+/** Tags, groups, environments and services to pick monitors by. */
+export function LabelChoices({
+    labels,
+    choices,
+    saved,
+    errors,
+    onChange,
+}: Pick<Props, 'labels' | 'choices' | 'saved' | 'errors'> & { onChange: (choices: SelectorChoices) => void }) {
+    return (
+        <div className="grid gap-4 sm:grid-cols-2">
+            {labelKinds.map((kind) => (
+                <div key={kind} className="grid content-start gap-2">
+                    <Label asChild>
+                        <span>{t(`maintenance.form.labels.${kind}`)}</span>
+                    </Label>
+                    <ChoiceList
+                        label={t(`maintenance.form.labels.${kind}`)}
+                        choices={[...goneChoices(kind, saved), ...labels[kind]]}
+                        selected={choices[kind]}
+                        onChange={(selected) => onChange({ ...choices, [kind]: selected })}
+                        empty={t(`maintenance.form.noLabels.${kind}`)}
+                    />
+                    {errors[`selector.${kind}`] && (
+                        <p className="text-sm text-destructive">{errors[`selector.${kind}`]}</p>
+                    )}
+                </div>
+            ))}
         </div>
     );
 }
