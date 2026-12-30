@@ -14,6 +14,7 @@ use crate::actions::logs::{self, Event};
 use crate::actions::mail_settings;
 use crate::actions::maintenance::{self, Ahead, Maintenance};
 use crate::actions::names;
+use crate::actions::offboarding;
 use crate::actions::page_services::{self, PageServices, Placement, PublicReport, PublicService};
 use crate::actions::services::Link;
 use crate::actions::uptime::{self, Slice};
@@ -522,6 +523,10 @@ async fn change(id: Uuid, settings: StatusPageSettings) -> laravel::Result<Saved
         managed_by: settings.identity.managed_by_or(page.managed_by.as_ref()),
     })
     .await?;
+
+    if page.published && !stored.published {
+        Box::pin(offboarding::forget_pages(&[page.id])).await?;
+    }
 
     if subscriptions_enabled != were_enabled {
         let event = match subscriptions_enabled {

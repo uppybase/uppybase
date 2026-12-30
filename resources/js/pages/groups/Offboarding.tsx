@@ -37,7 +37,15 @@ interface Props {
     automations: Thing[];
     /** The tools that keep something of this group, and how much. */
     kept: { managed_by: ManagedBy; count: number }[];
-    offboarding: { started_by: string | null; created_at: string; monitors: number; status_pages: number } | null;
+    offboarding: {
+        started_by: string | null;
+        created_at: string;
+        /** How many of them taking back switches on again. */
+        monitors: number;
+        status_pages: number;
+        /** What the first step switched off and is no longer only of this group. */
+        outside: { monitors: Thing[]; status_pages: Thing[] };
+    } | null;
 }
 
 /** How many of a kind are named before someone asks for the rest. */
@@ -126,7 +134,11 @@ export default function Offboarding(props: Props) {
                         )}
                         {statusPages.shared.length > 0 && (
                             <Kind label={t('nav.statusPages')} count={statusPages.shared.length}>
-                                <Names items={statusPages.shared} hrefOf={(id) => `/status-pages/${id}/edit`} />
+                                <Names
+                                    items={statusPages.shared}
+                                    hrefOf={(id) => `/status-pages/${id}/edit`}
+                                    noteOf={(page) => (page.published ? '' : t('statusPages.draft'))}
+                                />
                             </Kind>
                         )}
                         {maintenance.shared.length > 0 && (
@@ -273,12 +285,17 @@ function SecondStep({
     subscribers,
 }: Props & { subscribers: number }) {
     const form = useForm({ name: '' });
+    const outside = [...(offboarding?.outside.monitors ?? []), ...(offboarding?.outside.status_pages ?? [])];
+    const hrefs = new Map([
+        ...(offboarding?.outside.monitors ?? []).map(({ id }) => [id, `/monitors/${id}`] as const),
+        ...(offboarding?.outside.status_pages ?? []).map(({ id }) => [id, `/status-pages/${id}/edit`] as const),
+    ]);
     const isReady = offboarding && monitors.running === 0 && !statusPages.own.some((page) => page.published);
 
     function submit(event: FormEvent) {
         event.preventDefault();
         form.transform((data) => ({ ...data, seen }));
-        form.post(`/groups/${group.id}/offboarding/completion`, { preserveScroll: true });
+        form.post(`/groups/${group.id}/offboarding/completion`, { preserveScroll: 'errors' });
     }
 
     return (
@@ -300,6 +317,12 @@ function SecondStep({
                                 .join(', '),
                         })}
                     </p>
+                    {outside.length > 0 && (
+                        <div className="grid gap-2">
+                            <p>{t('offboarding.second.outside')}</p>
+                            <Names items={outside} hrefOf={(id) => hrefs.get(id) ?? ''} />
+                        </div>
+                    )}
                     {subscribers > 0 && <p>{countOf('offboarding.second.subscribers', subscribers)}</p>}
                     <p className="text-muted-foreground">
                         {t('offboarding.second.lost')}{' '}

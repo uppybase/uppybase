@@ -5,7 +5,7 @@ use app::automations::flows::{self, NewFlow};
 use app::automations::templates::Chain;
 use app::jobs::DeleteMonitors;
 use app::models::{
-    FlowOrigin, GroupOffboarding, Label, LogEntry, MaintenanceWindow, ManagedBy, Monitor, MonitorGroup,
+    ApiKey, FlowOrigin, GroupOffboarding, Label, LogEntry, MaintenanceWindow, ManagedBy, Monitor, MonitorGroup,
     NotificationChannel, PageService, PageSubscriber, Selector, Service, ServiceDependency, ServiceRole,
     ServiceRoleMember, StatusPage, User,
 };
@@ -503,6 +503,182 @@ async fn a_viewer_cannot_offboard(app: Application) -> laravel::Result<()> {
         .await
         .assert_forbidden();
     assert!(!is_paused(&shop).await?);
+
+    Ok(())
+}
+
+/// Does the first step for a group and says it did.
+async fn begin(app: &Application, admin: &User, group: &MonitorGroup) -> laravel::Result<()> {
+    app.post(url(group))
+        .acting_as(admin)
+        .json(json!({ "seen": seen(group).await? }))
+        .await
+        .assert_redirect();
+    assert!(GroupOffboarding::query().exists().await?);
+
+    Ok(())
+}
+
+async fn token(admin: &User) -> laravel::Result<String> {
+    let token = ApiKey::generate_token();
+    create!(ApiKey {
+        user: admin,
+        name: "CI",
+        token_hash: ApiKey::hash(&token),
+        token_prefix: ApiKey::prefix(&token),
+    })
+    .await?;
+
+    Ok(token)
+}
+
+#[laravel::test]
+async fn a_group_is_not_deleted_while_it_is_being_offboarded(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let token = token(&admin).await?;
+    let acme = group("Acme").await?;
+    let shop = monitor("Shop", Some(&acme)).await?;
+    begin(&app, &admin, &acme).await?;
+
+    app.delete(format!("/settings/groups/{}", acme.id))
+        .acting_as(&admin)
+        .await
+        .assert_invalid(&["group"]);
+    app.delete(format!("/api/v1/groups/{}", acme.id))
+        .token(&token)
+        .await
+        .assert_status(409);
+    assert_eq!(Monitor::find_or_fail(shop.id).await?.group_id, Some(acme.id));
+
+    app.delete(url(&acme)).acting_as(&admin).await;
+    app.delete(format!("/api/v1/groups/{}", acme.id))
+        .token(&token)
+        .await
+        .assert_no_content();
+    assert!(!is_paused(&shop).await?);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn what_left_the_group_in_between_is_switched_on_again(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let acme = group("Acme").await?;
+    let globex = group("Globex").await?;
+    let shop = monitor("Shop", Some(&acme)).await?;
+    let mut moved = monitor("Moved", Some(&acme)).await?;
+    let mut kept_off = create!(Monitor::factory().paused() { group_id: acme.id }).await?;
+    let other = monitor("Other", Some(&globex)).await?;
+    let public = page("Acme", &[&shop]).await?;
+    begin(&app, &admin, &acme).await?;
+
+    update!(moved {
+        group_id: Some(globex.id)
+    })
+    .await?;
+    update!(kept_off {
+        group_id: Some(globex.id)
+    })
+    .await?;
+    public.monitors().attach(&other).await?;
+
+    app.get(url(&acme))
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .equals("statusPages.shared.0.published", false)
+        .has_count("offboarding.outside.monitors", 1)
+        .equals("offboarding.outside.monitors.0.name", "Moved")
+        .equals("offboarding.outside.status_pages.0.name", "Acme");
+    app.post(format!("{}/completion", url(&acme)))
+        .acting_as(&admin)
+        .json(json!({ "seen": seen(&acme).await?, "name": "Acme" }))
+        .await
+        .assert_redirect_to("/monitors");
+
+    assert!(Monitor::find(shop.id).await?.is_none());
+    assert!(!is_paused(&moved).await?);
+    assert!(is_paused(&kept_off).await?);
+    assert!(is_published(&public).await?);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn taking_back_leaves_what_someone_chose_since(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let token = token(&admin).await?;
+    let acme = group("Acme").await?;
+    let by_hand = monitor("By hand", Some(&acme)).await?;
+    let by_api = monitor("By API", Some(&acme)).await?;
+    let mut by_key = monitor("By key", Some(&acme)).await?;
+    update!(by_key { key: Some("by-key") }).await?;
+    let in_bulk = monitor("In bulk", Some(&acme)).await?;
+    let untouched = monitor("Untouched", Some(&acme)).await?;
+    let mut public = page("Acme", &[&by_hand]).await?;
+    update!(public { key: Some("acme") }).await?;
+    begin(&app, &admin, &acme).await?;
+
+    app.delete(format!("/monitors/{}/pause", by_hand.id))
+        .acting_as(&admin)
+        .await;
+    app.patch(format!("/api/v1/monitors/{}", by_api.id))
+        .token(&token)
+        .json(json!({ "paused": false }))
+        .await
+        .assert_ok();
+    app.put("/api/v1/monitors/by-key/by-key")
+        .token(&token)
+        .json(json!({
+            "name": "By key",
+            "probe": { "type": "http", "url": "https://shop.example.com" },
+            "group": "Acme",
+            "paused": false,
+        }))
+        .await
+        .assert_ok();
+    app.delete("/monitor-selection/pause")
+        .acting_as(&admin)
+        .json(json!({ "selection": { "monitor_ids": [in_bulk.id] } }))
+        .await;
+    for published in [true, false] {
+        app.put("/api/v1/status-pages/by-key/acme")
+            .token(&token)
+            .json(json!({ "name": "Acme", "slug": public.slug, "published": published }))
+            .await
+            .assert_ok();
+    }
+    for monitor in [&by_hand, &by_api, &by_key, &in_bulk] {
+        assert!(!is_paused(monitor).await?, "{}", monitor.name);
+        app.post(format!("/monitors/{}/pause", monitor.id))
+            .acting_as(&admin)
+            .await;
+    }
+
+    app.delete(url(&acme)).acting_as(&admin).await;
+
+    for monitor in [&by_hand, &by_api, &by_key, &in_bulk] {
+        assert!(is_paused(monitor).await?, "{}", monitor.name);
+    }
+    assert!(!is_paused(&untouched).await?);
+    assert!(!is_published(&public).await?);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn resuming_the_whole_group_ends_the_offboarding(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let acme = group("Acme").await?;
+    monitor("Shop", Some(&acme)).await?;
+    monitor("Blog", Some(&acme)).await?;
+    let gone = monitor("Gone", Some(&acme)).await?;
+    begin(&app, &admin, &acme).await?;
+    gone.delete().await?;
+
+    app.delete(format!("/groups/{}/pause", acme.id)).acting_as(&admin).await;
+
+    assert!(!GroupOffboarding::query().exists().await?);
 
     Ok(())
 }

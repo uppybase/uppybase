@@ -13,7 +13,7 @@ use crate::actions::maintenance::Maintenance;
 use crate::actions::probes::Outcome;
 use crate::actions::tags::{self, Chosen, TagChoice};
 use crate::actions::{
-    domains, engine, environments, groups, installation, maintenance, rollups, service_incidents, services,
+    domains, engine, environments, groups, installation, maintenance, offboarding, rollups, service_incidents, services,
 };
 use crate::automations::events::{self, EventType};
 use crate::automations::flows;
@@ -481,29 +481,35 @@ async fn relate(
 /// Resumes the paused monitors among these and says how many that were. They are checked right away, except that a
 /// push monitor gets its full time to report in: nobody listened while it was paused.
 pub async fn resume(ids: &[Uuid]) -> laravel::Result<u64> {
-    let (push, checked): (Vec<Monitor>, Vec<Monitor>) = Monitor::query()
-        .filter(Monitor::id.is_in(ids) & Monitor::paused.eq(true))
-        .get()
-        .await?
-        .into_iter()
-        .partition(|monitor| monitor.probe.kind() == ProbeKind::Push);
-    let of = |monitors: &[Monitor]| monitors.iter().map(|monitor| monitor.id).collect::<Vec<Uuid>>();
-    let (push_ids, checked_ids) = (of(&push), of(&checked));
+    db::transaction(async |_| {
+        identity::hold_all::<Monitor>(ids).await?;
+        let (push, checked): (Vec<Monitor>, Vec<Monitor>) = Monitor::query()
+            .filter(Monitor::id.is_in(ids) & Monitor::paused.eq(true))
+            .get()
+            .await?
+            .into_iter()
+            .partition(|monitor| monitor.probe.kind() == ProbeKind::Push);
+        let of = |monitors: &[Monitor]| monitors.iter().map(|monitor| monitor.id).collect::<Vec<Uuid>>();
+        let (push_ids, checked_ids) = (of(&push), of(&checked));
 
-    heartbeats::wait_afresh(push).await?;
-    let resumed = update!(Monitor::query().filter(Monitor::id.is_in(&push_ids)) {
-        paused: false,
-        deleting: false,
-    })
-    .await?;
-    let checked = update!(Monitor::query().filter(Monitor::id.is_in(&checked_ids)) {
-        paused: false,
-        deleting: false,
-        next_check_at: laravel::now(),
-    })
-    .await?;
+        heartbeats::wait_afresh(push).await?;
+        let resumed = update!(Monitor::query().filter(Monitor::id.is_in(&push_ids)) {
+            paused: false,
+            deleting: false,
+        })
+        .await?;
+        let checked = update!(Monitor::query().filter(Monitor::id.is_in(&checked_ids)) {
+            paused: false,
+            deleting: false,
+            next_check_at: laravel::now(),
+        })
+        .await?;
 
-    Ok(resumed + checked)
+        Box::pin(offboarding::forget_monitors(&[push_ids, checked_ids].concat())).await?;
+
+        Ok(resumed + checked)
+    })
+    .await
 }
 
 pub async fn dispatch_due() -> laravel::Result<()> {

@@ -3,11 +3,14 @@
 
 use std::collections::BTreeSet;
 
-use app::actions::names;
-use app::models::{ApiKey, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, Tag, User};
+use app::actions::group_holdings::Holdings;
+use app::actions::{monitors, names, offboarding};
+use app::models::{
+    ApiKey, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Tag, User,
+};
 use laravel::config::database::Source;
 use laravel::db::{self, AssertSqlSafe};
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::task;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -321,6 +324,131 @@ async fn a_new_tag_does_not_get_in_the_way_of_a_name_being_changed(_app: Applica
 
         assert_eq!(renamed, 1);
         assert_eq!(Monitor::find_or_fail(monitor.id).await?.group_id, Some(group.id));
+
+        Ok(())
+    })
+    .await
+}
+
+/// Until someone else waits for this transaction.
+async fn someone_waits() -> laravel::Result<()> {
+    loop {
+        let waiting =
+            db::query!("SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))")
+                .select()
+                .await?;
+        if !waiting.is_empty() {
+            return Ok(());
+        }
+        task::sleep(10.milliseconds()).await;
+    }
+}
+
+/// For the one that comes second, so the other holds what it changes by then.
+async fn a_moment() {
+    task::sleep(300.milliseconds()).await;
+}
+
+async fn seen(group: &MonitorGroup) -> laravel::Result<String> {
+    Ok(Holdings::of(group).await?.fingerprint())
+}
+
+#[laravel::test]
+async fn a_channel_or_window_someone_starts_to_use_is_not_deleted_with_a_group(
+    _app: Application,
+) -> laravel::Result<()> {
+    on_a_database_of_its_own("offboarding_shares", async |_| {
+        let group = MonitorGroup::factory().create().await?;
+        let own = create!(Monitor::factory() { group_id: group.id, alert_all_channels: false }).await?;
+        let other = create!(Monitor::factory() { alert_all_channels: false }).await?;
+        let channel = NotificationChannel::factory().create().await?;
+        own.notification_channels().attach(&channel).await?;
+        let window = MaintenanceWindow::factory().create().await?;
+        window.monitors().attach(&own).await?;
+        offboarding::start(&group, &seen(&group).await?, false).await?;
+
+        for starts_with_channel in [true, false] {
+            let before = seen(&group).await?;
+            let finish = async {
+                a_moment().await;
+                Ok(offboarding::finish(group.clone(), &before).await.is_err())
+            };
+            let share = db::transaction(async |_| {
+                if starts_with_channel {
+                    other.notification_channels().attach(&channel).await?;
+                } else {
+                    window.monitors().attach(&other).await?;
+                }
+
+                someone_waits().await
+            });
+            let (is_refused, ()) = task::try_join!(finish, share)?;
+
+            assert!(is_refused);
+            assert_eq!(other.notification_channels().count().await?, 1);
+        }
+        assert_eq!(window.monitors().count().await?, 2);
+
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn taking_back_waits_for_whoever_is_changing_a_monitor(_app: Application) -> laravel::Result<()> {
+    on_a_database_of_its_own("offboarding_take_back", async |_| {
+        let group = MonitorGroup::factory().create().await?;
+        let chosen = create!(Monitor::factory() { group_id: group.id }).await?;
+        let other = create!(Monitor::factory() { group_id: group.id }).await?;
+        offboarding::start(&group, &seen(&group).await?, false).await?;
+
+        // Someone resumes it and pauses it again for a reason of their own...
+        let choose = db::transaction(async |_| {
+            monitors::resume(&[chosen.id]).await?;
+            update!(Monitor::query().filter(Monitor::id.eq(chosen.id)) { paused: true }).await?;
+
+            someone_waits().await
+        });
+        let take_back = async {
+            a_moment().await;
+            offboarding::take_back(&group).await
+        };
+        let ((), restored) = task::try_join!(choose, take_back)?;
+
+        assert_eq!(restored, (1, 0));
+        assert!(Monitor::find_or_fail(chosen.id).await?.paused);
+        assert!(!Monitor::find_or_fail(other.id).await?.paused);
+
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn a_group_is_not_deleted_while_its_offboarding_starts(_app: Application) -> laravel::Result<()> {
+    on_a_database_of_its_own("offboarding_delete", async |app| {
+        let token = token().await?;
+        let group = MonitorGroup::factory().create().await?;
+        create!(Monitor::factory() { group_id: group.id }).await?;
+        let before = seen(&group).await?;
+
+        let start = db::transaction(async |_| {
+            offboarding::start(&group, &before, false).await?;
+
+            someone_waits().await
+        });
+        let delete = async {
+            a_moment().await;
+            app.delete(format!("/api/v1/groups/{}", group.id))
+                .token(&token)
+                .await
+                .assert_status(409);
+
+            Ok(())
+        };
+        task::try_join!(start, delete)?;
+
+        assert!(offboarding::of(&group).await?.is_some());
 
         Ok(())
     })

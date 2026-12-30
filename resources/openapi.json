@@ -1547,7 +1547,7 @@
                 "tags": ["Tags, groups and environments"],
                 "operationId": "deleteGroup",
                 "summary": "Delete a group",
-                "description": "Admins only. Its monitors are kept and keep running; they only leave the group. A group in use can be deleted too.",
+                "description": "Admins only. Its monitors are kept and keep running; they only leave the group. A group in use can be deleted too, but not while it is being offboarded: its monitors would stay paused.",
                 "responses": {
                     "204": {
                         "description": "The group is gone."
@@ -1560,6 +1560,16 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "The group is being offboarded. Take that back or finish it in the browser first.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"

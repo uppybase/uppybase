@@ -2182,7 +2182,8 @@
             "none": "No monitor is in this group.",
             "one": "1 monitor will leave this group. The monitor itself is kept and keeps being checked.",
             "other": "{count} monitors will leave this group. The monitors themselves are kept and keep being checked.",
-            "submit": "Delete group"
+            "submit": "Delete group",
+            "offboarding": "This group is being offboarded, so its monitors are paused. Take that back or finish it first."
         },
         "actions": "Actions for {name}",
         "pause": "Pause all monitors",
@@ -4005,7 +4006,7 @@
             "description": "Monitors are no longer checked, and status pages that show only this group go offline. Shared status pages stay online.",
             "will": "This pauses {monitors} and unpublishes {pages}.",
             "incidents": "Open incidents stay open, as they do for any paused monitor.",
-            "changed": "It paused {monitors} and unpublished {pages}.",
+            "changed": "Taking back switches {monitors} and {pages} on again.",
             "runningAgain": "Something of this group was switched on or added since.",
             "leaveShared": {
                 "one": "Also take this group off the status page it shares",
@@ -4022,6 +4023,7 @@
             "description": "Deletes the group and everything listed as only of this group.",
             "notYet": "Available once the monitors are paused and the status pages are offline.",
             "will": "This deletes the group with {things}.",
+            "outside": "These were switched off by step 1 but are no longer only of this group. They are switched on again:",
             "subscribers": {
                 "one": "1 subscriber stops hearing from you. Nobody is emailed about it.",
                 "other": "{count} subscribers stop hearing from you. Nobody is emailed about it."

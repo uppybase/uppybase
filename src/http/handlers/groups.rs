@@ -17,7 +17,7 @@ use crate::http::handlers::incidents::{self, Filters};
 use crate::http::handlers::logs::is_about_group;
 use crate::http::handlers::monitors::{recent_day, rows, statuses};
 use crate::http::toast;
-use crate::models::{DisplayStatus, Incident, LogEntry, Monitor, MonitorGroup, User};
+use crate::models::{DisplayStatus, GroupOffboarding, Incident, LogEntry, Monitor, MonitorGroup, User};
 
 /// How much of each kind the page of a group shows, next to a link to all of it.
 const SHOWN: usize = 8;
@@ -38,6 +38,7 @@ pub async fn index() -> laravel::Result<Page> {
         .await?;
 
     let paused = Monitor::query().filter(Monitor::paused.eq(true)).get().await?;
+    let offboarding = GroupOffboarding::query().pluck(GroupOffboarding::group_id).await?;
 
     let groups: Vec<Value> = groups
         .iter()
@@ -47,6 +48,7 @@ pub async fn index() -> laravel::Result<Page> {
                 "name": group.name,
                 "monitors_count": group.monitors.count(),
                 "paused_count": paused.iter().filter(|monitor| monitor.group_id == Some(group.id)).count(),
+                "is_offboarding": offboarding.contains(&group.id),
             })
         })
         .collect();
@@ -307,10 +309,12 @@ pub async fn update(mut monitor_group: MonitorGroup, Valid(form): Valid<GroupFor
 
 /// Its monitors keep running untouched; they only leave the group.
 pub async fn destroy(monitor_group: MonitorGroup) -> laravel::Result<Redirect> {
-    let entry = logs::record(Event::GroupDeleted).on(&monitor_group);
-    toast::success("group_deleted", &monitor_group.name)?;
-    monitor_group.delete().await?;
-    entry.await?;
+    let name = monitor_group.name.clone();
+
+    if !groups::delete(monitor_group).await? {
+        invalid!(group => groups::OFFBOARDING);
+    }
+    toast::success("group_deleted", &name)?;
 
     Ok(redirect!(index))
 }

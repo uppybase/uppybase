@@ -2,6 +2,7 @@ use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use serde_json::json;
 
 use crate::actions::groups;
 use crate::actions::logs::{self, Event};
@@ -72,12 +73,12 @@ pub async fn update(mut monitor_group: MonitorGroup, Valid(form): Valid<GroupInp
 }
 
 /// Its monitors keep running untouched; they only leave the group.
-pub async fn destroy(monitor_group: MonitorGroup) -> laravel::Result<StatusCode> {
-    let entry = logs::record(Event::GroupDeleted).on(&monitor_group);
-    monitor_group.delete().await?;
-    entry.await?;
+pub async fn destroy(monitor_group: MonitorGroup) -> laravel::Result<Response> {
+    if !groups::delete(monitor_group).await? {
+        return Ok((StatusCode::CONFLICT, Json(json!({ "message": groups::OFFBOARDING }))).into_response());
+    }
 
-    Ok(StatusCode::NO_CONTENT)
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 async fn conflict(name: &str, except: Option<Uuid>) -> laravel::Result<Option<Response>> {
