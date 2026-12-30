@@ -859,7 +859,7 @@
         "incident_update_deleted": "Update deleted",
         "mail_webhook_saved": "Delivery reports connected",
         "mail_webhook_removed": "Delivery reports disconnected",
-        "monitors_deleting": "Deleting {name} monitors in the background. They are paused until they are gone.",
+        "monitors_deleting": "Deleting {name} monitors in the background. They are paused until they are gone; resuming one keeps it.",
         "monitors_untagged": "Tag removed from monitors: {name}",
         "monitors_interval_changed": "Interval changed on monitors: {name}",
         "monitors_environment_changed": "Environment changed on monitors: {name}",

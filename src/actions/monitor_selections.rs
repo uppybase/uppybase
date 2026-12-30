@@ -11,11 +11,12 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::actions::environments;
+use crate::actions::groups;
 use crate::actions::heartbeats::{self, Expectation, Rhythm};
 use crate::actions::identity;
 use crate::actions::logs::Entry;
 use crate::actions::monitor_filters::MonitorFilter;
-use crate::actions::monitors::CHECK_INTERVALS;
+use crate::actions::monitors::{self, CHECK_INTERVALS};
 use crate::automations::flows;
 use crate::jobs::DeleteMonitors;
 use crate::models::{Monitor, Probe, Tag};
@@ -26,8 +27,9 @@ pub struct Selection {
     #[validate(max_items(5000))]
     monitor_ids: Option<Vec<Uuid>>,
     filter: Option<MonitorFilter>,
-    /// How many monitors the filter showed to whoever chose them all.
-    expected: Option<usize>,
+    /// The monitors the filter showed to whoever chose them all.
+    #[validate(max_items(50000))]
+    shown: Option<Vec<Uuid>>,
 }
 
 impl Selection {
@@ -49,16 +51,16 @@ impl Selection {
             .await
     }
 
-    /// Whoever chose them all agreed to a number. With another number they would act on monitors they never saw.
+    /// Whoever chose them all agreed to what they saw. As many monitors can still be other ones: one recovers while
+    /// another goes down.
     async fn matching(&self, filter: &MonitorFilter) -> laravel::Result<Vec<Uuid>> {
         let ids = ids(&filter.monitors().await?);
 
-        if self.expected != Some(ids.len()) {
-            let expected = self.expected.unwrap_or_default();
-            invalid!("selection" => format!(
-                "Nothing was changed. The list showed {expected} monitors and now holds {}. Look it over and try again.",
-                ids.len()
-            ));
+        let now: HashSet<&Uuid> = ids.iter().collect();
+        let shown: HashSet<&Uuid> = self.shown.iter().flatten().collect();
+
+        if now != shown {
+            invalid!("selection" => "Nothing was changed. The list holds other monitors by now. Look it over and try again.");
         }
 
         Ok(ids)
@@ -125,8 +127,31 @@ pub fn names(monitors: &[Monitor]) -> Vec<&str> {
     monitors.iter().take(20).map(|monitor| monitor.name.as_str()).collect()
 }
 
-pub async fn pause(monitors: &[Monitor]) -> laravel::Result<u64> {
-    update!(Monitor::query().filter(Monitor::id.is_in(ids(monitors))) { paused: true }).await
+pub async fn pause(monitors: Vec<Monitor>) -> laravel::Result<Outcome> {
+    let outcome = Outcome::sort(monitors, |monitor| Ok(!monitor.paused));
+
+    update!(Monitor::query().filter(Monitor::id.is_in(ids(&outcome.changed))) { paused: true }).await?;
+
+    Ok(outcome)
+}
+
+/// Checks the paused monitors again, right away. Running ones keep their rhythm.
+pub async fn resume(monitors: Vec<Monitor>) -> laravel::Result<Outcome> {
+    let outcome = Outcome::sort(monitors, |monitor| Ok(monitor.paused));
+
+    monitors::resume(&ids(&outcome.changed)).await?;
+
+    Ok(outcome)
+}
+
+/// Moves the monitors into the group by this name, created when it is new. `None` takes them out of theirs.
+pub async fn set_group(monitors: Vec<Monitor>, name: Option<&str>) -> laravel::Result<Outcome> {
+    let group_id = groups::resolve(name).await?;
+    let outcome = Outcome::sort(monitors, |monitor| Ok(monitor.group_id != group_id));
+
+    update!(Monitor::query().filter(Monitor::id.is_in(ids(&outcome.changed))) { group_id }).await?;
+
+    Ok(outcome)
 }
 
 /// Checks the monitors this often. As after any change of what is checked and when, the next check is right away, and
@@ -340,8 +365,9 @@ async fn attach(monitor_ids: &[Uuid], channel_ids: &[Uuid]) -> laravel::Result<(
 /// thousands of rows for one that is checked every minute.
 pub const DELETED_AT_ONCE: usize = 10;
 
-/// Deletes the monitors and says whether they are gone already. More than a few are paused now, and deleted by the
-/// worker.
+/// Deletes the monitors and says whether they are gone already. More than a few are paused and marked now, and deleted
+/// by the worker. They give up their key at once, so a script that sends it again makes a new monitor instead of
+/// changing one that is about to go.
 pub async fn delete(monitors: &[Monitor]) -> laravel::Result<bool> {
     if monitors.len() <= DELETED_AT_ONCE {
         delete_together(&ids(monitors)).await?;
@@ -349,7 +375,13 @@ pub async fn delete(monitors: &[Monitor]) -> laravel::Result<bool> {
         return Ok(true);
     }
 
-    pause(monitors).await?;
+    update!(Monitor::query().filter(Monitor::id.is_in(ids(monitors))) {
+        paused: true,
+        deleting: true,
+        key: None,
+        managed_by: None,
+    })
+    .await?;
     DeleteMonitors {
         monitor_ids: ids(monitors),
     }
@@ -359,14 +391,24 @@ pub async fn delete(monitors: &[Monitor]) -> laravel::Result<bool> {
     Ok(false)
 }
 
-/// Deletes a few monitors at a time until this much time has passed, and gives back which are left.
+/// Deletes a few of the marked monitors at a time until this much time has passed, and gives back which are left. One
+/// that someone resumed in the meantime has lost its mark and stays.
 pub async fn delete_for(monitor_ids: Vec<Uuid>, limit: Duration) -> laravel::Result<Vec<Uuid>> {
     let started_at = Instant::now();
     let mut left = monitor_ids;
 
     while !left.is_empty() && started_at.elapsed() < limit {
         let rest = left.split_off(left.len().min(DELETED_AT_ONCE));
-        db::transaction(async |_| delete_together(&left).await).await?;
+        db::transaction(async |_| {
+            identity::hold_all::<Monitor>(&left).await?;
+            let marked = Monitor::query()
+                .filter(Monitor::id.is_in(&left) & Monitor::deleting.eq(true))
+                .get()
+                .await?;
+
+            delete_together(&ids(&marked)).await
+        })
+        .await?;
         left = rest;
     }
 

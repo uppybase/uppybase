@@ -235,7 +235,7 @@ async fn pausing_a_selection_says_which_monitors_it_was(app: Application) -> lar
 
     let entries = entries().await?;
     assert_eq!(entries[0].event, "monitors.paused");
-    assert_eq!(entries[0].context["names"].as_array().map(Vec::len), Some(2));
+    assert_eq!(entries[0].context["names"], json!(["Website"]));
     assert_eq!(entries[1].event, "monitors.resumed");
     assert_eq!(entries[1].context["names"], json!(["Website"]));
 

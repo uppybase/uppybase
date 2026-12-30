@@ -70,6 +70,10 @@ pub struct Monitor {
     pub key: Option<String>,
     #[serde(skip)]
     pub managed_by: Option<ManagedBy>,
+    /// Waits for the worker to delete it, as part of a large selection. Resuming it takes this back.
+    #[default]
+    #[serde(skip)]
+    pub deleting: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

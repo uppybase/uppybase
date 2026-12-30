@@ -152,9 +152,9 @@ export function SelectionBar({ selection, listed, filters, labelsHref, groups, e
     }
 
     function send(method: 'post' | 'put' | 'delete', path: string, data: Record<string, unknown> = {}) {
-        // All of them go as what the page shows and how many that is; the server refuses when that is not so anymore.
+        // All of them go as the filters and what those show here; the server refuses when they show others by now.
         const { sort: _, ...filter } = filters;
-        const chosen = selection.isAll ? { filter, expected: count } : { monitor_ids: selection.ids };
+        const chosen = selection.isAll ? { filter, shown: selection.ids } : { monitor_ids: selection.ids };
 
         router.visit(`/monitor-selection${path}`, {
             method,

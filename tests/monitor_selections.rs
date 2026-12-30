@@ -1,10 +1,10 @@
 use app::actions::logs::Event;
 use app::jobs::DeleteMonitors;
 use app::models::{
-    CronSchedule, LogEntry, ManagedBy, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Probe,
-    PushProbe, Tag, User,
+    ApiAccess, ApiKey, CronSchedule, LogEntry, ManagedBy, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus,
+    NotificationChannel, Probe, PushProbe, Tag, User,
 };
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::queue;
 use laravel::str::Uuid;
 use laravel::testing::TestResponse;
@@ -228,15 +228,14 @@ async fn everything_a_filter_shows_is_changed_without_naming_it(app: Application
     let shop = create!(Monitor::factory() { name: "Shop", group_id: client.id }).await?;
     let blog = create!(Monitor::factory() { name: "Blog", group_id: client.id }).await?;
     let elsewhere = create!(Monitor::factory() { name: "Shop elsewhere" }).await?;
-    let all =
-        |filter: serde_json::Value, expected: usize| json!({ "selection": { "filter": filter, "expected": expected } });
+    let all = |filter: serde_json::Value, shown: &[Uuid]| json!({ "selection": { "filter": filter, "shown": shown } });
 
     send(
         &app,
         &admin,
         "post",
         "pause",
-        &all(json!({ "group": "Client", "search": "SHOP" }), 1),
+        &all(json!({ "group": "Client", "search": "SHOP" }), &[shop.id]),
     )
     .await
     .assert_redirect_to("/");
@@ -245,29 +244,44 @@ async fn everything_a_filter_shows_is_changed_without_naming_it(app: Application
     assert!(!Monitor::find_or_fail(blog.id).await?.paused);
     assert!(!Monitor::find_or_fail(elsewhere.id).await?.paused);
 
-    send(&app, &admin, "delete", "pause", &all(json!({ "status": "paused" }), 1))
-        .await
-        .assert_redirect_to("/");
+    send(
+        &app,
+        &admin,
+        "delete",
+        "pause",
+        &all(json!({ "status": "paused" }), &[shop.id]),
+    )
+    .await
+    .assert_redirect_to("/");
     assert!(!Monitor::find_or_fail(shop.id).await?.paused);
 
     // A name that is gone finds nothing rather than everything...
-    send(&app, &admin, "post", "pause", &all(json!({ "group": "Gone" }), 3))
-        .await
-        .assert_invalid(&["selection"]);
+    send(
+        &app,
+        &admin,
+        "post",
+        "pause",
+        &all(json!({ "group": "Gone" }), &[shop.id, blog.id, elsewhere.id]),
+    )
+    .await
+    .assert_invalid(&["selection"]);
 
     Ok(())
 }
 
 #[laravel::test]
-async fn a_filter_that_shows_another_number_by_now_changes_nothing(app: Application) -> laravel::Result<()> {
+async fn a_filter_that_shows_other_monitors_by_now_changes_nothing(app: Application) -> laravel::Result<()> {
     let admin = User::factory().create().await?;
     let first = Monitor::factory().create().await?;
-    Monitor::factory().create().await?;
+    let second = create!(Monitor::factory() { status: MonitorStatus::Down }).await?;
+    let both = [first.id, second.id];
 
     for body in [
-        json!({ "selection": { "filter": {}, "expected": 1 } }),
+        // One was down when the list was shown, and by now it is the other one...
+        json!({ "selection": { "filter": { "status": "down" }, "shown": [first.id] } }),
+        json!({ "selection": { "filter": {}, "shown": [first.id] } }),
         json!({ "selection": { "filter": {} } }),
-        json!({ "selection": { "filter": {}, "expected": 2, "monitor_ids": [first.id] } }),
+        json!({ "selection": { "filter": {}, "shown": both, "monitor_ids": [first.id] } }),
     ] {
         send(&app, &admin, "post", "pause", &body)
             .await
@@ -288,7 +302,7 @@ async fn monitors_are_found_by_the_tool_that_keeps_them(app: Application) -> lar
     };
     create!(Monitor::factory() { name: "Production", managed_by: by("production") }).await?;
     create!(Monitor::factory() { name: "Staging", managed_by: by("staging") }).await?;
-    create!(Monitor::factory() { name: "Manual" }).await?;
+    let manual = create!(Monitor::factory() { name: "Manual" }).await?;
 
     for (filter, names) in [
         ("terraform", vec!["Production", "Staging"]),
@@ -312,7 +326,7 @@ async fn monitors_are_found_by_the_tool_that_keeps_them(app: Application) -> lar
         &admin,
         "post",
         "pause",
-        &json!({ "selection": { "filter": { "managed_by": "by hand" }, "expected": 1 } }),
+        &json!({ "selection": { "filter": { "managed_by": "by hand" }, "shown": [manual.id] } }),
     )
     .await
     .assert_redirect_to("/");
@@ -542,6 +556,124 @@ async fn a_large_delete_pauses_at_once_and_deletes_in_the_background(app: Applic
 
     let left = Monitor::query().get().await?;
     assert_eq!(left.iter().map(|monitor| monitor.id).collect::<Vec<_>>(), [survivor.id]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_monitor_that_waits_to_be_deleted_can_be_resumed_but_not_be_found_by_its_key(
+    app: Application,
+) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let admin = User::factory().create().await?;
+    let monitors = Monitor::factory().count(11).create().await?;
+    let ids: Vec<Uuid> = monitors.iter().map(|monitor| monitor.id).collect();
+    let by = ManagedBy {
+        tool: "terraform".into(),
+        scope: None,
+    };
+    let mut keyed = monitors[0].clone();
+    update!(keyed {
+        key: Some("shop".to_owned()),
+        managed_by: Some(by)
+    })
+    .await?;
+    let token = ApiKey::generate_token();
+    create!(ApiKey {
+        user: &admin,
+        name: "CI",
+        token_hash: ApiKey::hash(&token),
+        token_prefix: ApiKey::prefix(&token),
+        access: ApiAccess::Write,
+    })
+    .await?;
+
+    app.delete("/monitor-selection")
+        .acting_as(&admin)
+        .from("/")
+        .json(json!({ "selection": { "monitor_ids": ids } }))
+        .await
+        .assert_redirect_to("/");
+
+    let shop = json!({ "name": "Shop", "probe": { "type": "ping", "host": "example.com" } });
+    app.put("/api/v1/monitors/by-key/shop")
+        .token(&token)
+        .json(&shop)
+        .await
+        .assert_created();
+    let doomed = Monitor::find_or_fail(keyed.id).await?;
+    assert!(doomed.key.is_none() && doomed.managed_by.is_none());
+
+    // Pausing one that was resumed says nothing about deleting it...
+    for (method, path) in [("delete", "pause"), ("post", "pause")] {
+        let selection = json!({ "selection": { "monitor_ids": [ids[1]] } });
+        send(&app, &admin, method, path, &selection)
+            .await
+            .assert_redirect_to("/");
+    }
+    app.delete(format!("/api/v1/monitors/{}/pause", ids[2]))
+        .token(&token)
+        .await
+        .assert_ok();
+
+    drop(queue);
+    DeleteMonitors {
+        monitor_ids: ids.clone(),
+    }
+    .dispatch_sync()
+    .await?;
+
+    let left = Monitor::query().get().await?;
+    let made = left
+        .iter()
+        .find(|monitor| monitor.key.is_some())
+        .expect("the new one stays");
+    assert_eq!(
+        sorted(left.iter().map(|monitor| monitor.id)),
+        sorted([ids[1], ids[2], made.id])
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn only_what_changed_is_logged_and_counted(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let client = create!(MonitorGroup::factory() { name: "Client" }).await?;
+    let inside = create!(Monitor::factory() { name: "Inside", group_id: client.id, paused: true }).await?;
+    let outside = create!(Monitor::factory() { name: "Outside" }).await?;
+    let both = json!({ "selection": { "monitor_ids": [inside.id, outside.id] } });
+    let mut grouped = both.clone();
+    grouped["group"] = json!("Client");
+
+    for _ in 0..2 {
+        send(&app, &admin, "put", "group", &grouped)
+            .await
+            .assert_redirect_to("/");
+        send(&app, &admin, "post", "pause", &both).await.assert_redirect_to("/");
+    }
+
+    for event in [Event::MonitorsGrouped, Event::MonitorsPaused] {
+        let entries = logged(event).await?;
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].context["count"], 1);
+        assert_eq!(entries[0].context["names"], json!(["Outside"]));
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_channels_to_choose_from_are_for_admins(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let viewer = User::factory().viewer().create().await?;
+    create!(NotificationChannel::factory() { name: "Ops" }).await?;
+
+    let page = app.get("/monitors").acting_as(&admin).await.assert_inertia();
+    page.reload_only(&["channels"]).await.equals("channels.0.name", "Ops");
+
+    let page = app.get("/monitors").acting_as(&viewer).await.assert_inertia();
+    page.reload_only(&["channels"]).await.equals("channels", json!(null));
 
     Ok(())
 }

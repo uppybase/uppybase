@@ -6,7 +6,7 @@ use laravel::str::Uuid;
 use crate::actions::logs::{self, Event};
 use crate::actions::monitor_selections;
 
-/// Deletes a large selection of monitors, which someone already paused and confirmed.
+/// Deletes a large selection of monitors, which were paused and marked when someone confirmed it.
 #[derive(Queueable)]
 pub struct DeleteMonitors {
     pub monitor_ids: Vec<Uuid>,

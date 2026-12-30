@@ -158,6 +158,7 @@ struct Section {
 }
 
 pub async fn index(Authenticated(user): Authenticated<User>, Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
+    let is_admin = user.is_admin();
     // Tags no monitor wears would only filter down to an empty page...
     let tags = Tag::query().has(Tag::monitors).order_by(Tag::name.asc()).get().await?;
     let groups = MonitorGroup::query()
@@ -225,7 +226,10 @@ pub async fn index(Authenticated(user): Authenticated<User>, Query(query): Query
             managedBy => shown.managed_by,
             status => query.status,
             preferences => user.monitor_list.unwrap_or_default(),
-            channels => inertia::optional(channel_options),
+            channels => inertia::optional(async move || match is_admin {
+                true => channel_options().await.map(Some),
+                false => Ok(None),
+            }),
             hasServices => Service::query().exists().await?,
         },
     ))

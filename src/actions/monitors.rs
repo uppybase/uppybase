@@ -277,9 +277,20 @@ pub async fn put(
     key: &str,
     settings: impl FnOnce(Option<&Monitor>) -> laravel::Result<MonitorSettings>,
 ) -> laravel::Result<Saved<Monitor>> {
-    db::transaction(async |_| match identity::reserve::<Monitor>(key).await? {
-        Some(id) => Box::pin(change(id, |stored| settings(Some(stored)))).await,
-        None => Ok(Saved::Created(Box::pin(insert(settings(None)?)).await?)),
+    db::transaction(async |_| {
+        let known = match identity::reserve::<Monitor>(key).await? {
+            Some(id) => {
+                // A large delete that was holding it takes its key away, and then it is not the one anymore...
+                identity::hold_all::<Monitor>(&[id]).await?;
+                identity::find::<Monitor>(key).await?
+            }
+            None => None,
+        };
+
+        match known {
+            Some(id) => Box::pin(change(id, |stored| settings(Some(stored)))).await,
+            None => Ok(Saved::Created(Box::pin(insert(settings(None)?)).await?)),
+        }
     })
     .await
 }
@@ -470,9 +481,14 @@ pub async fn resume(ids: &[Uuid]) -> laravel::Result<u64> {
     let (push_ids, checked_ids) = (of(&push), of(&checked));
 
     heartbeats::wait_afresh(push).await?;
-    let resumed = update!(Monitor::query().filter(Monitor::id.is_in(&push_ids)) { paused: false }).await?;
+    let resumed = update!(Monitor::query().filter(Monitor::id.is_in(&push_ids)) {
+        paused: false,
+        deleting: false,
+    })
+    .await?;
     let checked = update!(Monitor::query().filter(Monitor::id.is_in(&checked_ids)) {
         paused: false,
+        deleting: false,
         next_check_at: laravel::now(),
     })
     .await?;
