@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use laravel::db::{self, values};
 use laravel::model::create;
 use laravel::str::Uuid;
@@ -177,26 +179,44 @@ async fn listening(event: EventType, scopes: Vec<db::Condition>) -> laravel::Res
         .await
 }
 
-/// The monitors being watched whose outage no enabled flow would hear of.
+/// The monitors being watched whose outage no enabled flow would hear of: those `alerting_triggers_for` finds nothing
+/// for, asked about all of them at once.
 pub async fn silent_monitors() -> laravel::Result<Vec<Monitor>> {
-    let monitors = Monitor::query()
+    let mut triggers = scope::triggers()
+        .filter(FlowTrigger::event_type.eq(EventType::MonitorDown.name()))
+        .get()
+        .await?;
+    let alerting = that_alert_the_team(&triggers).await?;
+    triggers.retain(|trigger| alerting.contains(&trigger.flow_version_id));
+
+    if triggers.iter().any(|trigger| trigger.scope_kind == "all") {
+        return Ok(Vec::new());
+    }
+
+    let scopes: HashSet<(&str, Uuid)> = triggers
+        .iter()
+        .filter_map(|trigger| Some((trigger.scope_kind.as_str(), trigger.scope_id?)))
+        .collect();
+    let services = services::by_monitor().await?;
+    let mut monitors = Monitor::query()
+        .with(Monitor::tags)
         .filter(Monitor::paused.eq(false))
         .order_by(Monitor::name.asc())
         .order_by(Monitor::id.asc())
         .get()
         .await?;
-    let mut silent = Vec::new();
 
-    for monitor in monitors {
-        if alerting_triggers_for(EventType::MonitorDown, &monitor)
-            .await?
-            .is_empty()
-        {
-            silent.push(monitor);
-        }
-    }
+    monitors.retain(|monitor| {
+        let is_heard = |kind: &'static str, id: Option<Uuid>| id.is_some_and(|id| scopes.contains(&(kind, id)));
 
-    Ok(silent)
+        !(is_heard("monitor", Some(monitor.id))
+            || is_heard("group", monitor.group_id)
+            || is_heard("environment", monitor.environment_id)
+            || is_heard("service", services.get(&monitor.id).map(|service| service.id))
+            || monitor.tags.iter().any(|tag| is_heard("tag", Some(tag.id))))
+    });
+
+    Ok(monitors)
 }
 
 /// Starts the trigger's flow on the event. Returns the run that was recorded instead when the flow
