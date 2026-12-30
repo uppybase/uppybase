@@ -1,5 +1,5 @@
 use app::config::mail::Encryption;
-use app::mail::{ResetPassword, TeamInvitation};
+use app::mail::{ResetPassword, Sender, TeamInvitation};
 use app::models::{MailConfig, MailSettings, MailgunRegion, User};
 use app::support::mail_providers::{MailerSendTransport, MailgunTransport, PostmarkTransport, ResendTransport};
 use laravel::config::mail::Resend;
@@ -426,8 +426,9 @@ async fn the_stored_sender_applies_to_queued_mail(app: Application) -> laravel::
     let admin = create!(User::factory() { email: "ada@example.com" }).await?;
     MailSettings::factory().create().await?;
     let mail = mail::fake();
-    let is_stored_sender = |sender: &Option<mail::Address>| {
+    let is_stored_sender = |sender: &Sender| {
         sender
+            .from
             .as_ref()
             .is_some_and(|sender| sender.email() == "status@example.com")
     };
@@ -465,7 +466,7 @@ async fn without_stored_settings_mail_keeps_the_env_sender(app: Application) -> 
         .await
         .assert_redirect();
 
-    mail.assert_queued_where::<ResetPassword>(|queued| queued.mailable().sender.is_none());
+    mail.assert_queued_where::<ResetPassword>(|queued| queued.mailable().sender == Sender::default());
 
     Ok(())
 }
@@ -537,7 +538,7 @@ async fn mailersend_gets_the_email_without_headers_when_it_refuses_them(_app: Ap
                     .status(422)
                     .json(json!({ "message": "Headers need another plan." })),
             )
-            .push(client::response().status(202)),
+            .push(client::response().status(202).header("X-Message-Id", "ms-42")),
     );
 
     MailerSendTransport { key: "mlsn.key".into() }.send(&email()?).await?;

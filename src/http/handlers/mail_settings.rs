@@ -4,8 +4,10 @@ use serde_json::{Value, json};
 
 use crate::actions::mail_settings::{self as mail_actions, Delivery, MailChoices};
 use crate::config::mail::Encryption;
+use crate::http::handlers::mail_webhook_receipts;
 use crate::http::toast;
-use crate::models::{MailConfig, MailProvider, MailSettings, MailgunRegion};
+use crate::models::{MailConfig, MailProvider, MailSettings, MailWebhook, MailgunRegion};
+use crate::support::mail_webhooks;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -15,6 +17,9 @@ pub struct MailForm {
     from_address: String,
     #[validate(required, max_length(255))]
     from_name: String,
+    #[transform(lowercase)]
+    #[validate(email, max_length(255))]
+    reply_to: Option<String>,
     provider: MailProvider,
 
     #[validate(max_length(255), regex(r"\A[A-Za-z0-9.-]+\z").message("Enter a host name or IP address, without a scheme or port."))]
@@ -35,7 +40,29 @@ pub struct MailForm {
 }
 
 pub async fn edit() -> laravel::Result<Page> {
-    Ok(inertia::render("settings/Mail", form_props().await?))
+    let mut props = form_props().await?;
+    props.insert("webhooks", webhooks().await?);
+
+    Ok(inertia::render("settings/Mail", props))
+}
+
+/// The providers that can say what became of an email, and whether they do so here.
+async fn webhooks() -> laravel::Result<Vec<Value>> {
+    let stored = MailWebhook::query().get().await?;
+
+    mail_webhooks::PROVIDERS
+        .into_iter()
+        .map(|provider| {
+            let webhook = stored.iter().find(|webhook| webhook.provider == provider);
+
+            Ok(json!({
+                "provider": provider,
+                "address": route!(mail_webhook_receipts::store, mail_webhooks::name(provider))?,
+                "is_connected": webhook.is_some(),
+                "last_received_at": webhook.and_then(|webhook| webhook.last_received_at),
+            }))
+        })
+        .collect()
 }
 
 /// What the mail form starts from: the stored settings, or the sender `.env` names.
@@ -81,6 +108,7 @@ impl MailForm {
         MailChoices {
             from_address: self.from_address,
             from_name: self.from_name,
+            reply_to: self.reply_to,
             provider: self.provider,
             delivery: Delivery {
                 host: self.host,
@@ -102,6 +130,7 @@ fn form_values(settings: &MailSettings) -> Value {
         "provider": settings.config.provider(),
         "from_address": settings.from_address,
         "from_name": settings.from_name,
+        "reply_to": settings.reply_to,
     });
     let delivery = match &*settings.config {
         MailConfig::Smtp {
@@ -120,6 +149,11 @@ fn form_values(settings: &MailSettings) -> Value {
         MailConfig::Resend { .. } | MailConfig::Postmark { .. } | MailConfig::MailerSend { .. } => {
             json!({ "has_api_key": true })
         }
+        // Such a key sends nothing to anyone, which the page has to say.
+        MailConfig::Shipmail { key } => json!({
+            "has_api_key": true,
+            "is_test_key": key.starts_with("sm_test_"),
+        }),
         MailConfig::Mailgun { domain, region, .. } => json!({
             "domain": domain,
             "region": region,

@@ -311,6 +311,7 @@ async fn letter(delivery_id: Uuid) -> laravel::Result<Option<(String, PageNews)>
 
     let news = PageNews {
         sender: page_sender(&page).await?,
+        delivery_id,
         kind,
         page: page.name.clone(),
         page_url: page.address(),

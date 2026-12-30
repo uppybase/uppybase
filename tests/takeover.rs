@@ -1,8 +1,9 @@
 use app::actions::installation;
 use app::actions::takeover::{self, Failure, Kind, Link, Progress, Step};
-use app::models::{InstallationRole, LogEntry, Monitor, Probe, User};
+use app::models::{InstallationRole, LogEntry, MailProvider, MailWebhook, Monitor, Probe, User};
 use app::support::move_channel::{self, Keys};
 use laravel::http::client::{self, HttpFake};
+use laravel::model::create;
 use laravel::process::{self, ProcessFake};
 use laravel::storage;
 use laravel::testing::prelude::*;
@@ -147,6 +148,11 @@ async fn a_copy_leaves_this_server_on_standby_with_the_secrets_sealed_with_its_o
     let _processes = working_pg_restore();
     let kept = Monitor::factory().create().await?;
     let gone = Monitor::factory().create().await?;
+    let webhook = create!(MailWebhook {
+        provider: MailProvider::Shipmail,
+        secret: "whsec_old".to_owned()
+    })
+    .await?;
     let probe = json!({ "type": "tcp", "host": "db.internal", "port": 5432 });
     let code = move_channel::new_code();
     let http = old_server(
@@ -156,6 +162,7 @@ async fn a_copy_leaves_this_server_on_standby_with_the_secrets_sealed_with_its_o
             "monitors": [{ "id": kept.id, "probe": probe }],
             "notification_channels": [],
             "mail_settings": [],
+            "mail_webhooks": [{ "id": webhook.id, "secret": "whsec_moved" }],
             "backup_settings": [],
             "users": [],
         }),
@@ -174,6 +181,7 @@ async fn a_copy_leaves_this_server_on_standby_with_the_secrets_sealed_with_its_o
         serde_json::to_value(&*monitor.probe)?,
         serde_json::to_value(serde_json::from_value::<Probe>(probe)?)?
     );
+    assert_eq!(&*MailWebhook::find_or_fail(webhook.id).await?.secret, "whsec_moved");
     // A row the other server no longer had cannot be read here, so it is not kept.
     assert!(Monitor::find(gone.id).await?.is_none());
 

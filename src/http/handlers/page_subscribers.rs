@@ -4,8 +4,8 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::actions::logs::{self, Event};
-use crate::actions::page_mails;
 use crate::actions::page_subscribers as subscriber_actions;
+use crate::actions::{mail_log, page_mails};
 use crate::http::toast;
 use crate::models::{PageSubscriber, StatusPage};
 
@@ -54,6 +54,7 @@ pub async fn destroy(status_page: StatusPage, page_subscriber: PageSubscriber) -
 
     toast::info("subscriber_removed", &page_subscriber.email)?;
     page_subscriber.delete().await?;
+    mail_log::forget_former_subscribers().await?;
     // Without the address: whoever is removed should not live on in the log.
     logs::record(Event::SubscriberRemoved).on(&status_page).await?;
 

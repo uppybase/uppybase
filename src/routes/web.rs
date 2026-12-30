@@ -9,17 +9,17 @@ use crate::http::handlers::{
     automation_version_restorations, automations, backup_bucket_tests, backup_downloads, backup_recovery_keys,
     backup_settings, backups, command_palette, command_palette_services, dashboard, display_preferences, environments,
     group_pauses, groups, heartbeat_schedules, incident_exports, incident_resolutions, incident_updates, incidents,
-    invitation_resends, invitations, log_exports, logs, mail_settings, mail_settings_tests, maintenance_completions,
-    maintenance_extensions, maintenance_windows, monitor_checks, monitor_exports, monitor_import_previews,
-    monitor_imports, monitor_pauses, monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags,
-    monitor_selections, monitors, notification_channel_tests, notification_channels, onboarding_dismissals,
-    page_subscribers, password_reset_links, password_resets, passwords, profile, public_page_subscribers,
-    public_status_pages, recovery_codes, security, server_move_arrivals, server_move_closures, server_move_copies,
-    server_move_rehearsals, server_move_takeovers, server_moves, service_checks, service_incidents, service_mutes,
-    service_pauses, services, sessions, settings, setup, setup_backups, setup_mail, setup_moves, status_page_badges,
-    status_page_feeds, status_page_monitor_badges, status_pages, subscription_cancellations,
-    subscription_confirmations, subscriptions, tags, two_factor, two_factor_challenges, two_factor_confirmations,
-    user_two_factor, users,
+    invitation_resends, invitations, log_exports, logs, mail_messages, mail_settings, mail_settings_tests,
+    mail_webhook_receipts, mail_webhooks, maintenance_completions, maintenance_extensions, maintenance_windows,
+    monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
+    monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors,
+    notification_channel_tests, notification_channels, onboarding_dismissals, page_subscribers, password_reset_links,
+    password_resets, passwords, profile, public_page_subscribers, public_status_pages, recovery_codes, security,
+    server_move_arrivals, server_move_closures, server_move_copies, server_move_rehearsals, server_move_takeovers,
+    server_moves, service_checks, service_incidents, service_mutes, service_pauses, services, sessions, settings,
+    setup, setup_backups, setup_mail, setup_moves, status_page_badges, status_page_feeds, status_page_monitor_badges,
+    status_pages, subscription_cancellations, subscription_confirmations, subscriptions, tags, two_factor,
+    two_factor_challenges, two_factor_confirmations, user_two_factor, users,
 };
 use crate::http::middleware::{identify_user, require_admin};
 
@@ -79,6 +79,12 @@ pub fn routes(route: &mut Router) {
 
         route.middleware(require_admin).group(admin_routes);
     });
+
+    // The signature is the proof, so there is nobody to sign in.
+    route
+        .post("/webhooks/mail/{provider}", mail_webhook_receipts::store)
+        .without_middleware::<StartSession>()
+        .without_middleware::<PreventRequestForgery>();
 
     // Public pages are read-only, so they skip the session rather than store one for every visitor.
     route
@@ -277,6 +283,9 @@ fn admin_routes(route: &mut Router) {
     route.put("/settings/mail", mail_settings::update);
     route.delete("/settings/mail", mail_settings::destroy);
     route.post("/settings/mail/test", mail_settings_tests::store);
+    route.put("/settings/mail/webhooks/{provider}", mail_webhooks::update);
+    route.delete("/settings/mail/webhooks/{provider}", mail_webhooks::destroy);
+    route.get("/settings/mail-log", mail_messages::index);
 
     route.get("/settings/environments", environments::index);
     route.put("/settings/environments/{monitor_environment}", environments::update);

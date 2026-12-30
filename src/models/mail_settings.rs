@@ -8,6 +8,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::config::mail::Encryption;
+use crate::mail::Sender;
 
 /// How this installation sends email, once an admin has chosen that in the app. The table holds at most one row;
 /// without it, mail follows `.env`.
@@ -16,6 +17,8 @@ pub struct MailSettings {
     pub id: Uuid,
     pub from_address: String,
     pub from_name: String,
+    /// Where answers go, when that is not the sender.
+    pub reply_to: Option<String>,
     /// Holds passwords and API keys, so it is encrypted at rest and never serialized.
     #[serde(skip)]
     pub config: Encrypted<MailConfig>,
@@ -28,8 +31,11 @@ impl MailSettings {
         Self::query().first().await
     }
 
-    pub fn sender(&self) -> Address {
-        Address::new(&self.from_address).with_name(&self.from_name)
+    pub fn sender(&self) -> Sender {
+        Sender {
+            from: Some(Address::new(&self.from_address).with_name(&self.from_name)),
+            reply_to: self.reply_to.as_deref().map(Address::new),
+        }
     }
 }
 
@@ -41,6 +47,9 @@ pub enum MailProvider {
     Postmark,
     Mailersend,
     Mailgun,
+    Shipmail,
+    /// Writes emails to the log instead of sending them. Only `.env` can choose it.
+    Log,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, db::Json)]
@@ -70,6 +79,9 @@ pub enum MailConfig {
         domain: String,
         region: MailgunRegion,
     },
+    Shipmail {
+        key: String,
+    },
 }
 
 impl MailConfig {
@@ -89,6 +101,7 @@ impl MailConfig {
             MailConfig::Postmark { .. } => MailProvider::Postmark,
             MailConfig::MailerSend { .. } => MailProvider::Mailersend,
             MailConfig::Mailgun { .. } => MailProvider::Mailgun,
+            MailConfig::Shipmail { .. } => MailProvider::Shipmail,
         }
     }
 }
