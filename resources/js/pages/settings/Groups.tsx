@@ -5,7 +5,9 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 
 import { Field } from '@/components/field';
 import { filterHref } from '@/components/monitor-filters';
+import { NoMatch } from '@/components/no-match';
 import { RowActions } from '@/components/row-actions';
+import { SearchInput } from '@/components/search-input';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -28,9 +30,12 @@ import {
     DialogTrigger,
 } from '@/components/ui/dialog';
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
+import { WindowedList } from '@/components/windowed-list';
+import { useUrlFilters } from '@/hooks/use-url-filters';
 import { AppLayout } from '@/layouts/app-layout';
 import { SettingsLayout } from '@/layouts/settings-layout';
 import { t } from '@/lib/i18n';
+import { matchesWords } from '@/lib/search';
 import type { MonitorGroup } from '@/types';
 
 interface GroupSummary extends MonitorGroup {
@@ -40,7 +45,15 @@ interface GroupSummary extends MonitorGroup {
 
 const MAX_LENGTH = 64;
 
+/** A list this short is in view at once, and a search field only clutter. */
+const SEARCH_FROM = 5;
+/** What a group measures in the list, until it has been drawn. */
+const ROW_HEIGHT = 57;
+
 export default function Groups({ groups }: { groups: GroupSummary[] }) {
+    const { filters, set, clear } = useUrlFilters(['search']);
+    const shown = groups.filter(({ name }) => matchesWords(filters.search, [name]));
+
     return (
         <SettingsLayout
             title={t('groups.title')}
@@ -53,6 +66,15 @@ export default function Groups({ groups }: { groups: GroupSummary[] }) {
                 </GroupDialog>
             }
         >
+            {groups.length > SEARCH_FROM && (
+                <div role="search">
+                    <SearchInput
+                        label={t('groups.search')}
+                        value={filters.search}
+                        onChange={(term) => set('search', term)}
+                    />
+                </div>
+            )}
             {groups.length === 0 ? (
                 <EmptyState
                     compact
@@ -60,12 +82,17 @@ export default function Groups({ groups }: { groups: GroupSummary[] }) {
                     title={t('groups.empty.title')}
                     description={t('groups.empty.description')}
                 />
+            ) : shown.length === 0 ? (
+                <NoMatch text={t('groups.noMatch')} action={t('groups.showAll')} onClear={clear} />
             ) : (
-                <ul className="divide-y rounded-xl border bg-card">
-                    {groups.map((group) => (
-                        <GroupRow key={group.id} group={group} />
-                    ))}
-                </ul>
+                <WindowedList
+                    items={shown}
+                    rowHeight={ROW_HEIGHT}
+                    className="rounded-xl border bg-card"
+                    rowsClassName="divide-y"
+                >
+                    {(group) => <GroupRow key={group.id} group={group} />}
+                </WindowedList>
             )}
         </SettingsLayout>
     );
@@ -79,7 +106,7 @@ function GroupRow({ group }: { group: GroupSummary }) {
     const pauseUrl = `/groups/${group.id}/pause`;
 
     return (
-        <li className="flex items-center gap-4 px-5 py-3">
+        <div role="listitem" className="flex items-center gap-4 px-5 py-3">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <FolderClosed className="size-4 shrink-0 text-muted-foreground" />
                 <span className="truncate text-sm font-medium">{group.name}</span>
@@ -108,7 +135,7 @@ function GroupRow({ group }: { group: GroupSummary }) {
             </RowActions>
             <GroupDialog group={group} open={dialog === 'rename'} onOpenChange={close} />
             <DeleteGroup group={group} open={dialog === 'delete'} onOpenChange={close} />
-        </li>
+        </div>
     );
 }
 

@@ -5,8 +5,10 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 
 import { ColorPicker } from '@/components/color-picker';
 import { Field } from '@/components/field';
+import { NoMatch } from '@/components/no-match';
 import { RowActions } from '@/components/row-actions';
 import { TagChip } from '@/components/tag-chip';
+import { SearchInput } from '@/components/search-input';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -29,9 +31,12 @@ import {
     DialogTrigger,
 } from '@/components/ui/dialog';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
+import { WindowedList } from '@/components/windowed-list';
+import { useUrlFilters } from '@/hooks/use-url-filters';
 import { AppLayout } from '@/layouts/app-layout';
 import { SettingsLayout } from '@/layouts/settings-layout';
 import { t } from '@/lib/i18n';
+import { matchesWords } from '@/lib/search';
 import type { Tag, TagColor } from '@/types/tags';
 
 interface TagSummary extends Tag {
@@ -40,7 +45,15 @@ interface TagSummary extends Tag {
 
 const MAX_LENGTH = 32;
 
+/** A list this short is in view at once, and a search field only clutter. */
+const SEARCH_FROM = 5;
+/** What a tag measures in the list, until it has been drawn. */
+const ROW_HEIGHT = 57;
+
 export default function Tags({ tags }: { tags: TagSummary[] }) {
+    const { filters, set, clear } = useUrlFilters(['search']);
+    const shown = tags.filter(({ name }) => matchesWords(filters.search, [name]));
+
     return (
         <SettingsLayout
             title={t('tags.title')}
@@ -53,6 +66,15 @@ export default function Tags({ tags }: { tags: TagSummary[] }) {
                 </TagDialog>
             }
         >
+            {tags.length > SEARCH_FROM && (
+                <div role="search">
+                    <SearchInput
+                        label={t('tags.search')}
+                        value={filters.search}
+                        onChange={(term) => set('search', term)}
+                    />
+                </div>
+            )}
             {tags.length === 0 ? (
                 <EmptyState
                     compact
@@ -66,12 +88,17 @@ export default function Tags({ tags }: { tags: TagSummary[] }) {
                         </Button>
                     </TagDialog>
                 </EmptyState>
+            ) : shown.length === 0 ? (
+                <NoMatch text={t('tags.noMatch')} action={t('tags.showAll')} onClear={clear} />
             ) : (
-                <ul className="divide-y rounded-xl border bg-card">
-                    {tags.map((tag) => (
-                        <TagRow key={tag.id} tag={tag} />
-                    ))}
-                </ul>
+                <WindowedList
+                    items={shown}
+                    rowHeight={ROW_HEIGHT}
+                    className="rounded-xl border bg-card"
+                    rowsClassName="divide-y"
+                >
+                    {(tag) => <TagRow key={tag.id} tag={tag} />}
+                </WindowedList>
             )}
         </SettingsLayout>
     );
@@ -84,7 +111,7 @@ function TagRow({ tag }: { tag: TagSummary }) {
     const close = (open: boolean) => !open && setDialog(null);
 
     return (
-        <li className="flex items-center gap-4 px-5 py-3">
+        <div role="listitem" className="flex items-center gap-4 px-5 py-3">
             <div className="min-w-0 flex-1">
                 <TagChip color={tag.color}>
                     <span className="truncate">{tag.name}</span>
@@ -101,7 +128,7 @@ function TagRow({ tag }: { tag: TagSummary }) {
             </RowActions>
             <TagDialog tag={tag} open={dialog === 'edit'} onOpenChange={close} />
             <DeleteTag tag={tag} open={dialog === 'delete'} onOpenChange={close} />
-        </li>
+        </div>
     );
 }
 
