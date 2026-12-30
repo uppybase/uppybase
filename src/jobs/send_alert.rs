@@ -24,7 +24,7 @@ pub struct SendAlert {
 }
 
 // `tries` is the most a channel may ask for; each channel's own number of attempts ends the job sooner.
-#[job(tries = 5, backoff = [10.seconds(), 1.minutes()], timeout = 30.seconds())]
+#[job(queue = "alerts", tries = 5, backoff = [10.seconds(), 1.minutes()], timeout = 30.seconds())]
 impl SendAlert {
     async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
         let Some(channel) = NotificationChannel::find(self.channel_id).await? else {

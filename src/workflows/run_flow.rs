@@ -10,7 +10,7 @@ pub struct RunFlow {
     pub flow_run_id: Uuid,
 }
 
-#[workflow(name = "automations.run_flow")]
+#[workflow(name = "automations.run_flow", queue = "alerts")]
 impl RunFlow {
     async fn handle(self, run: &Run) -> laravel::Result<()> {
         Box::pin(runtime::run(self.flow_run_id, &Driver::Durable(run))).await

@@ -178,6 +178,15 @@ async fn the_overview_reports_whether_the_engine_is_alive(app: Application) -> l
     monitors::dispatch_due().await?;
     app.tick("worker-heartbeat").await?;
 
+    // Without its other half no alert would go out, so that counts as a worker that stopped.
+    app.get("/")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("engine.worker", false);
+
+    app.tick("alert-worker-heartbeat").await?;
+
     app.get("/")
         .acting_as(&user)
         .await

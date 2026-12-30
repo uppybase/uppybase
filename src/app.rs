@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::{Application, inertia, model};
 use serde_json::json;
 
-use crate::actions::engine;
+use crate::actions::{alert_worker, engine};
 use crate::config::proxies::Proxies;
 use crate::http::middleware::{
     HandleInertiaRequests, encrypt_history, host_of, pass_on_after_a_move, read_job_output, serve_custom_domains,
@@ -95,7 +95,17 @@ pub fn configure() -> ApplicationBuilder {
                 .every(20.seconds(), engine::beat_worker)
                 .name("worker-heartbeat")
                 .immediately()
-                .when(|host| host.is_worker());
+                .when(|host| host.is_worker() && !alert_worker::is_alert_worker(host));
+            ticks
+                .every(20.seconds(), engine::beat_alert_worker)
+                .name("alert-worker-heartbeat")
+                .immediately()
+                .when(alert_worker::is_alert_worker);
+            ticks
+                .every(5.seconds(), alert_worker::run)
+                .name("alert-worker")
+                .immediately()
+                .when(alert_worker::is_needed_by);
         })
         .with_services(|app| {
             // Every mailer MAIL_MAILER can name gives way to the mail settings stored in the app, when there are any.

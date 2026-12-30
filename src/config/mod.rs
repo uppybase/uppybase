@@ -8,3 +8,4 @@ mod queue;
 pub mod retention;
 pub mod services;
 pub mod subscribers;
+pub mod workers;

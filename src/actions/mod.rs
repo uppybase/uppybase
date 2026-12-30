@@ -1,3 +1,4 @@
+pub mod alert_worker;
 pub mod alerts;
 pub mod announcements;
 pub mod api_keys;
