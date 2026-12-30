@@ -9,7 +9,7 @@ use crate::models::MaintenanceWindow;
 /// The work is done before the window is over: its monitors are checked again from now.
 pub async fn store(maintenance_window: MaintenanceWindow) -> laravel::Result<Redirect> {
     // Finished by someone else or over by itself in the meantime: there is nothing left to end.
-    let Saved::Updated(window) = maintenance::finish(maintenance_window).await? else {
+    let Saved::Updated(window, _) = maintenance::finish(maintenance_window).await? else {
         return Ok(Redirect::back());
     };
 

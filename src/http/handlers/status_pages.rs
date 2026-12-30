@@ -97,6 +97,7 @@ pub async fn index() -> laravel::Result<Page> {
                 "slug": page.slug,
                 "published": page.published,
                 "custom_domain": page.custom_domain,
+                "managed_by": page.managed_by,
                 "monitors_count": page.monitors.len(),
                 "services_count": page.services.len(),
                 "overall": overall,
@@ -151,6 +152,7 @@ pub async fn edit(mut status_page: StatusPage) -> laravel::Result<Page> {
     Ok(inertia::render(
         "status-pages/Edit",
         props! {
+            managedBy => &status_page.managed_by,
             page => json!({
                 "id": status_page.id,
                 "name": status_page.name,

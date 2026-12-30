@@ -2,6 +2,7 @@ import { Link, router } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
 import { Announcements } from '@/components/announcements';
+import { ManagedByNotice } from '@/components/managed-by';
 import { StatusBadges } from '@/components/status-badges';
 import { StatusPageForm } from '@/components/status-page-form';
 import {
@@ -21,6 +22,7 @@ import { FormPage } from '@/layouts/form-page';
 import { t } from '@/lib/i18n';
 import type {
     Announcement,
+    ManagedBy,
     MonitorOption,
     PageServiceOption,
     StatusBadges as Badges,
@@ -37,6 +39,7 @@ interface Props {
     subscribers: number;
     announcements: Announcement[];
     badges: Badges;
+    managedBy: ManagedBy | null;
 }
 
 export default function Edit({
@@ -48,9 +51,14 @@ export default function Edit({
     subscribers,
     announcements,
     badges,
+    managedBy,
 }: Props) {
     return (
-        <FormPage title={t('statusPages.edit_.title')} back={{ href: '/status-pages', label: t('statusPages.back') }}>
+        <FormPage
+            title={t('statusPages.edit_.title')}
+            managedBy={managedBy}
+            back={{ href: '/status-pages', label: t('statusPages.back') }}
+        >
             <div className="grid gap-6">
                 <StatusPageForm
                     key={page.id}
@@ -107,6 +115,7 @@ export default function Edit({
                                     {t('statusPages.danger.confirmDescription')}
                                 </AlertDialogDescription>
                             </AlertDialogHeader>
+                            <ManagedByNotice managedBy={managedBy} />
                             <AlertDialogFooter>
                                 <AlertDialogCancel>{t('statusPages.cancel')}</AlertDialogCancel>
                                 <AlertDialogAction onClick={() => router.delete(`/status-pages/${page.id}`)}>

@@ -17,6 +17,8 @@ const PER_PAGE: u64 = 50;
 pub struct IndexQuery {
     tab: Option<Tab>,
     level: Option<LogLevel>,
+    /// Who did it: people, API keys or uppybase itself.
+    actor: Option<ActorKind>,
     period: Option<Period>,
     /// Part of the name of who did it or what it was about.
     #[validate(max_length(100))]
@@ -37,6 +39,7 @@ impl IndexQuery {
                     .map(|category| LogEntry::category.eq(category)),
             )
             .filter((self.tab == Some(Tab::Api)).then(|| LogEntry::actor_kind.eq(ActorKind::ApiKey)))
+            .filter(self.actor.map(|kind| LogEntry::actor_kind.eq(kind)))
             .filter(self.level.map(|level| LogEntry::level.eq(level)))
             .filter(
                 self.period
@@ -113,6 +116,7 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             existing,
             tab => query.tab,
             level => query.level,
+            actor => query.actor,
             period => query.period,
             search => query.search,
             subject,

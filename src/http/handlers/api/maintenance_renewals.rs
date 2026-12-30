@@ -23,7 +23,7 @@ pub async fn store(
 
     let saved = maintenance::renew(maintenance_window, form.minutes).await?;
 
-    if let Saved::Updated(window) = &saved {
+    if let Saved::Updated(window, _) = &saved {
         logs::record(Event::MaintenanceExtended).on(window).await?;
     }
 

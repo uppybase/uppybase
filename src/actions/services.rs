@@ -8,7 +8,7 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::actions::groups;
-use crate::actions::identity::{self, Identity, Saved};
+use crate::actions::identity::{self, Identity, Saved, differing};
 use crate::actions::logs::{self, Event};
 use crate::actions::maintenance::Maintenance;
 use crate::actions::monitors;
@@ -112,7 +112,7 @@ async fn change(id: Uuid, settings: ServiceSettings) -> laravel::Result<Saved<Se
     names::lock().await?;
     settings.check(Some(id)).await?;
 
-    let saved_at = service.updated_at;
+    let stored = service.clone();
 
     update!(service {
         name: settings.name.trim(),
@@ -122,7 +122,8 @@ async fn change(id: Uuid, settings: ServiceSettings) -> laravel::Result<Saved<Se
     })
     .await?;
 
-    let mut is_changed = service.updated_at != saved_at;
+    let mut changed = differing!(stored, service, [name, group_id, key, managed_by]);
+    let mut has_other_roles = false;
     let existing = service
         .roles()
         .with(ServiceRole::members)
@@ -134,14 +135,20 @@ async fn change(id: Uuid, settings: ServiceSettings) -> laravel::Result<Saved<Se
 
     for role in removed {
         role.delete().await?;
-        is_changed = true;
+        has_other_roles = true;
     }
 
     for (position, (role, current)) in settings.roles.into_iter().zip(current).enumerate() {
-        is_changed |= role.save(&service, current, position).await?;
+        has_other_roles |= role.save(&service, current, position).await?;
     }
 
-    is_changed |= depend(&service, settings.dependencies).await?;
+    if has_other_roles {
+        changed.push("roles".to_owned());
+    }
+
+    if depend(&service, settings.dependencies).await? {
+        changed.push("depends_on".to_owned());
+    }
 
     if let Some(muted) = settings.muted.filter(|muted| *muted != service.muted_at.is_some()) {
         let event = if muted {
@@ -156,7 +163,7 @@ async fn change(id: Uuid, settings: ServiceSettings) -> laravel::Result<Saved<Se
         logs::record(event).on(&service).await?;
     }
 
-    Ok(Saved::updated(service, is_changed))
+    Ok(Saved::changed(service, changed))
 }
 
 /// The stored role behind each of these, and the stored roles that none of them is. An id decides. Without one, kind

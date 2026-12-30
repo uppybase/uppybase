@@ -3,7 +3,7 @@ use laravel::model::{create, update};
 use laravel::str::Uuid;
 use laravel::validation::invalid;
 
-use crate::actions::identity::{self, Identity, Saved};
+use crate::actions::identity::{self, Identity, Saved, differing, differing_parts};
 use crate::models::{ChannelConfig, ChannelKind, NotificationChannel, RateLimit};
 
 /// Everything a person or API client chooses about a channel.
@@ -114,7 +114,7 @@ async fn change(id: Uuid, settings: ChannelSettings) -> laravel::Result<Saved<No
         .claim::<NotificationChannel>(channel.key.as_ref())
         .await?;
 
-    let saved_at = channel.updated_at;
+    let stored = channel.clone();
     let config = match settings.destination {
         None if settings.kind == channel.kind => (*channel.config).clone(),
         Some(destination) if settings.keeps_secrets => destination
@@ -142,9 +142,23 @@ async fn change(id: Uuid, settings: ChannelSettings) -> laravel::Result<Saved<No
         managed_by: settings.identity.managed_by_or(channel.managed_by.as_ref()),
     })
     .await?;
-    let is_changed = channel.updated_at != saved_at;
+    let mut changed = differing!(
+        stored,
+        channel,
+        [
+            name,
+            enabled,
+            rate_limit_count,
+            rate_limit_window_seconds,
+            retry_attempts,
+            backup_channel_id,
+            key,
+            managed_by,
+        ]
+    );
+    changed.extend(differing_parts(&*stored.config, &*channel.config)?);
 
-    Ok(Saved::updated(channel, is_changed))
+    Ok(Saved::changed(channel, changed))
 }
 
 /// A backup must be another channel that exists, and must not lead back to the channel through the

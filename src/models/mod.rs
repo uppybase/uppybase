@@ -46,7 +46,7 @@ pub use maintenance_window::{
     DayOfWeek, Frequency, FrequencyKind, Label, MaintenanceWindow, MaintenanceWindowFactory, Occurrence, Recurrence,
     Selector,
 };
-pub use managed_by::ManagedBy;
+pub use managed_by::{ManagedBy, ManagedByFilter};
 pub use monitor::{
     CronSchedule, DisplayStatus, DnsRecordType, HttpAuth, HttpHeader, HttpMethod, HttpProbe, JsonAssertion,
     JsonOperator, Monitor, MonitorFactory, MonitorStatus, Probe, ProbeKind, PushProbe, StatusRange,
@@ -67,4 +67,4 @@ pub use service::{
 };
 pub use status_page::{PagePlacement, PageService, PageServiceRole, PageTheme, StatusPage, StatusPageFactory};
 pub use tag::{Tag, TagColor, TagFactory};
-pub use user::{Clock, Role, StartPage, User, UserFactory};
+pub use user::{Clock, MonitorList, MonitorSort, Role, StartPage, User, UserFactory};

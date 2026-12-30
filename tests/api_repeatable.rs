@@ -242,6 +242,75 @@ async fn unusable_keys_are_refused(app: Application) -> laravel::Result<()> {
 }
 
 #[laravel::test]
+async fn the_log_names_the_fields_that_changed_and_never_their_values(app: Application) -> laravel::Result<()> {
+    let api = Api::new(&app).await?;
+    let changes = [
+        (
+            "monitors",
+            "monitor.updated",
+            json!({
+                "interval_seconds": 300,
+                "probe": {
+                    "type": "http",
+                    "url": "https://shop.example.com?token=hidden",
+                    "headers": [{ "name": "X-Token", "value": "hidden" }],
+                },
+                "tags": [],
+            }),
+            json!(["interval_seconds", "headers", "url", "tags"]),
+        ),
+        (
+            "services",
+            "service.updated",
+            json!({ "name": "hidden", "group": null }),
+            json!(["name", "group"]),
+        ),
+        (
+            "status-pages",
+            "status_page.updated",
+            json!({ "footer_text": "hidden", "monitor_ids": [] }),
+            json!(["footer_text", "monitors"]),
+        ),
+        (
+            "notification-channels",
+            "channel.updated",
+            json!({ "kind": "ntfy", "topic": "ops", "access_token": "tk_hidden", "enabled": false }),
+            json!(["enabled", "access_token"]),
+        ),
+    ];
+    let resources = resources().await?;
+
+    for (resource, event, change, fields) in changes {
+        let (_, body) = resources.iter().find(|(name, _)| *name == resource).unwrap();
+        let record = api.post(resource, body).await.assert_created().json();
+        let url = format!("{resource}/{}", record["id"].as_str().unwrap());
+
+        let mut body = body.clone();
+        for (field, value) in change.as_object().unwrap() {
+            body[field] = value.clone();
+        }
+
+        for _ in 0..2 {
+            api.put(&url, &body).await.assert_ok();
+        }
+
+        let logged = LogEntry::query().filter(LogEntry::event.eq(event)).get().await?;
+        assert_eq!(logged.len(), 1, "{resource}: the second time changed nothing");
+        assert_eq!(sorted(&logged[0].context["fields"]), sorted(&fields), "{resource}");
+        assert!(!logged[0].context.to_string().contains("hidden"), "{resource}");
+    }
+
+    Ok(())
+}
+
+fn sorted(names: &Value) -> Vec<&str> {
+    let mut names: Vec<&str> = names.as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    names.sort();
+
+    names
+}
+
+#[laravel::test]
 async fn a_tool_finds_what_it_keeps(app: Application) -> laravel::Result<()> {
     let api = Api::new(&app).await?;
 

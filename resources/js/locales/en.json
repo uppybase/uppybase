@@ -493,7 +493,8 @@
             "pause": "Pause all",
             "resume": "Resume all",
             "only": "Show only this group",
-            "show": "Show every monitor in {name}"
+            "show": "Show every monitor in {name}",
+            "planMaintenance": "Plan maintenance"
         },
         "selection": {
             "label": "Actions for the selected monitors",
@@ -503,11 +504,11 @@
             "count": "{count} selected",
             "all": "Select all {count}",
             "clear": "Clear selection",
-            "tooMany": "Select at most {max} at once.",
+            "tooMany": "Pick at most {max} by hand, or select them all.",
             "pause": "Pause",
             "resume": "Resume",
             "group": "Group",
-            "tag": "Tag",
+            "tag": "Add tag",
             "delete": "Delete",
             "groupDialog": {
                 "title": {
@@ -537,9 +538,98 @@
                 "submit": {
                     "one": "Delete 1 monitor",
                     "other": "Delete {count} monitors"
+                },
+                "background": "They are paused right away and deleted in the background. Depending on how much history they have, that can take from seconds to many minutes. Until then they stay in the list."
+            },
+            "service": "Create service",
+            "edit": "Change",
+            "editLabel": "Change the selected monitors",
+            "tagRemove": "Remove tag",
+            "environment": "Environment",
+            "interval": "Interval",
+            "channels": "Alerts",
+            "serviceTooMany": "A service takes at most {max} monitors at once.",
+            "managed": {
+                "one": "This monitor is managed by code. The next run may undo this.",
+                "all": "All {count} are managed by code. The next run may undo this.",
+                "some": "{managed} of {count} are managed by code. The next run may undo this."
+            },
+            "pauseDialog": {
+                "title": "Pause {count} monitors?",
+                "description": "They are not checked, and nobody hears of an outage, until someone resumes them.",
+                "submit": "Pause {count} monitors"
+            },
+            "removeTagDialog": {
+                "title": {
+                    "one": "Remove a tag from 1 monitor",
+                    "other": "Remove a tag from {count} monitors"
+                },
+                "description": "The tag itself and the other tags of the monitors stay.",
+                "label": "Tag",
+                "placeholder": "Pick a tag",
+                "hint": "These are the tags the selected monitors have.",
+                "submit": "Remove tag"
+            },
+            "environmentDialog": {
+                "title": {
+                    "one": "Set the environment of 1 monitor",
+                    "other": "Set the environment of {count} monitors"
+                },
+                "description": "Pick an environment or type a new name. Leave it empty to take the monitors out of theirs.",
+                "submit": "Set environment"
+            },
+            "intervalDialog": {
+                "title": {
+                    "one": "Set the interval of 1 monitor",
+                    "other": "Set the interval of {count} monitors"
+                },
+                "description": "Monitors that change are checked right away. Those the interval does not suit are skipped, and you see which.",
+                "label": "Check every",
+                "hint": "From 20 seconds to 24 hours, and up to 31 days for push monitors.",
+                "submit": "Set interval"
+            },
+            "channelsDialog": {
+                "title": {
+                    "one": "Set who 1 monitor alerts",
+                    "other": "Set who {count} monitors alert"
+                },
+                "description": "Which notification channels hear when these monitors go down or come back up.",
+                "mode": "What to do with the channels",
+                "modes": {
+                    "add": "Add",
+                    "remove": "Remove",
+                    "replace": "Replace"
+                },
+                "hints": {
+                    "add": "The monitors keep the channels they have. Monitors that alert every channel are skipped.",
+                    "remove": "Monitors that alert every channel are skipped. Use Replace to give those a choice of their own.",
+                    "replace": "The monitors alert these channels and no others."
+                },
+                "all": "Every channel, including ones added later",
+                "search": "Search channels",
+                "loading": "Loading the channels…",
+                "submit": {
+                    "add": "Add channels",
+                    "remove": "Remove channels",
+                    "replace": "Replace channels"
                 }
             },
-            "service": "Create service"
+            "outcome": {
+                "title": "{count} skipped",
+                "changed": "Changed: {count}.",
+                "unchanged": "Already so: {count}.",
+                "silenced": "{count} of the changed monitors now alert nobody.",
+                "reasons": {
+                    "scheduled": "Their job runs on a schedule, so they have no interval",
+                    "timeout": "Their timeout is not shorter than this interval",
+                    "too_long": "Only push monitors can wait longer than 24 hours",
+                    "all_channels": "They alert every channel, so there is no selection to change"
+                },
+                "more": "and {count} more",
+                "close": "Close"
+            },
+            "maintenance": "Plan maintenance",
+            "maintenanceTooMany": "A window takes at most {max} hand-picked monitors. Filter on a tag, group or environment and select them all: the window then follows it, also for monitors you add later."
         },
         "environment": {
             "label": "Environment",
@@ -550,6 +640,12 @@
                 "staging": "Staging",
                 "development": "Development",
                 "testing": "Testing"
+            },
+            "short": {
+                "production": "Prod",
+                "staging": "Stag",
+                "development": "Dev",
+                "testing": "Test"
             }
         },
         "picker": {
@@ -566,7 +662,12 @@
             "clear": "Clear filters",
             "search": "Search…",
             "noMatch": "Nothing found.",
-            "more": "{count} more. Keep typing to find them."
+            "more": "{count} more. Keep typing to find them.",
+            "tag": "Tag",
+            "allTags": "All tags",
+            "managedBy": "Managed by",
+            "allManagers": "Everything",
+            "byHand": "By hand"
         },
         "checklist": {
             "selectGroup": "Select all",
@@ -757,7 +858,14 @@
         "incident_update_posted": "Update posted",
         "incident_update_deleted": "Update deleted",
         "mail_webhook_saved": "Delivery reports connected",
-        "mail_webhook_removed": "Delivery reports disconnected"
+        "mail_webhook_removed": "Delivery reports disconnected",
+        "monitors_deleting": "Deleting {name} monitors in the background. They are paused until they are gone.",
+        "monitors_untagged": "Tag removed from monitors: {name}",
+        "monitors_interval_changed": "Interval changed on monitors: {name}",
+        "monitors_environment_changed": "Environment changed on monitors: {name}",
+        "monitors_channels_changed": "Alerts changed on monitors: {name}",
+        "unchanged": "{count} already were as asked.",
+        "silenced": "{count} of them now alert nobody."
     },
     "notifications": {
         "title": "Channels",
@@ -1392,7 +1500,12 @@
         },
         "search": "Search services",
         "noMatch": "No service matches.",
-        "showAll": "Show all services"
+        "showAll": "Show all services",
+        "picked": {
+            "some": "Left out: {taken} of the {count} monitors you picked, because they already belong to a service. The other {left} are in the form below.",
+            "all": "All {count} monitors you picked already belong to a service, so none of them are in the form below.",
+            "one": "The monitor you picked already belongs to a service, so it is left out."
+        }
     },
     "status": {
         "overall": {
@@ -2534,7 +2647,9 @@
             "search": "Search by name",
             "clear": "Clear",
             "about": "About {name}",
-            "removeSubject": "Show every subject again"
+            "removeSubject": "Show every subject again",
+            "actor": "By",
+            "allActors": "Everyone"
         },
         "levels": {
             "info": "Info",
@@ -2597,7 +2712,15 @@
             "limit": "Limit per hour",
             "version": "Version",
             "held": "Held back by",
-            "minutes": "Minutes longer"
+            "minutes": "Minutes longer",
+            "fields": "Changed",
+            "skipped": "Skipped",
+            "tag": "Tag",
+            "environment": "Environment",
+            "interval_seconds": "Interval in seconds",
+            "change": "How",
+            "channels": "Channels",
+            "more": "{names} and {count} more"
         },
         "deleted": "deleted",
         "events": {
@@ -2629,7 +2752,12 @@
                 "grouped": "Moved {count} monitors to another group",
                 "tagged": "Tagged {count} monitors",
                 "imported": "Imported {count} monitors",
-                "exported": "Exported the monitors"
+                "exported": "Exported the monitors",
+                "delete_failed": "Deleting a selection of monitors stopped; what is left is still paused",
+                "untagged": "Removed a tag from {count} monitors",
+                "interval_changed": "Changed the interval of {count} monitors",
+                "environment_changed": "Changed the environment of {count} monitors",
+                "channels_changed": "Changed who {count} monitors alert"
             },
             "group": {
                 "created": "Created group {subject}",
@@ -2837,7 +2965,91 @@
             "format": {
                 "csv": "CSV",
                 "ndjson": "NDJSON"
+            },
+            "change": {
+                "added": "Added",
+                "removed": "Removed",
+                "replaced": "Replaced",
+                "all": "Every channel"
             }
+        },
+        "actorKinds": {
+            "user": "People",
+            "api_key": "API keys",
+            "system": "uppybase"
+        },
+        "fields": {
+            "name": "name",
+            "type": "type",
+            "interval_seconds": "interval",
+            "timeout_seconds": "timeout",
+            "retries": "retries",
+            "retry_interval_seconds": "retry interval",
+            "reminder_minutes": "reminder",
+            "degraded_after_ms": "slow threshold",
+            "certificate_warning_days": "certificate warning",
+            "inverted": "mode",
+            "group": "group",
+            "environment": "environment",
+            "alert_all_channels": "alerted channels",
+            "notification_channels": "selected channels",
+            "key": "key",
+            "managed_by": "managed by",
+            "tags": "tags",
+            "url": "URL",
+            "method": "method",
+            "headers": "headers",
+            "body": "body",
+            "auth": "authentication",
+            "accepted_statuses": "accepted statuses",
+            "ignore_tls_errors": "TLS errors",
+            "max_redirects": "redirects",
+            "keyword": "keyword",
+            "keyword_absent": "keyword check",
+            "json": "JSON check",
+            "host": "host",
+            "hostname": "host",
+            "port": "port",
+            "record_type": "record type",
+            "expected": "expected value",
+            "min_days_remaining": "days before expiry",
+            "domain": "domain",
+            "schedule": "schedule",
+            "grace_seconds": "grace period",
+            "max_run_seconds": "maximum run time",
+            "roles": "roles",
+            "depends_on": "dependencies",
+            "slug": "address",
+            "description": "description",
+            "published": "visibility",
+            "custom_domain": "custom domain",
+            "logo_url": "logo",
+            "theme": "theme",
+            "footer_text": "footer",
+            "subscriptions_enabled": "subscriptions",
+            "outage_mails_enabled": "outage emails",
+            "monitors": "monitors",
+            "services": "services",
+            "enabled": "on or off",
+            "rate_limit_count": "alert limit",
+            "rate_limit_window_seconds": "limit period",
+            "retry_attempts": "attempts",
+            "backup_channel": "backup channel",
+            "to": "recipient",
+            "webhook_url": "webhook address",
+            "bot_token": "bot token",
+            "chat_id": "chat",
+            "topic": "topic",
+            "access_token": "access token",
+            "routing_key": "routing key",
+            "user_key": "user key",
+            "device": "device",
+            "emergency": "emergency alerts",
+            "homeserver": "homeserver",
+            "room_id": "room",
+            "config_key": "configuration key",
+            "username": "username",
+            "password": "password"
         }
     },
     "automations": {
@@ -3559,5 +3771,11 @@
         "minute": "minutes",
         "hour": "hours",
         "day": "days"
+    },
+    "managedBy": {
+        "label": "Managed by {name}",
+        "hint": "The next run may undo changes made here.",
+        "notice": "Managed by {name}. The next run may undo this.",
+        "noticeHint": "Make lasting changes in its configuration."
     }
 }

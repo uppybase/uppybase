@@ -1,6 +1,7 @@
 import { Link, router } from '@inertiajs/react';
-import { Check, ChevronDown, FolderClosed, Layers, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, FileCode, FolderClosed, Layers, Tag as TagIcon, type LucideIcon } from 'lucide-react';
 
+import { managerName, managerValue } from '@/components/managed-by';
 import { SearchMenu } from '@/components/search-menu';
 import { tagChipColors, tagTextColors } from '@/components/tag-chip';
 import {
@@ -13,19 +14,23 @@ import {
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import type { Tag } from '@/types/tags';
+import type { ManagedBy } from '@/types';
 
 export interface Filters {
     group: string | null;
     environment: string | null;
     tag: string | null;
+    managed_by: string | null;
     status: string | null;
+    search: string | null;
+    sort: string | null;
 }
 
 /** The overview narrowed to these filters; they live in the URL so reloads and polling keep them. */
 export function filterHref(filters: Partial<Filters>): string {
     const params = new URLSearchParams();
 
-    for (const key of ['group', 'environment', 'tag', 'status'] as const) {
+    for (const key of ['group', 'environment', 'tag', 'managed_by', 'status', 'search', 'sort'] as const) {
         const value = filters[key];
 
         if (value) {
@@ -53,16 +58,27 @@ interface Props {
     groups: string[];
     environments: string[];
     tags: Tag[];
+    /** The tools that keep monitors. */
+    managers: ManagedBy[];
     active: Filters;
 }
 
-/** Group and environment pick from a menu, tags from a row of pills; every choice keeps the others. */
-export function MonitorFilters({ groups, environments, tags, active }: Props) {
-    if (groups.length === 0 && environments.length === 0 && tags.length === 0) {
+/** The value of the filter for monitors no tool keeps, as the server knows it. */
+const BY_HAND = 'by hand';
+/** With more tags than this the pills take more room than the monitors they filter. */
+const MAX_PILLS = 16;
+
+/**
+ * Group and environment pick from a menu, tags from a row of pills, or on a phone and when there are many from a menu
+ * too; every choice keeps the others.
+ */
+export function MonitorFilters({ groups, environments, tags, managers, active }: Props) {
+    if (groups.length === 0 && environments.length === 0 && tags.length === 0 && managers.length === 0) {
         return null;
     }
 
-    const hasMenus = groups.length > 0 || environments.length > 0;
+    const hasMenus = groups.length > 0 || environments.length > 0 || managers.length > 0;
+    const hasPills = tags.length > 0 && tags.length <= MAX_PILLS;
 
     return (
         <nav aria-label={t('monitors.filters.label')}>
@@ -91,14 +107,44 @@ export function MonitorFilters({ groups, environments, tags, active }: Props) {
                         />
                     </li>
                 )}
-                {hasMenus && tags.length > 0 && <li aria-hidden className="mx-1 h-4 w-px bg-border max-sm:hidden" />}
+                {managers.length > 0 && (
+                    <li className="max-w-full">
+                        <FilterMenu
+                            icon={FileCode}
+                            label={t('monitors.filters.managedBy')}
+                            allLabel={t('monitors.filters.allManagers')}
+                            options={[
+                                ...managers.map((manager) => ({
+                                    value: managerValue(manager),
+                                    label: managerName(manager),
+                                })),
+                                { value: BY_HAND, label: t('monitors.filters.byHand') },
+                            ]}
+                            value={active.managed_by}
+                            hrefFor={(managed_by) => filterHref({ ...active, managed_by })}
+                        />
+                    </li>
+                )}
                 {tags.length > 0 && (
+                    <li className={cn('max-w-full', hasPills && 'sm:hidden')}>
+                        <FilterMenu
+                            icon={TagIcon}
+                            label={t('monitors.filters.tag')}
+                            allLabel={t('monitors.filters.allTags')}
+                            options={tags.map(({ name }) => ({ value: name, label: name }))}
+                            value={active.tag}
+                            hrefFor={(tag) => filterHref({ ...active, tag })}
+                        />
+                    </li>
+                )}
+                {hasMenus && hasPills && <li aria-hidden className="mx-1 h-4 w-px bg-border max-sm:hidden" />}
+                {hasPills && (
                     <TagPills tags={tags} active={active.tag} hrefFor={(tag) => filterHref({ ...active, tag })} />
                 )}
-                {(active.group || active.environment || active.status) && (
+                {(active.group || active.environment || active.managed_by || active.status) && (
                     <li>
                         <Link
-                            href="/monitors"
+                            href={filterHref({ sort: active.sort })}
                             preserveScroll
                             preserveState
                             className="ml-1 rounded-sm text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -129,7 +175,9 @@ export function FilterMenu({
     hrefFor: (value: string | null) => string;
 }) {
     const visit = (next: string | null) => router.visit(hrefFor(next), inPlace);
-    const current = options.find((option) => option.value === value);
+    // An address can name something that is no choice here, such as a tool in any of its configurations.
+    const current =
+        options.find((option) => option.value === value) ?? (value === null ? undefined : { value, label: value });
     const triggerClassName = cn(pill, current && activePill);
 
     if (options.length > SEARCH_FROM) {
@@ -195,7 +243,7 @@ function TagPills({
         const isActive = name === active;
 
         return (
-            <li key={name ?? ''}>
+            <li key={name ?? ''} className="max-sm:hidden">
                 <Link
                     href={hrefFor(name)}
                     preserveScroll

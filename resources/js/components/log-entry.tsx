@@ -15,7 +15,7 @@ const subjectPaths: Record<string, (id: string) => string> = {
 };
 
 /** Details whose values are one of a fixed set, never something a person typed. */
-const worded = new Set(['alert', 'role', 'access', 'format']);
+const worded = new Set(['alert', 'role', 'access', 'format', 'change']);
 
 /** A message under `logs` when there is one for the key, so values this version does not know still show. */
 function known(key: string): string | null {
@@ -57,7 +57,24 @@ export function LogSentence({ entry, canOpen }: { entry: LogEntry; canOpen: bool
                 <span className="font-medium">{name}</span>
             )}
             {after}
+            <ChangedFields entry={entry} />
         </>
+    );
+}
+
+/** What of it was changed, right where the eye is. The values are not kept: some are secret. */
+function ChangedFields({ entry }: { entry: LogEntry }) {
+    const { fields } = entry.context;
+
+    if (!Array.isArray(fields) || fields.length === 0) {
+        return null;
+    }
+
+    return (
+        <span className="text-muted-foreground">
+            {': '}
+            {fields.map((field) => known(`logs.fields.${field}`) ?? String(field)).join(', ')}
+        </span>
     );
 }
 
@@ -79,7 +96,8 @@ export function logDetails(entry: LogEntry): [string, unknown][] {
     const sentence = t(`logs.events.${entry.event}` as MessageKey);
 
     return Object.entries(entry.context).filter(
-        ([key, value]) => value !== null && value !== '' && !(key === 'count' && sentence.includes('{count}')),
+        ([key, value]) =>
+            value !== null && value !== '' && key !== 'fields' && !(key === 'count' && sentence.includes('{count}')),
     );
 }
 
@@ -88,12 +106,20 @@ export function LogDetails({ entry }: { entry: LogEntry }) {
         <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-1 text-xs md:grid-cols-[7rem_minmax(0,1fr)]">
             {logDetails(entry).map(([key, value]) => (
                 <Detail key={key} label={known(`logs.details.${key}`) ?? key}>
-                    <DetailValue name={key} value={value} />
+                    {key === 'names' ? namesOf(entry, value) : <DetailValue name={key} value={value} />}
                 </Detail>
             ))}
             {entry.ip && <Detail label={t('logs.details.ip')}>{entry.ip}</Detail>}
         </dl>
     );
+}
+
+/** A selection keeps only the first names, so the rest is counted. */
+function namesOf(entry: LogEntry, names: unknown): string {
+    const { count } = entry.context;
+    const left = Array.isArray(names) && typeof count === 'number' ? count - names.length : 0;
+
+    return left > 0 ? t('logs.details.more', { names: plain(names), count: left }) : plain(names);
 }
 
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {

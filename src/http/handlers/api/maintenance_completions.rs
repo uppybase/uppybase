@@ -24,7 +24,7 @@ pub async fn store(
             return Ok((StatusCode::CONFLICT, Json(json!({ "message": message }))).into_response());
         }
         Saved::Unchanged(window) => window,
-        Saved::Created(window) | Saved::Updated(window) => {
+        Saved::Created(window) | Saved::Updated(window, _) => {
             logs::record(Event::MaintenanceFinished).on(&window).await?;
 
             window

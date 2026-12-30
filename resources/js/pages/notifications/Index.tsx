@@ -1,3 +1,4 @@
+import { ManagedByBadge } from '@/components/managed-by';
 import { WithTooltip } from '@/components/ui/tooltip';
 import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router } from '@inertiajs/react';
@@ -96,6 +97,7 @@ export default function Index({ channels }: { channels: Channel[] }) {
                                 <div className="min-w-0 flex-1 basis-48">
                                     <div className="flex items-center gap-2">
                                         <span className="truncate font-medium">{channel.name}</span>
+                                        <ManagedByBadge managedBy={channel.managed_by} iconOnly />
                                         {!channel.enabled && (
                                             <span className="rounded-full border px-1.5 text-[11px] text-muted-foreground">
                                                 {t('notifications.disabled')}

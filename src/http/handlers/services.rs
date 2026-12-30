@@ -106,6 +106,7 @@ pub struct ServiceSummary {
     pub muted_at: Option<Timestamp>,
     /// The environments its monitors run in; more than one usually means a monitor ended up in the wrong service.
     pub environments: Vec<String>,
+    pub managed_by: Option<ManagedBy>,
     pub roles: Vec<RoleSummary>,
 }
 
@@ -165,6 +166,7 @@ impl ServiceSummary {
             reported_status: service.reported_status,
             muted_at: service.muted_at,
             environments: environments.into_iter().collect(),
+            managed_by: service.managed_by.clone(),
             roles: states
                 .into_iter()
                 .map(|(role, state)| RoleSummary::new(role, state, maintenance))
@@ -301,6 +303,13 @@ pub async fn create(Query(query): Query<CreateQuery>) -> laravel::Result<Page> {
         .filter_map(|id| id.trim().parse().ok())
         .collect();
     let options = monitor_options(None).await?;
+    // Those in a service already cannot join another, so the form says how many of the picked ones it leaves out...
+    let taken = options
+        .iter()
+        .filter(|option| !option["service"].is_null())
+        .filter_map(|option| option["id"].as_str()?.parse::<Uuid>().ok())
+        .filter(|id| picked.contains(id))
+        .count();
 
     Ok(inertia::render(
         "services/Create",
@@ -311,6 +320,7 @@ pub async fn create(Query(query): Query<CreateQuery>) -> laravel::Result<Page> {
                 "roles": suggested_roles(&picked, &options),
                 "depends_on": [],
             }),
+            picked => json!({ "count": picked.len(), "taken": taken }),
             monitors => options,
             services => service_options(None).await?,
             groupOptions => group_options().await?,
@@ -368,6 +378,7 @@ pub async fn edit(service: Service) -> laravel::Result<Page> {
                 "depends_on": depends_on,
             }),
             monitors => monitor_options(Some(service.id)).await?,
+            managedBy => &service.managed_by,
             services => service_options(Some(service.id)).await?,
             groupOptions => group_options().await?,
             kinds => kinds(),

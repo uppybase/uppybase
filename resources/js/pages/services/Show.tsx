@@ -4,6 +4,7 @@ import { BellOff, ChevronLeft, Pencil, RefreshCw, TriangleAlert } from 'lucide-r
 import { useState, type ReactNode } from 'react';
 
 import { LogSentence } from '@/components/log-entry';
+import { ManagedByBadge } from '@/components/managed-by';
 import { ReportIncidentDialog } from '@/components/incident-report';
 import { RowActions } from '@/components/row-actions';
 import { DeleteServiceDialog, ServiceMenuItems, checkNow } from '@/components/service-actions';
@@ -72,6 +73,7 @@ export default function Show({ service, incidents, activity, reach }: Props) {
                         <ServiceStatusLabel status={service.status} />
                         {service.muted_at && <MutedLabel />}
                         {service.group && <span className="text-sm text-muted-foreground">{service.group}</span>}
+                        <ManagedByBadge managedBy={service.managed_by} />
                     </div>
                 </div>
                 {isAdmin && (

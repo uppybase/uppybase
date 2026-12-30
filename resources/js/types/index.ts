@@ -77,10 +77,16 @@ export interface Bucket {
 export type Slice = [checks: number, failures: number, avg_response_ms: number | null];
 
 /** What the overview shows of a monitor that only changes when someone edits it. */
+/** The tool that keeps a record, and which of its configurations does. */
+export interface ManagedBy {
+    tool: string;
+    scope: string | null;
+}
+
 export type MonitorListing = Pick<
     MonitorSummary,
     'id' | 'name' | 'kind' | 'target' | 'tags' | 'group' | 'environment' | 'service'
->;
+> & { managed_by: ManagedBy | null };
 
 export interface MonitorSummary {
     id: string;
@@ -336,6 +342,8 @@ export interface Channel {
     backup_channel_id: string | null;
     /** Alerts by email with no backup outside email. */
     needs_backup: boolean;
+    /** Only on the list of channels. */
+    managed_by?: ManagedBy | null;
 }
 
 /** The flat shape the channel form sends; fields that don't apply to the chosen kind stay empty. */
@@ -382,6 +390,18 @@ export interface Toast {
     /** How many services an import brought in. */
     services?: number;
     detail?: string | null;
+    /** How many of a selection already were as asked. */
+    unchanged?: number;
+    /** How many monitors of a selection alert nobody anymore. */
+    silenced?: number;
+    /** The monitors of a selection that were left alone, by why; `monitors` holds the first of them. */
+    skipped?: SkippedMonitors[];
+}
+
+export interface SkippedMonitors {
+    reason: 'scheduled' | 'timeout' | 'too_long' | 'all_channels';
+    count: number;
+    monitors: { id: string; name: string }[];
 }
 
 export interface StatusPageSummary {
@@ -392,6 +412,7 @@ export interface StatusPageSummary {
     monitors_count: number;
     services_count: number;
     custom_domain: string | null;
+    managed_by: ManagedBy | null;
     overall: OverallStatus;
 }
 

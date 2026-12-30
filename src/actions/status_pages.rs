@@ -9,7 +9,7 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
-use crate::actions::identity::{self, Identity, Saved};
+use crate::actions::identity::{self, Identity, Saved, differing};
 use crate::actions::logs::{self, Event};
 use crate::actions::mail_settings;
 use crate::actions::maintenance::{self, Ahead, Maintenance};
@@ -448,7 +448,7 @@ pub async fn put(key: &str, settings: StatusPageSettings) -> laravel::Result<Sav
 
 /// Forgets what visitors saw, once the changes are there for the next visitor to read.
 async fn show_changes(saved: Saved<StatusPage>) -> laravel::Result<Saved<StatusPage>> {
-    if let Saved::Updated(page) = &saved {
+    if let Saved::Updated(page, _) = &saved {
         cache::forget(&page.cache_key()).await?;
     }
 
@@ -497,7 +497,7 @@ async fn change(id: Uuid, settings: StatusPageSettings) -> laravel::Result<Saved
     ensure_slug_is_free(&settings.slug, Some(page.id)).await?;
     ensure_domain_is_free(settings.custom_domain.as_deref(), Some(page.id)).await?;
 
-    let saved_at = page.updated_at;
+    let stored = page.clone();
     let published = settings.published.unwrap_or(page.published);
     let theme = settings.theme.unwrap_or(page.theme);
     let were_enabled = page.subscriptions_enabled;
@@ -531,17 +531,38 @@ async fn change(id: Uuid, settings: StatusPageSettings) -> laravel::Result<Saved
         logs::record(event).on(&page).await?;
     }
 
-    let mut is_changed = page.updated_at != saved_at;
+    let mut changed = differing!(
+        stored,
+        page,
+        [
+            name,
+            slug,
+            description,
+            published,
+            custom_domain,
+            logo_url,
+            theme,
+            footer_text,
+            subscriptions_enabled,
+            outage_mails_enabled,
+            key,
+            managed_by,
+        ]
+    );
 
-    if let Some(monitor_ids) = settings.monitor_ids {
-        is_changed |= place(&page, monitor_ids).await?;
+    if let Some(monitor_ids) = settings.monitor_ids
+        && place(&page, monitor_ids).await?
+    {
+        changed.push("monitors".to_owned());
     }
 
-    if let Some(services) = settings.services {
-        is_changed |= page_services::place(&page, services).await?;
+    if let Some(services) = settings.services
+        && page_services::place(&page, services).await?
+    {
+        changed.push("services".to_owned());
     }
 
-    Ok(Saved::updated(page, is_changed))
+    Ok(Saved::changed(page, changed))
 }
 
 pub async fn delete(page: StatusPage) -> laravel::Result<()> {

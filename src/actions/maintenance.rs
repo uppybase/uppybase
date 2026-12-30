@@ -417,7 +417,7 @@ pub async fn finish(window: MaintenanceWindow) -> laravel::Result<Saved<Maintena
             Some(_) => update!(window { finished_at: Some(now) }).await?,
         }
 
-        Ok(Saved::Updated(window))
+        Ok(Saved::updated(window, true))
     })
     .await?;
 

@@ -1,3 +1,4 @@
+import { ManagedByBadge } from '@/components/managed-by';
 import { EmptyState } from '@/components/empty-state';
 import { Head, Link } from '@inertiajs/react';
 import { ExternalLink, Globe, PanelTop, Plus } from 'lucide-react';
@@ -104,6 +105,7 @@ export default function Index({ pages }: { pages: StatusPageSummary[] }) {
                                 <div className="flex items-center gap-2">
                                     <StatusDot status={dots[page.overall]} still />
                                     <span className="truncate font-medium">{page.name}</span>
+                                    <ManagedByBadge managedBy={page.managed_by} iconOnly />
                                     {!page.published && (
                                         <span className="rounded-full border px-1.5 text-[11px] text-muted-foreground">
                                             {t('statusPages.draft')}

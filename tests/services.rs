@@ -504,6 +504,7 @@ async fn a_service_made_from_a_selection_starts_with_a_role_per_kind_of_check(ap
         .has_count("monitors", 3)
         .equals("monitors.1.service", "Billing")
         .equals("monitors.2.service", json!(null))
+        .equals("picked", json!({ "count": 3, "taken": 1 }))
         .has_count("kinds", 11);
 
     Ok(())
