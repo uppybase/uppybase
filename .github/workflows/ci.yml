@@ -112,6 +112,22 @@ jobs:
             - name: Lint the shell scripts
               run: shellcheck install.sh .github/scripts/*.sh
 
+    migrations:
+        name: Migrations
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+                  # The commits of the pull request itself, whose messages may explain an exception.
+                  ref: ${{ github.event.pull_request.head.sha }}
+
+            - name: Check that existing migrations are left alone
+              env:
+                  BASE: ${{ github.event.pull_request.base.sha }}
+              run: .github/scripts/check-migrations.sh "$BASE"
+
     changes:
         name: Changes
         runs-on: ubuntu-latest

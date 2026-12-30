@@ -30,7 +30,7 @@ npm run check
 npm run types:check
 ```
 
-[AGENTS.md](AGENTS.md) describes the layout of the code and its conventions. One of them matters more than the rest: never edit a migration that is already on `main`. A schema change is always a new file in `database/migrations/`, because installed databases have run the existing files and will not run them again.
+[AGENTS.md](AGENTS.md) describes the layout of the code and its conventions. One of them matters more than the rest: never edit a migration that is already on `main`. A schema change is always a new file in `database/migrations/`, because installed databases have run the existing files and will not run them again. CI refuses a pull request that does. If an edit leaves the schema exactly as it was, such as a renamed type after a framework upgrade, end a commit message with `Changes-migrations: <why>`.
 
 The reasons behind the larger choices are written down in [docs/adr](docs/adr/README.md). If your change makes or reverses one of those, add a record there.
 
