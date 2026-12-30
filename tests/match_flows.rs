@@ -1,12 +1,13 @@
 use app::automations::catalog::NodeKind;
 use app::automations::events::{self, EventType};
 use app::automations::flows::{self, NewFlow};
+use app::automations::matching;
 use app::automations::templates::Chain;
 use app::jobs::{MatchFlows, SendAlert};
 use app::mail::AlertingFailed;
 use app::models::{
     Flow, FlowOrigin, FlowRun, Incident, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus, NotificationChannel,
-    RecordedEvent, RunStatus, Tag, User,
+    RecordedEvent, RunStatus, Service, ServiceRole, ServiceRoleMember, Tag, User,
 };
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
@@ -23,6 +24,10 @@ async fn watching(name: &str, scope: Value) -> laravel::Result<Flow> {
         Some(json!({ "targets": { "kind": "monitor_channels" }, "message": null })),
     );
 
+    publish(name, chain).await
+}
+
+async fn publish(name: &str, chain: Chain) -> laravel::Result<Flow> {
     let mut flow = flows::create(NewFlow {
         name: name.into(),
         graph: chain.into_graph(),
@@ -217,4 +222,92 @@ async fn an_event_about_something_other_than_a_monitor_starts_no_monitor_flow(ap
     queue.assert_not_pushed::<SendAlert>();
 
     Ok(())
+}
+
+/// `silent_monitors` answers for every monitor at once what `alerting_triggers_for` answers for one.
+async fn assert_silent(names: &[&str]) -> laravel::Result<()> {
+    let mut one_by_one = Vec::new();
+    for monitor in Monitor::query()
+        .filter(Monitor::paused.eq(false))
+        .order_by(Monitor::name.asc())
+        .get()
+        .await?
+    {
+        if matching::alerting_triggers_for(EventType::MonitorDown, &monitor)
+            .await?
+            .is_empty()
+        {
+            one_by_one.push(monitor.name);
+        }
+    }
+    let at_once: Vec<String> = matching::silent_monitors()
+        .await?
+        .into_iter()
+        .map(|monitor| monitor.name)
+        .collect();
+
+    assert_eq!(at_once, one_by_one);
+    assert_eq!(at_once, names);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_monitors_nobody_hears_of_are_those_no_scope_takes_in(_app: Application) -> laravel::Result<()> {
+    Flow::query().delete().await?;
+    let group = MonitorGroup::factory().create().await?;
+    let environment = MonitorEnvironment::factory().create().await?;
+    let tag = create!(Tag { name: "production" }).await?;
+    let other_tag = create!(Tag { name: "internal" }).await?;
+    let service = Service::factory().create().await?;
+    let role = create!(ServiceRole::factory() { service_id: service.id }).await?;
+
+    let alone = create!(Monitor::factory() { name: "alone" }).await?;
+    create!(Monitor::factory() { name: "grouped", group_id: Some(group.id) }).await?;
+    create!(Monitor::factory() { name: "loose" }).await?;
+    create!(Monitor::factory().paused() { name: "paused" }).await?;
+    let serving = create!(Monitor::factory() { name: "serving" }).await?;
+    create!(ServiceRoleMember {
+        service_role_id: role.id,
+        monitor_id: serving.id
+    })
+    .await?;
+    create!(Monitor::factory() { name: "staged", environment_id: Some(environment.id) }).await?;
+    let tagged = create!(Monitor::factory() { name: "tagged" }).await?;
+    tagged.tags().attach([&tag, &other_tag]).await?;
+
+    assert_silent(&["alone", "grouped", "loose", "serving", "staged", "tagged"]).await?;
+
+    watching("alone", json!({ "kind": "monitor", "ids": [alone.id] })).await?;
+    assert_silent(&["grouped", "loose", "serving", "staged", "tagged"]).await?;
+
+    watching("group", json!({ "kind": "group", "ids": [group.id] })).await?;
+    assert_silent(&["loose", "serving", "staged", "tagged"]).await?;
+
+    watching("environment", json!({ "kind": "environment", "ids": [environment.id] })).await?;
+    assert_silent(&["loose", "serving", "tagged"]).await?;
+
+    let mut tags = watching("tag", json!({ "kind": "tag", "ids": [other_tag.id] })).await?;
+    assert_silent(&["loose", "serving"]).await?;
+
+    watching("service", json!({ "kind": "service", "ids": [service.id] })).await?;
+    assert_silent(&["loose"]).await?;
+
+    // One that is switched off alerts nobody...
+    flows::enable(&mut tags, false, None).await?;
+    assert_silent(&["loose", "tagged"]).await?;
+
+    // ...and neither does one that only writes to visitors.
+    let mut chain = Chain::default();
+    chain.add(
+        "trigger",
+        NodeKind::MonitorDown,
+        Some(json!({ "scope": { "kind": "all" } })),
+    );
+    chain.add("subscribers", NodeKind::NotifySubscribers, None);
+    publish("visitors", chain).await?;
+    assert_silent(&["loose", "tagged"]).await?;
+
+    watching("everything", json!({ "kind": "all" })).await?;
+    assert_silent(&[]).await
 }

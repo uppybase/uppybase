@@ -20,23 +20,9 @@ import {
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { useTimePreferences } from '@/hooks/use-time-preferences';
 import { t } from '@/lib/i18n';
+import { navigation } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import type { SharedProps } from '@/types';
-
-const navigation = [
-    { href: '/', label: t('nav.dashboard'), sections: [], adminOnly: false },
-    { href: '/monitors', label: t('nav.monitors'), sections: ['/monitors', '/services'], adminOnly: false },
-    { href: '/status-pages', label: t('nav.statusPages'), sections: ['/status-pages'], adminOnly: true },
-    { href: '/incidents', label: t('nav.incidents'), sections: ['/incidents'], adminOnly: false },
-    { href: '/maintenance', label: t('nav.maintenance'), sections: ['/maintenance'], adminOnly: false },
-    {
-        href: '/automations',
-        label: t('nav.alerting'),
-        sections: ['/automations', '/notifications', '/alerting'],
-        adminOnly: true,
-    },
-    { href: '/logs', label: t('nav.logs'), sections: ['/logs'], adminOnly: true },
-];
 
 export function AppLayout({ children }: { children: ReactNode }) {
     const { url } = usePage();

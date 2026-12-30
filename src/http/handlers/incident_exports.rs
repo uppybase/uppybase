@@ -8,8 +8,8 @@ use crate::models::{Incident, ReportedStatus};
 const LIMIT: u64 = 50_000;
 
 /// The incidents as a spreadsheet, narrowed by the same filters as the page.
-pub async fn show(Query(filters): Query<IndexQuery>) -> laravel::Result<Response> {
-    let incidents = filters.incidents().limit(LIMIT).get().await?;
+pub async fn show(Query(query): Query<IndexQuery>) -> laravel::Result<Response> {
+    let incidents = query.filters().await?.incidents().limit(LIMIT).get().await?;
     let file_name = format!("uppybase-incidents-{}.csv", laravel::now().strftime("%Y-%m-%d"));
 
     Ok(csv(&incidents)

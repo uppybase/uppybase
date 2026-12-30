@@ -15,12 +15,13 @@ use crate::actions::mail_settings;
 use crate::actions::maintenance::{self, Ahead, Maintenance};
 use crate::actions::names;
 use crate::actions::page_services::{self, PageServices, Placement, PublicReport, PublicService};
+use crate::actions::services::Link;
 use crate::actions::uptime::{self, Slice};
 use crate::http::middleware::host_of;
 use laravel::model::joined;
 
 use crate::models::{
-    Announcement, AnnouncementLevel, Incident, Monitor, MonitorStatus, PagePlacement, PageTheme, Recurrence,
+    Announcement, AnnouncementLevel, Incident, Monitor, MonitorStatus, PagePlacement, PageTheme, Recurrence, Service,
     ServiceStatus, StatusPage,
 };
 
@@ -105,11 +106,28 @@ pub async fn public_status(page: &StatusPage) -> laravel::Result<PublicStatus> {
     cache::remember(&page.cache_key(), 30.seconds(), async || summarize(page).await).await
 }
 
-/// The headline state of a page without the history behind it, for listing many pages at once.
-pub async fn current_overall(page: &StatusPage, maintenance: &Maintenance) -> laravel::Result<Overall> {
-    let services = PageServices::of(page).await?;
+/// The headline state of each of these pages, whose `monitors` and `services` are loaded, without the history behind
+/// it. Takes every service there is, as one on a page can be down because of one that is on none.
+pub fn overalls(pages: &[StatusPage], services: &[Service], links: &[Link], maintenance: &Maintenance) -> Vec<Overall> {
+    let statuses = page_services::statuses(services, links, maintenance);
 
-    Ok(overall(&states(&in_page_order(page).await?, &services, maintenance)))
+    pages
+        .iter()
+        .map(|page| {
+            let services = page
+                .services
+                .iter()
+                .filter_map(|placed| statuses.get(&placed.service_id).copied());
+            let states: Vec<ServiceStatus> = page
+                .monitors
+                .iter()
+                .map(|monitor| state(monitor, maintenance))
+                .chain(services)
+                .collect();
+
+            overall(&states)
+        })
+        .collect()
 }
 
 /// Planned maintenance and incidents people report can change what every page shows, so all cached payloads are

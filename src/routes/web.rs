@@ -7,11 +7,11 @@ use crate::http::handlers::{
     accepted_invitations, alerting_settings, announcements, api_key_rotations, api_keys, api_reference,
     automation_activations, automation_publications, automation_rules, automation_runs, automation_test_runs,
     automation_version_restorations, automations, backup_bucket_tests, backup_downloads, backup_recovery_keys,
-    backup_settings, backups, command_palette, command_palette_services, dashboard, display_preferences, environments,
-    group_pauses, groups, heartbeat_schedules, incident_exports, incident_resolutions, incident_updates, incidents,
-    invitation_resends, invitations, log_exports, logs, mail_messages, mail_settings, mail_settings_tests,
-    mail_webhook_receipts, mail_webhooks, maintenance_completions, maintenance_extensions, maintenance_previews,
-    maintenance_windows, monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
+    backup_settings, backups, command_palette, dashboard, display_preferences, environments, group_pauses, groups,
+    heartbeat_schedules, incident_exports, incident_resolutions, incident_updates, incidents, invitation_resends,
+    invitations, log_exports, logs, mail_messages, mail_settings, mail_settings_tests, mail_webhook_receipts,
+    mail_webhooks, maintenance_completions, maintenance_extensions, maintenance_previews, maintenance_windows,
+    monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
     monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors,
     notification_channel_tests, notification_channels, onboarding_dismissals, page_subscribers, password_reset_links,
     password_resets, passwords, profile, public_page_subscribers, public_status_pages, recovery_codes, security,
@@ -73,8 +73,8 @@ pub fn routes(route: &mut Router) {
             two_factor_confirmations::store,
         );
         route.post("/settings/security/recovery-codes", recovery_codes::store);
-        route.get("/command-palette", command_palette::show);
-        route.get("/command-palette/services", command_palette_services::show);
+        // Not at the address of before, where a page still open from an older version expects another shape.
+        route.get("/command-palette/results", command_palette::show);
         route.post("/logout", sessions::destroy);
 
         route.middleware(require_admin).group(admin_routes);

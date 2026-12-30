@@ -1,6 +1,7 @@
 import { Link, router } from '@inertiajs/react';
 import { Check, ChevronDown, FolderClosed, Layers, type LucideIcon } from 'lucide-react';
 
+import { SearchMenu } from '@/components/search-menu';
 import { tagChipColors, tagTextColors } from '@/components/tag-chip';
 import {
     DropdownMenu,
@@ -40,8 +41,13 @@ export function filterHref(filters: Partial<Filters>): string {
 /** Changing a filter updates the list where it stands instead of animating in a whole new page. */
 export const inPlace = { preserveScroll: true, preserveState: true } as const;
 
-const pill =
+/** A menu longer than this gets a search field. */
+const SEARCH_FROM = 10;
+
+export const pill =
     'inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border px-3 text-xs font-medium text-muted-foreground transition-colors outline-none hover:border-border-strong hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50';
+
+export const activePill = 'border-transparent bg-brand-soft text-brand hover:text-brand';
 
 interface Props {
     groups: string[];
@@ -124,12 +130,25 @@ export function FilterMenu({
 }) {
     const visit = (next: string | null) => router.visit(hrefFor(next), inPlace);
     const current = options.find((option) => option.value === value);
+    const triggerClassName = cn(pill, current && activePill);
+
+    if (options.length > SEARCH_FROM) {
+        return (
+            <SearchMenu
+                icon={Icon}
+                label={label}
+                allLabel={allLabel}
+                options={options}
+                current={current}
+                triggerClassName={triggerClassName}
+                onChoose={visit}
+            />
+        );
+    }
 
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger
-                className={cn(pill, current && 'border-transparent bg-brand-soft text-brand hover:text-brand')}
-            >
+            <DropdownMenuTrigger className={triggerClassName}>
                 <Icon className="size-3.5 shrink-0" />
                 {current ? (
                     <span className="truncate">
