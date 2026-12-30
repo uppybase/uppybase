@@ -60,6 +60,20 @@ fn a_sealed_message_opens_only_with_the_same_code_and_unchanged() {
     assert!(!sealed.windows(7).any(|window| window == b"the key"));
 }
 
+// Sealed by 0.9.2. The two servers of a move can run different versions, so the format has to stay the same.
+#[test]
+fn a_message_sealed_by_an_earlier_version_still_opens() {
+    let keys = Keys::from_code("uppymove-a4dqobyha4dqobyha4dqobyha4dqobyha4dqobyha4dqobyha4dq").unwrap();
+    let sealed = hex::decode(concat!(
+        "9d1ae16a4b5dc11e2aa3d5007b63915d394d3f",
+        "000000001dffcb95ff9d8ee3b8e70e698fe2e03d31dc6c79980f1d91656d376e5ec1",
+        "010000001a89c77bdc9e8d2d3c2419a4d24ccf83ee735fe8554b4bb43d537c",
+    ))
+    .unwrap();
+
+    assert_eq!(keys.open(&sealed).unwrap(), b"first piece, last piece");
+}
+
 #[test]
 fn a_message_of_any_size_seals_and_opens() {
     let keys = keys();

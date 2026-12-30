@@ -4,7 +4,7 @@
 use chacha20poly1305::aead::{Aead, KeyInit as _};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use data_encoding::BASE32_NOPAD;
-use hmac::{Hmac, KeyInit as _, Mac};
+use hmac::{Hmac, Mac};
 use sha2::Sha256;
 
 const PREFIX: &str = "uppymove-";
