@@ -4,9 +4,11 @@ use laravel::time::Timestamp;
 use serde::Serialize;
 
 use crate::actions::logs::{self, Event};
-use crate::actions::maintenance as maintenance_actions;
+use crate::actions::maintenance::{self as maintenance_actions, MaintenanceSettings};
+use crate::http::handlers::api::filters::KeyFilters;
+use crate::http::handlers::api::references::ensure_known;
 use crate::http::handlers::maintenance_windows::MaintenanceWindowForm;
-use crate::models::{MaintenanceWindow, Monitor, Occurrence, Recurrence};
+use crate::models::{MaintenanceWindow, ManagedBy, Monitor, Occurrence, Recurrence};
 
 #[derive(Serialize)]
 pub struct MaintenanceWindowResource {
@@ -23,6 +25,9 @@ pub struct MaintenanceWindowResource {
     next_occurrence: Option<Occurrence>,
     all_monitors: bool,
     monitor_ids: Vec<Uuid>,
+    /// What scripts and tools find it by.
+    key: Option<String>,
+    managed_by: Option<ManagedBy>,
     created_at: Timestamp,
     updated_at: Timestamp,
 }
@@ -46,6 +51,8 @@ impl MaintenanceWindowResource {
             ends_at: window.ends_at,
             recurrence: window.recurrence,
             all_monitors: window.all_monitors,
+            key: window.key,
+            managed_by: window.managed_by,
             created_at: window.created_at,
             updated_at: window.updated_at,
         }
@@ -58,9 +65,12 @@ impl MaintenanceWindowResource {
     }
 }
 
-/// Every window, latest first.
-pub async fn index() -> laravel::Result<Json<Vec<MaintenanceWindowResource>>> {
+/// Windows, latest first, every one of them unless filtered.
+pub async fn index(Query(filters): Query<KeyFilters>) -> laravel::Result<Json<Vec<MaintenanceWindowResource>>> {
+    let managed_by = filters.managed_by()?;
     let windows = MaintenanceWindow::query()
+        .filter(filters.key()?.map(|key| MaintenanceWindow::key.eq(key)))
+        .filter(managed_by.map(|by| by.matches(MaintenanceWindow::managed_by)))
         .with(MaintenanceWindow::monitors)
         .order_by(MaintenanceWindow::starts_at.desc())
         .order_by(MaintenanceWindow::id.desc())
@@ -73,7 +83,7 @@ pub async fn index() -> laravel::Result<Json<Vec<MaintenanceWindowResource>>> {
 pub async fn store(
     Valid(form): Valid<MaintenanceWindowForm>,
 ) -> laravel::Result<(StatusCode, Json<MaintenanceWindowResource>)> {
-    let window = maintenance_actions::create(form.settings()?).await?;
+    let window = maintenance_actions::create(known(form).await?).await?;
     logs::record(Event::MaintenanceCreated).on(&window).await?;
 
     Ok((
@@ -90,10 +100,10 @@ pub async fn update(
     maintenance_window: MaintenanceWindow,
     Valid(form): Valid<MaintenanceWindowForm>,
 ) -> laravel::Result<Json<MaintenanceWindowResource>> {
-    let window = maintenance_actions::update(maintenance_window, form.settings()?).await?;
-    logs::record(Event::MaintenanceUpdated).on(&window).await?;
+    let saved = maintenance_actions::update(maintenance_window, known(form).await?).await?;
+    saved.log(Event::MaintenanceCreated, Event::MaintenanceUpdated).await?;
 
-    Ok(Json(MaintenanceWindowResource::load(window).await?))
+    Ok(Json(MaintenanceWindowResource::load(saved.into_inner()).await?))
 }
 
 pub async fn destroy(maintenance_window: MaintenanceWindow) -> laravel::Result<StatusCode> {
@@ -102,4 +112,15 @@ pub async fn destroy(maintenance_window: MaintenanceWindow) -> laravel::Result<S
     entry.await?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The settings in a form, once every monitor it covers is known to exist.
+pub async fn known(form: MaintenanceWindowForm) -> laravel::Result<MaintenanceSettings> {
+    let settings = form.settings()?;
+
+    if !settings.all_monitors {
+        ensure_known::<Monitor>("monitor_ids", "monitors", settings.monitor_ids.iter().copied()).await?;
+    }
+
+    Ok(settings)
 }

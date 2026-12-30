@@ -8,7 +8,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{CheckResult, Incident, MonitorEnvironment, MonitorGroup, NotificationChannel, Tag};
+use crate::models::{CheckResult, Incident, ManagedBy, MonitorEnvironment, MonitorGroup, NotificationChannel, Tag};
 
 #[model]
 pub struct Monitor {
@@ -65,6 +65,11 @@ pub struct Monitor {
     pub alert_all_channels: bool,
     pub group_id: Option<Uuid>,
     pub environment_id: Option<Uuid>,
+    /// What scripts and tools find this record by, unique among its kind; `None` for one made by hand.
+    #[serde(skip)]
+    pub key: Option<String>,
+    #[serde(skip)]
+    pub managed_by: Option<ManagedBy>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

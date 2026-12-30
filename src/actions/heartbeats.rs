@@ -19,6 +19,7 @@ pub const GRACE: std::ops::RangeInclusive<i32> = 60..=24 * 60 * 60;
 pub const MAX_RUN: std::ops::RangeInclusive<i32> = 60..=7 * 24 * 60 * 60;
 
 /// How often a job is expected to report, and how late it may be.
+#[derive(PartialEq)]
 pub struct Rhythm {
     schedule: Option<CronSchedule>,
     interval_seconds: i32,
@@ -82,6 +83,23 @@ impl Rhythm {
         Expectation {
             expected_at,
             deadline: expected_at.plus(self.grace_seconds.seconds()),
+        }
+    }
+
+    /// What to expect once these settings replace `stored`. A job that still runs at the same moments is expected when it
+    /// was, or saving the monitor again and again would hide that it never reports.
+    pub fn after_a_change(&self, stored: &Monitor) -> Expectation {
+        let is_same_pace = Rhythm::of(stored).is_some_and(|current| {
+            current.schedule == self.schedule
+                && (self.schedule.is_some() || current.interval_seconds == self.interval_seconds)
+        });
+
+        match stored.expected_at.filter(|_| is_same_pace) {
+            Some(expected_at) => Expectation {
+                expected_at,
+                deadline: expected_at.plus(self.grace_seconds.seconds()),
+            },
+            None => self.after(laravel::now().timestamp()),
         }
     }
 

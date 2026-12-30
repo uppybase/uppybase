@@ -1,6 +1,8 @@
 pub mod announcements;
 pub mod backups;
+pub mod by_key;
 pub mod check_results;
+pub mod filters;
 pub mod incident_resolutions;
 pub mod incident_updates;
 pub mod incidents;
@@ -14,6 +16,7 @@ pub mod monitors;
 pub mod notification_channel_tests;
 pub mod notification_channels;
 pub mod openapi;
+pub mod references;
 pub mod service_incidents;
 pub mod service_mutes;
 pub mod service_pauses;

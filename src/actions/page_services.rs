@@ -20,7 +20,7 @@ use crate::models::{
 };
 
 /// A service on a page, as people and API clients choose it and read it back.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Placement {
     pub id: Uuid,
     /// What visitors read instead of the service's own name.
@@ -29,7 +29,7 @@ pub struct Placement {
     pub roles: Vec<RolePlacement>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct RolePlacement {
     pub id: Uuid,
     pub public_name: Option<String>,
@@ -66,46 +66,68 @@ pub struct PublicPart {
     pub status: ServiceStatus,
 }
 
-/// Puts exactly these services on the page, in this order. Services and roles that no longer exist are dropped, as
-/// they may have been deleted while the form was open.
-pub async fn place(page: &StatusPage, placements: Vec<Placement>) -> laravel::Result<()> {
+/// Puts exactly these services on the page, in this order, and says whether that changed anything. Services and roles
+/// that no longer exist are dropped, as they may have been deleted while the form was open.
+pub async fn place(page: &StatusPage, chosen: Vec<Placement>) -> laravel::Result<bool> {
     let services = services::all().await?;
+    let mut wanted: Vec<Placement> = Vec::new();
+
+    for placement in chosen {
+        let Some(service) = services.iter().find(|service| service.id == placement.id) else {
+            continue;
+        };
+        if wanted.iter().any(|placed| placed.id == service.id) {
+            continue;
+        }
+
+        let mut roles: Vec<RolePlacement> = service
+            .roles
+            .iter()
+            .filter_map(|role| placement.roles.iter().find(|shown| shown.id == role.id))
+            .map(|shown| RolePlacement {
+                id: shown.id,
+                public_name: filled(shown.public_name.as_deref()),
+            })
+            .collect();
+        roles.sort_by_key(|role| role.id);
+
+        wanted.push(Placement {
+            id: service.id,
+            public_name: filled(placement.public_name.as_deref()),
+            roles,
+        });
+    }
+
+    let mut stored = page.clone();
+    stored.load(StatusPage::services.with(PageService::roles)).await?;
+
+    if placements(&stored) == wanted {
+        return Ok(false);
+    }
 
     db::transaction(async |_| {
         page.services().delete().await?;
 
-        let mut placed: Vec<Uuid> = Vec::new();
-
-        for placement in &placements {
-            let Some(service) = services.iter().find(|service| service.id == placement.id) else {
-                continue;
-            };
-            if placed.contains(&service.id) {
-                continue;
-            }
-
+        for (position, placement) in wanted.into_iter().enumerate() {
             let row = create!(PageService {
                 status_page_id: page.id,
-                service_id: service.id,
-                public_name: filled(placement.public_name.as_deref()),
-                position: i32::try_from(placed.len())?,
+                service_id: placement.id,
+                public_name: placement.public_name,
+                position: i32::try_from(position)?,
             })
             .await?;
-            placed.push(service.id);
 
-            for role in service.roles.iter() {
-                if let Some(shown) = placement.roles.iter().find(|shown| shown.id == role.id) {
-                    create!(PageServiceRole {
-                        page_service_id: row.id,
-                        service_role_id: role.id,
-                        public_name: filled(shown.public_name.as_deref()),
-                    })
-                    .await?;
-                }
+            for role in placement.roles {
+                create!(PageServiceRole {
+                    page_service_id: row.id,
+                    service_role_id: role.id,
+                    public_name: role.public_name,
+                })
+                .await?;
             }
         }
 
-        Ok(())
+        Ok(true)
     })
     .await
 }

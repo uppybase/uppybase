@@ -2,14 +2,15 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::{Timestamp, civil};
-use laravel::validation::invalid;
+use laravel::validation::{Sometimes, invalid};
 use serde_json::{Value, json};
 
+use crate::actions::identity::{Identity, Key};
 use crate::actions::logs::{self, Event};
 use crate::actions::maintenance::{self as maintenance_actions, MaintenanceSettings, Schedule};
 use crate::http::handlers::status_pages::monitor_options;
 use crate::http::toast;
-use crate::models::{DayOfWeek, Frequency, FrequencyKind, MaintenanceWindow, Recurrence};
+use crate::models::{DayOfWeek, Frequency, FrequencyKind, MaintenanceWindow, ManagedBy, Recurrence};
 
 /// A window as a person or API client describes it: a start and an end, or a recurrence.
 #[laravel::input]
@@ -28,6 +29,10 @@ pub struct MaintenanceWindowForm {
     all_monitors: bool,
     #[serde(default)]
     monitor_ids: Vec<Uuid>,
+    /// What scripts and tools find it by. Omitted keeps it, `null` clears it.
+    #[validate(Key)]
+    key: Sometimes<Option<String>>,
+    managed_by: Sometimes<Option<ManagedBy>>,
 }
 
 #[laravel::input]
@@ -158,9 +163,10 @@ pub async fn update(
     maintenance_window: MaintenanceWindow,
     Valid(form): Valid<MaintenanceWindowForm>,
 ) -> laravel::Result<Redirect> {
-    let window = maintenance_actions::update(maintenance_window, form.settings()?).await?;
+    let saved = maintenance_actions::update(maintenance_window, form.settings()?).await?;
 
-    logs::record(Event::MaintenanceUpdated).on(&window).await?;
+    saved.log(Event::MaintenanceCreated, Event::MaintenanceUpdated).await?;
+    let window = saved.into_inner();
     toast::success("maintenance_updated", &window.title)?;
 
     Ok(redirect!(index))
@@ -177,6 +183,7 @@ pub async fn destroy(maintenance_window: MaintenanceWindow) -> laravel::Result<R
 
 impl MaintenanceWindowForm {
     pub fn settings(self) -> laravel::Result<MaintenanceSettings> {
+        let identity = Identity::new(&self.key, &self.managed_by);
         let schedule = match (self.recurrence, self.starts_at, self.ends_at) {
             (Some(recurrence), _, _) => Schedule::Repeating(recurrence.recurrence()?),
             (None, Some(starts_at), Some(ends_at)) => Schedule::Once { starts_at, ends_at },
@@ -189,6 +196,7 @@ impl MaintenanceWindowForm {
             schedule,
             all_monitors: self.all_monitors,
             monitor_ids: self.monitor_ids,
+            identity,
         })
     }
 }

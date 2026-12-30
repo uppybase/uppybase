@@ -1,6 +1,9 @@
-use laravel::model::{create, update};
+use laravel::db;
+use laravel::model::{row, update};
+use laravel::prelude::*;
 use laravel::str::Uuid;
 
+use crate::actions::names;
 use crate::models::{Tag, TagColor};
 
 /// A tag as a person or API client names it. A name nobody used before creates the tag.
@@ -12,52 +15,65 @@ pub struct TagChoice {
     pub color: Option<TagColor>,
 }
 
-/// The ids of the chosen tags, matched by name regardless of case. A chosen color recolors the tag everywhere.
-pub async fn resolve(choices: Vec<TagChoice>) -> laravel::Result<Vec<Uuid>> {
-    let mut known = Tag::all().await?;
-    let mut ids = Vec::new();
+/// The tags that were chosen, and whether choosing them gave one another color.
+pub struct Chosen {
+    pub ids: Vec<Uuid>,
+    pub recolored: bool,
+}
 
-    for choice in choices {
-        let name = choice.name.trim();
-        let existing = known.iter_mut().find(|tag| is_same_name(&tag.name, name));
+/// The chosen tags, matched by name regardless of case. A chosen color recolors the tag everywhere.
+pub async fn resolve(choices: Vec<TagChoice>) -> laravel::Result<Chosen> {
+    db::transaction(async |_| {
+        let mut chosen: Vec<(Tag, Option<TagColor>)> = Vec::new();
 
-        let id = match existing {
-            Some(tag) => {
-                if let Some(color) = choice.color.filter(|color| *color != tag.color) {
-                    update!(tag { color }).await?;
-                }
+        for choice in choices.iter().filter(|choice| !choice.name.trim().is_empty()) {
+            let tag = Box::pin(find_or_create(&choice.name, choice.color)).await?;
 
-                tag.id
+            match chosen.iter_mut().find(|(known, _)| known.id == tag.id) {
+                Some((_, color)) => *color = choice.color.or(*color),
+                None => chosen.push((tag, choice.color)),
             }
-            None if name.is_empty() => continue,
-            None => {
-                let tag = create!(Tag {
-                    name,
-                    color: choice.color.unwrap_or_else(|| TagColor::for_name(name)),
-                })
-                .await?;
-                let id = tag.id;
-                known.push(tag);
-
-                id
-            }
-        };
-
-        if !ids.contains(&id) {
-            ids.push(id);
         }
+
+        let ids = chosen.iter().map(|(tag, _)| tag.id).collect();
+        let mut recolored = false;
+
+        // Always in the same order, so two who recolor the same tags never wait for each other...
+        chosen.sort_by_key(|(tag, _)| tag.id);
+
+        for (mut tag, color) in chosen {
+            if let Some(color) = color.filter(|color| *color != tag.color) {
+                update!(tag { color }).await?;
+                recolored = true;
+            }
+        }
+
+        Ok(Chosen { ids, recolored })
+    })
+    .await
+}
+
+async fn find_or_create(name: &str, color: Option<TagColor>) -> laravel::Result<Tag> {
+    if let Some(tag) = named(name).await? {
+        return Ok(tag);
     }
 
-    Ok(ids)
+    names::lock().await?;
+
+    if let Some(tag) = named(name).await? {
+        return Ok(tag);
+    }
+
+    let name = name.trim();
+    let color = color.unwrap_or_else(|| TagColor::for_name(name));
+    Tag::upsert(row!([Tag { name, color }]), [Tag::name], [Tag::name]).await?;
+
+    Tag::first_where(Tag::name.eq(name)).await?.or_abort(500)
 }
 
 /// The tag that already goes by this name, if any. Names are unique regardless of case.
 pub async fn named(name: &str) -> laravel::Result<Option<Tag>> {
-    let tags = Tag::all().await?;
+    let tags = Tag::query().order_by(Tag::id.asc()).get().await?;
 
-    Ok(tags.into_iter().find(|tag| is_same_name(&tag.name, name)))
-}
-
-fn is_same_name(a: &str, b: &str) -> bool {
-    a.trim().to_lowercase() == b.trim().to_lowercase()
+    Ok(names::find(tags, name, |tag| &tag.name))
 }

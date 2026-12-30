@@ -5,6 +5,7 @@ use laravel::{Application, inertia, model};
 use serde_json::json;
 
 use crate::actions::engine;
+use crate::actions::identity::KeyTaken;
 use crate::config::proxies::Proxies;
 use crate::http::middleware::{
     HandleInertiaRequests, encrypt_history, host_of, pass_on_after_a_move, read_job_output, serve_custom_domains,
@@ -68,6 +69,13 @@ pub fn configure() -> ApplicationBuilder {
                 "config_key",
                 "signing_secret",
             ]);
+
+            // The one that asked can go on with what has the key...
+            errors.render(|error: &KeyTaken, _request, status| {
+                let answer = json!({ "message": error.to_string(), "id": error.id });
+
+                Some((status, Json(answer)).into_response())
+            });
 
             // A wrong method is refused before any route matches, so an API client would otherwise get an HTML page.
             // Custom status page domains keep their plain 404s, which say nothing about what the app serves...

@@ -110,7 +110,7 @@ async fn a_window_can_be_created_updated_and_deleted(app: Application) -> larave
                 "duration_minutes": 60,
                 "timezone": "America/New_York",
             },
-            "monitor_ids": [api.id, "01a23667-f4a3-79b4-9c4d-36eaba60ccf6"],
+            "monitor_ids": [api.id],
         }))
         .await
         .assert_created()

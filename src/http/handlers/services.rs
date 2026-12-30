@@ -4,9 +4,11 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
+use laravel::validation::Sometimes;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::actions::identity::{Identity, Key};
 use crate::actions::logs::{self, Event, Subject};
 use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::page_mails;
@@ -15,8 +17,8 @@ use crate::actions::services::{
 };
 use crate::http::toast;
 use crate::models::{
-    AffectedService, DisplayStatus, Impact, Incident, LogEntry, Monitor, MonitorGroup, ProbeKind, ReportedStatus,
-    Requirement, RoleKind, Service, ServiceRole, ServiceStatus, User,
+    AffectedService, DisplayStatus, Impact, Incident, LogEntry, ManagedBy, Monitor, MonitorGroup, ProbeKind,
+    ReportedStatus, Requirement, RoleKind, Service, ServiceRole, ServiceStatus, User,
 };
 
 const ACTIVITY_LIMIT: u64 = 8;
@@ -36,6 +38,12 @@ pub struct ServiceForm {
     #[serde(default)]
     #[validate(max_items(50))]
     depends_on: Vec<DependencyForm>,
+    /// Omitted keeps the service as it is.
+    muted: Option<bool>,
+    /// What scripts and tools find it by. Omitted keeps it, `null` clears it.
+    #[validate(Key)]
+    key: Sometimes<Option<String>>,
+    managed_by: Sometimes<Option<ManagedBy>>,
 }
 
 #[laravel::input]
@@ -368,9 +376,10 @@ pub async fn edit(service: Service) -> laravel::Result<Page> {
 }
 
 pub async fn update(service: Service, Valid(form): Valid<ServiceForm>) -> laravel::Result<Redirect> {
-    let service = services::update(service, form.settings()).await?;
+    let saved = services::update(service, form.settings()).await?;
 
-    logs::record(Event::ServiceUpdated).on(&service).await?;
+    saved.log(Event::ServiceCreated, Event::ServiceUpdated).await?;
+    let service = saved.into_inner();
     toast::success("service_updated", &service.name)?;
 
     Ok(redirect!(show, &service))
@@ -389,6 +398,8 @@ pub async fn destroy(service: Service) -> laravel::Result<Redirect> {
 impl ServiceForm {
     pub fn settings(self) -> ServiceSettings {
         ServiceSettings {
+            identity: Identity::new(&self.key, &self.managed_by),
+            muted: self.muted,
             name: self.name,
             group: self.group,
             roles: self

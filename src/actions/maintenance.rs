@@ -1,8 +1,10 @@
-use laravel::model::{create, update};
+use laravel::db;
+use laravel::model::{SyncChanges, create, update};
 use laravel::str::Uuid;
 use laravel::time::{Span, Timestamp, ToSpan};
 use laravel::validation::invalid;
 
+use crate::actions::identity::{self, Identity, Saved};
 use crate::actions::status_pages;
 use crate::models::{MaintenanceWindow, Monitor, Occurrence, Recurrence};
 
@@ -14,6 +16,7 @@ pub struct MaintenanceSettings {
     pub all_monitors: bool,
     /// Ignored when the window covers all monitors.
     pub monitor_ids: Vec<Uuid>,
+    pub identity: Identity,
 }
 
 pub enum Schedule {
@@ -36,6 +39,21 @@ impl Schedule {
                 Some(first) => Ok((first, Some(recurrence.clone()))),
                 None => invalid!("recurrence.until" => "The series ends before its first occurrence."),
             },
+        }
+    }
+}
+
+impl Schedule {
+    /// Whether the window is already planned like this. Work that was finished early has a new end, but its plan is
+    /// still the old one: sent again, that plan does not start the work anew.
+    fn is_plan_of(&self, window: &MaintenanceWindow) -> bool {
+        match self {
+            Schedule::Once { starts_at, ends_at } => {
+                window.recurrence.is_none()
+                    && window.starts_at == *starts_at
+                    && (window.ends_at == *ends_at || window.is_past() && window.planned_ends_at == Some(*ends_at))
+            }
+            Schedule::Repeating(recurrence) => window.recurrence.as_ref() == Some(recurrence),
         }
     }
 }
@@ -82,6 +100,46 @@ impl Maintenance {
 }
 
 pub async fn create(settings: MaintenanceSettings) -> laravel::Result<MaintenanceWindow> {
+    let window = db::transaction(async |_| {
+        settings.identity.claim::<MaintenanceWindow>(None).await?;
+
+        Box::pin(insert(settings)).await
+    })
+    .await?;
+    status_pages::forget_all().await?;
+
+    Ok(window)
+}
+
+pub async fn update(
+    window: MaintenanceWindow,
+    settings: MaintenanceSettings,
+) -> laravel::Result<Saved<MaintenanceWindow>> {
+    let saved = db::transaction(async |_| Box::pin(change(window.id, settings)).await).await?;
+
+    show_changes(saved).await
+}
+
+/// Updates the window with this key, or creates it when there is none.
+pub async fn put(key: &str, settings: MaintenanceSettings) -> laravel::Result<Saved<MaintenanceWindow>> {
+    let saved = db::transaction(async |_| match identity::reserve::<MaintenanceWindow>(key).await? {
+        Some(id) => Box::pin(change(id, settings)).await,
+        None => Ok(Saved::Created(Box::pin(insert(settings)).await?)),
+    })
+    .await?;
+
+    show_changes(saved).await
+}
+
+async fn show_changes(saved: Saved<MaintenanceWindow>) -> laravel::Result<Saved<MaintenanceWindow>> {
+    if !saved.is_unchanged() {
+        status_pages::forget_all().await?;
+    }
+
+    Ok(saved)
+}
+
+async fn insert(settings: MaintenanceSettings) -> laravel::Result<MaintenanceWindow> {
     let monitor_ids = settings.covered_monitor_ids().await?;
     let (first, recurrence) = settings.schedule.first_occurrence()?;
 
@@ -92,38 +150,53 @@ pub async fn create(settings: MaintenanceSettings) -> laravel::Result<Maintenanc
         ends_at: first.ends_at,
         recurrence,
         all_monitors: settings.all_monitors,
+        key: settings.identity.key_or(None),
+        managed_by: settings.identity.managed_by_or(None),
     })
     .await?;
 
     window.monitors().sync(&monitor_ids).await?;
-    status_pages::forget_all().await?;
 
     Ok(window)
 }
 
-pub async fn update(
-    mut window: MaintenanceWindow,
-    settings: MaintenanceSettings,
-) -> laravel::Result<MaintenanceWindow> {
+async fn change(id: Uuid, settings: MaintenanceSettings) -> laravel::Result<Saved<MaintenanceWindow>> {
+    identity::hold::<MaintenanceWindow>(id).await?;
+    let mut window = MaintenanceWindow::find_or_fail(id).await?;
+    settings
+        .identity
+        .claim::<MaintenanceWindow>(window.key.as_ref())
+        .await?;
     let monitor_ids = settings.covered_monitor_ids().await?;
-    let (first, recurrence) = settings.schedule.first_occurrence()?;
+    let saved_at = window.updated_at;
+
+    if !settings.schedule.is_plan_of(&window) {
+        let (first, recurrence) = settings.schedule.first_occurrence()?;
+
+        update!(window {
+            starts_at: first.starts_at,
+            ends_at: first.ends_at,
+            recurrence,
+            // A changed schedule is a new plan, so what was finished under the old one no longer counts.
+            finished_at: None,
+            planned_ends_at: None,
+        })
+        .await?;
+    }
 
     update!(window {
         title: settings.title,
         description: settings.description,
-        starts_at: first.starts_at,
-        ends_at: first.ends_at,
-        recurrence,
         all_monitors: settings.all_monitors,
-        // A changed schedule is a new plan, so what was finished under the old one no longer counts.
-        finished_at: None,
+        key: settings.identity.key_or(window.key.as_ref()),
+        managed_by: settings.identity.managed_by_or(window.managed_by.as_ref()),
     })
     .await?;
 
-    window.monitors().sync(&monitor_ids).await?;
-    status_pages::forget_all().await?;
+    let changes = window.monitors().sync(&monitor_ids).await?;
+    let is_changed = window.updated_at != saved_at || changes != SyncChanges::default();
 
-    Ok(window)
+    Ok(Saved::updated(window, is_changed))
 }
 
 /// Ends the occurrence in progress now. One-off work is over for good; a repeating window comes back next time.
@@ -131,7 +204,15 @@ pub async fn finish(mut window: MaintenanceWindow) -> laravel::Result<Maintenanc
     let now = laravel::now().timestamp();
 
     match window.recurrence {
-        None => update!(window { ends_at: now }).await?,
+        None => {
+            let planned_ends_at = Some(window.ends_at);
+
+            update!(window {
+                ends_at: now,
+                planned_ends_at,
+            })
+            .await?
+        }
         Some(_) => update!(window { finished_at: Some(now) }).await?,
     }
 
