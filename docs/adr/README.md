@@ -48,3 +48,4 @@ A line marked **To confirm** holds a reason that was reconstructed from the code
 | [0026](0026-common-services-get-a-channel-the-rest-goes-through-apprise.md) | Common services get a channel of their own, the rest goes through Apprise | Accepted |
 | [0027](0027-every-email-is-in-one-log-with-optional-webhooks.md) | Every email is in one log, and a provider may report what became of it | Accepted |
 | [0028](0028-alert-email-keeps-trying-beside-the-backup-channel.md) | Alert email keeps trying beside the backup channel | Accepted |
+| [0029](0029-releases-come-from-main-and-are-tried-first.md) | Releases come from `main` and are tried before they are published | Accepted |
