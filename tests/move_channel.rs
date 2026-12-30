@@ -60,7 +60,7 @@ fn a_sealed_message_opens_only_with_the_same_code_and_unchanged() {
     assert!(!sealed.windows(7).any(|window| window == b"the key"));
 }
 
-// Sealed by 0.9.2. The two servers of a move can run different versions, so the format has to stay the same.
+// Sealed by 0.9.2. A server that was left can stay on an older version while it passes on what still reaches it.
 #[test]
 fn a_message_sealed_by_an_earlier_version_still_opens() {
     let keys = Keys::from_code("uppymove-a4dqobyha4dqobyha4dqobyha4dqobyha4dqobyha4dqobyha4dq").unwrap();
