@@ -43,7 +43,7 @@ export function MonitorChecklist({ monitors, selected, onChange }: Props) {
                 total={listed.length}
                 startsBelow={index > 0}
                 rowHeight={OPTION_HEIGHT}
-                rowsClassName="grid gap-1"
+                rowsClassName="grid grid-cols-1 gap-1"
             >
                 {(monitor) => (
                     <div role="listitem" key={monitor.id}>
@@ -71,7 +71,7 @@ export function MonitorChecklist({ monitors, selected, onChange }: Props) {
         const label = name ?? t('monitors.checklist.ungrouped');
 
         return (
-            <div key={name ?? ''} role="group" aria-label={label} className="grid gap-1">
+            <div key={name ?? ''} role="group" aria-label={label} className="grid grid-cols-1 gap-1">
                 <div className="flex items-center justify-between gap-3 px-2">
                     <span className="truncate text-xs font-medium tracking-wide text-subtle uppercase">{label}</span>
                     {name !== null && (
@@ -95,14 +95,14 @@ export function MonitorChecklist({ monitors, selected, onChange }: Props) {
     });
 
     if (!isLong) {
-        return <div className="grid gap-4">{lists}</div>;
+        return <div className="grid grid-cols-1 gap-4">{lists}</div>;
     }
 
     const ids = listed.map((monitor) => monitor.id);
     const isAllSelected = ids.every((id) => picked.has(id));
 
     return (
-        <div className="grid gap-2">
+        <div className="grid min-w-0 grid-cols-1 gap-2">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <SearchInput
                     label={t('monitors.checklist.search')}
@@ -124,7 +124,7 @@ export function MonitorChecklist({ monitors, selected, onChange }: Props) {
                     </span>
                 )}
             </div>
-            <div className="grid max-h-96 gap-4 overflow-y-auto rounded-md border p-1">
+            <div className="grid max-h-96 grid-cols-1 gap-4 overflow-y-auto rounded-md border p-1">
                 {listed.length === 0 ? (
                     <p className="px-2 py-2 text-sm text-muted-foreground">{t('monitors.noMatch')}</p>
                 ) : (

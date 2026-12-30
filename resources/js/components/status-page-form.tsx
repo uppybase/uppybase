@@ -141,7 +141,7 @@ export function StatusPageForm({ page, monitors, services, appHost, mailConfigur
                     />
                 )}
                 {placed.length > 1 && (
-                    <div className="grid gap-2">
+                    <div className="grid min-w-0 grid-cols-1 gap-2">
                         <div className="grid gap-1">
                             <Label>{t('statusPages.form.order')}</Label>
                             <p className="text-sm text-muted-foreground">{t('statusPages.form.orderHint')}</p>

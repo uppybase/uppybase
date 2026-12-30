@@ -362,7 +362,7 @@ function RoleCard({ index, role, kinds, monitors, errors, onChange, onRemove }: 
                 <p className="text-sm text-muted-foreground">{t(`services.impact.${role.impact}Hint`)}</p>
             </div>
 
-            <div className="grid gap-2">
+            <div className="grid min-w-0 grid-cols-1 gap-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-sm font-medium">
                         {t('services.form.monitors')}{' '}
@@ -390,7 +390,7 @@ function RoleCard({ index, role, kinds, monitors, errors, onChange, onRemove }: 
                             {t(monitors.length === 0 ? 'services.form.noMonitors' : 'services.form.noMatch')}
                         </p>
                     )}
-                    <WindowedList items={listed} rowHeight={OPTION_HEIGHT} rowsClassName="grid gap-1">
+                    <WindowedList items={listed} rowHeight={OPTION_HEIGHT} rowsClassName="grid grid-cols-1 gap-1">
                         {(monitor) => {
                             const member = members.get(monitor.id);
                             const isTaken = monitor.service !== null;
