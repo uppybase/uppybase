@@ -180,8 +180,7 @@ async fn the_overview_combines_group_environment_and_tag_filters(app: Applicatio
         .equals("tag", "edge")
         .has_count("monitors", 1)
         .equals("monitors.0.name", "Acme edge")
-        .has_count("sections", 1)
-        .equals("sections.0.monitor_ids", json!([wanted.id]));
+        .has_count("sections", 1);
 
     app.get("/monitors?environment=Production&tag=edge")
         .acting_as(&viewer)

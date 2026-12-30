@@ -450,15 +450,11 @@ async fn monitor_options(service_id: Option<Uuid>) -> laravel::Result<Vec<Value>
         .order_by(Monitor::id.asc())
         .get()
         .await?;
-    let services = services::all().await?;
+    let services = services::by_monitor().await?;
     let service_of = |monitor_id: Uuid| {
-        services.iter().find(|service| {
-            Some(service.id) != service_id
-                && service
-                    .roles
-                    .iter()
-                    .any(|role| role.members.iter().any(|member| member.monitor_id == monitor_id))
-        })
+        services
+            .get(&monitor_id)
+            .filter(|service| Some(service.id) != service_id)
     };
 
     Ok(monitors

@@ -184,12 +184,13 @@ async fn a_status_page_keeps_its_history_after_raw_results_are_pruned(app: Appli
     app.get("/status/acme")
         .await
         .assert_inertia()
-        .has_count("status.monitors.0.buckets", 90)
-        .equals("status.monitors.0.buckets.49.checks", 2)
-        .equals("status.monitors.0.buckets.49.failures", 1)
-        .equals("status.monitors.0.buckets.49.avg_response_ms", 100)
-        .equals("status.monitors.0.buckets.89.checks", 1)
-        .equals("status.monitors.0.buckets.89.max_response_ms", 200)
+        .equals(
+            "status.history_starts_at",
+            present.minus(89.days()).date().in_tz("UTC")?.timestamp().as_second(),
+        )
+        .has_count("status.monitors.0.days", 90)
+        .equals("status.monitors.0.days.49", json!([2, 1, 100]))
+        .equals("status.monitors.0.days.89", json!([1, 0, 200]))
         .equals("status.monitors.0.uptime", 1.0);
 
     Ok(())

@@ -13,8 +13,10 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { WithTooltip } from '@/components/ui/tooltip';
+import { WindowedList } from '@/components/windowed-list';
 import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
+import { matchesMonitor } from '@/lib/monitors';
 import { cn } from '@/lib/utils';
 import type { MonitorGroup } from '@/types';
 import type {
@@ -32,6 +34,8 @@ import type {
 const NAME_MAX_LENGTH = 64;
 /** A role's monitor list gets a filter once it is longer than this. */
 const FILTER_FROM = 8;
+/** What a monitor measures in a role's list, until it has been drawn. */
+const OPTION_HEIGHT = 36;
 
 interface Props {
     service: ServiceData;
@@ -281,7 +285,8 @@ function RoleCard({ index, role, kinds, monitors, errors, onChange, onRemove }: 
     const [query, setQuery] = useState('');
     const listed = [...monitors]
         .sort((a, b) => Number(leading.has(b.id)) - Number(leading.has(a.id)))
-        .filter((monitor) => monitor.name.toLowerCase().includes(query.trim().toLowerCase()));
+        .filter((monitor) => matchesMonitor(monitor, query));
+    const members = new Map(role.monitors.map((monitor) => [monitor.id, monitor]));
 
     function toggle(id: string, checked: boolean) {
         onChange({
@@ -376,57 +381,62 @@ function RoleCard({ index, role, kinds, monitors, errors, onChange, onRemove }: 
                         />
                     )}
                 </div>
-                <ul
+                <div
                     aria-invalid={Boolean(errors[`roles.${index}.monitors`])}
-                    className="grid max-h-64 gap-1 overflow-y-auto rounded-md border p-1"
+                    className="max-h-64 overflow-y-auto rounded-md border p-1"
                 >
-                    {monitors.length === 0 && (
-                        <li className="px-2 py-2 text-sm text-muted-foreground">{t('services.form.noMonitors')}</li>
+                    {listed.length === 0 && (
+                        <p className="px-2 py-2 text-sm text-muted-foreground">
+                            {t(monitors.length === 0 ? 'services.form.noMonitors' : 'services.form.noMatch')}
+                        </p>
                     )}
-                    {monitors.length > 0 && listed.length === 0 && (
-                        <li className="px-2 py-2 text-sm text-muted-foreground">{t('services.form.noMatch')}</li>
-                    )}
-                    {listed.map((monitor) => {
-                        const member = role.monitors.find((existing) => existing.id === monitor.id);
-                        const isTaken = monitor.service !== null;
+                    <WindowedList items={listed} rowHeight={OPTION_HEIGHT} rowsClassName="grid gap-1">
+                        {(monitor) => {
+                            const member = members.get(monitor.id);
+                            const isTaken = monitor.service !== null;
 
-                        return (
-                            <li key={monitor.id} className="flex items-center gap-2 rounded-md px-2 hover:bg-accent">
-                                <label
-                                    className={cn(
-                                        'flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2',
-                                        isTaken && 'cursor-not-allowed opacity-60',
-                                    )}
+                            return (
+                                <div
+                                    role="listitem"
+                                    key={monitor.id}
+                                    className="flex items-center gap-2 rounded-md px-2 hover:bg-accent"
                                 >
-                                    <Checkbox
-                                        checked={Boolean(member)}
-                                        disabled={isTaken}
-                                        onCheckedChange={(checked) => toggle(monitor.id, checked === true)}
-                                    />
-                                    <span className="truncate text-sm font-medium">{monitor.name}</span>
-                                    <span className="shrink-0 font-mono text-xs text-subtle">
-                                        {isTaken
-                                            ? t('services.form.inService', { name: monitor.service ?? '' })
-                                            : t(`monitors.kind.${monitor.kind}`)}
-                                    </span>
-                                </label>
-                                {member && count > 1 && (
-                                    <button
-                                        type="button"
-                                        aria-pressed={member.primary}
-                                        onClick={() => togglePrimary(monitor.id)}
+                                    <label
                                         className={cn(
-                                            'inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                                            member.primary && 'bg-brand-soft text-brand hover:text-brand',
+                                            'flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2',
+                                            isTaken && 'cursor-not-allowed opacity-60',
                                         )}
                                     >
-                                        <Star className="size-3" /> {t('services.form.primary')}
-                                    </button>
-                                )}
-                            </li>
-                        );
-                    })}
-                </ul>
+                                        <Checkbox
+                                            checked={Boolean(member)}
+                                            disabled={isTaken}
+                                            onCheckedChange={(checked) => toggle(monitor.id, checked === true)}
+                                        />
+                                        <span className="truncate text-sm font-medium">{monitor.name}</span>
+                                        <span className="shrink-0 font-mono text-xs text-subtle">
+                                            {isTaken
+                                                ? t('services.form.inService', { name: monitor.service ?? '' })
+                                                : t(`monitors.kind.${monitor.kind}`)}
+                                        </span>
+                                    </label>
+                                    {member && count > 1 && (
+                                        <button
+                                            type="button"
+                                            aria-pressed={member.primary}
+                                            onClick={() => togglePrimary(monitor.id)}
+                                            className={cn(
+                                                'inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                                                member.primary && 'bg-brand-soft text-brand hover:text-brand',
+                                            )}
+                                        >
+                                            <Star className="size-3" /> {t('services.form.primary')}
+                                        </button>
+                                    )}
+                                </div>
+                            );
+                        }}
+                    </WindowedList>
+                </div>
                 {errors[`roles.${index}.monitors`] ? (
                     <p className="text-sm text-destructive">{errors[`roles.${index}.monitors`]}</p>
                 ) : (

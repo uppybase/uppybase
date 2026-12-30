@@ -570,7 +570,13 @@
             "clearGroup": "Clear all",
             "selectGroupLabel": "Select every monitor in {name}",
             "clearGroupLabel": "Clear every monitor in {name}",
-            "ungrouped": "Ungrouped"
+            "ungrouped": "Ungrouped",
+            "search": "Search by name, group or tag",
+            "selected": "{count} of {total} selected",
+            "selectAll": "Select all {count}",
+            "clearAll": "Clear all {count}",
+            "selectMatches": "Select {count} matching",
+            "clearMatches": "Clear {count} matching"
         },
         "alerts": {
             "title": "Alerts",
@@ -2314,7 +2320,8 @@
             "title": "Needs attention",
             "none": "All monitors are up.",
             "down": "Down for {duration}",
-            "degraded": "Responding slowly"
+            "degraded": "Responding slowly",
+            "more": "{count} more"
         },
         "events": {
             "title": "Last 24 hours",

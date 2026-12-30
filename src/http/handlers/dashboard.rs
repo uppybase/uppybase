@@ -12,13 +12,15 @@ use crate::actions::engine;
 use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::notification_channels;
 use crate::actions::onboarding;
+use crate::actions::recent_history;
 use crate::actions::services;
-use crate::actions::uptime::{self, Bucket};
+use crate::actions::uptime;
 use crate::models::{DisplayStatus, Incident, Monitor, ServiceStatus, User};
 
-const DAY_BUCKET_SECONDS: i64 = 30 * 60;
-const DAY_BUCKETS: i64 = 48;
+const DAY_SECONDS: i64 = 24 * 60 * 60;
 const MONTH_DAYS: i64 = 30;
+/// A large outage can take hundreds of monitors down; the counts tell how many, and the overview lists them all.
+const ATTENTION: usize = 50;
 const RECENT_EVENTS: usize = 10;
 const MAINTENANCE_AHEAD: usize = 3;
 
@@ -82,7 +84,6 @@ pub async fn show(
     }
 
     let monitors = Monitor::query().order_by(Monitor::name.asc()).get().await?;
-    let ids: Vec<Uuid> = monitors.iter().map(|monitor| monitor.id).collect();
     let current = maintenance::current().await?;
     let statuses: Vec<DisplayStatus> = monitors
         .iter()
@@ -102,10 +103,16 @@ pub async fn show(
         .filter_map(|incident| Some((incident.monitor_id?, incident)))
         .collect();
 
-    let attention: Vec<Attention> = monitors
+    let mut alarming: Vec<(&Monitor, &DisplayStatus)> = monitors
         .iter()
         .zip(&statuses)
         .filter(|(_, status)| matches!(status, DisplayStatus::Down | DisplayStatus::Degraded))
+        .collect();
+    alarming.sort_by_key(|(_, status)| std::cmp::Reverse(**status));
+
+    let attention: Vec<Attention> = alarming
+        .into_iter()
+        .take(ATTENTION)
         .map(|(monitor, status)| Attention {
             id: monitor.id,
             name: monitor.name.clone(),
@@ -118,24 +125,20 @@ pub async fn show(
         })
         .collect();
 
-    let day = uptime::history(&ids, DAY_BUCKET_SECONDS, DAY_BUCKETS).await?;
-    let month = uptime::daily_history(&ids, MONTH_DAYS).await?;
-    let all_day: Vec<Bucket> = day.values().flatten().cloned().collect();
+    let events = recent_events(&monitors).await?;
+    let total = monitors.len();
 
     Ok(inertia::render(
         "dashboard/Show",
         props! {
             engine => engine::health().await?,
             onboarding => onboarding::progress(&user).await?,
-            total => monitors.len(),
+            total,
             counts,
             attention,
-            uptime => json!({
-                "day": average_uptime(&monitors, &day).await?,
-                "month": average_uptime(&monitors, &month).await?,
-            }),
-            avgResponseMs => uptime::totals(&all_day).avg_response_ms,
-            events => recent_events(&monitors).await?,
+            uptime => inertia::lazy(async move || average_uptime(&monitors).await),
+            avgResponseMs => inertia::defer(average_response),
+            events,
             maintenance => maintenance_ahead().await?,
             channelsWithoutBackup => channels_without_backup(&user).await?,
             services => services_needing_attention(&current).await?,
@@ -157,21 +160,22 @@ async fn channels_without_backup(user: &User) -> laravel::Result<Vec<Value>> {
         .collect())
 }
 
-/// The mean of every monitor's uptime over its buckets, leaving out monitors without checks there.
-async fn average_uptime(monitors: &[Monitor], history: &HashMap<Uuid, Vec<Bucket>>) -> laravel::Result<Option<f64>> {
-    let ids: Vec<Uuid> = monitors.iter().map(|monitor| monitor.id).collect();
-    let downtime = uptime::downtime(&ids, uptime::starts_at(history)).await?;
+/// The mean uptime of all monitors over the last day and the last 30, leaving out those without a check in them.
+async fn average_uptime(monitors: &[Monitor]) -> laravel::Result<Value> {
+    let today = laravel::now().timestamp().as_second().div_euclid(DAY_SECONDS);
+    let month_starts_at = (today - MONTH_DAYS + 1) * DAY_SECONDS;
 
-    let shares: Vec<f64> = monitors
-        .iter()
-        .filter_map(|monitor| {
-            let buckets = history.get(&monitor.id)?;
+    Ok(json!({
+        "day": uptime::average(monitors, recent_history::starts_at()).await?,
+        "month": uptime::average(monitors, month_starts_at).await?,
+    }))
+}
 
-            uptime::share(monitor, buckets, downtime.get(&monitor.id).copied().unwrap_or(0))
-        })
-        .collect();
+/// The average response time of every passing check in the last day.
+async fn average_response() -> laravel::Result<Option<i64>> {
+    let history = recent_history::all().await?;
 
-    Ok((!shares.is_empty()).then(|| shares.iter().sum::<f64>() / shares.len() as f64))
+    Ok(uptime::totals(history.values().flatten()).avg_response_ms)
 }
 
 async fn recent_events(monitors: &[Monitor]) -> laravel::Result<Vec<Event>> {

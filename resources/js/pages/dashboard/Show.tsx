@@ -10,11 +10,13 @@ import { ServiceStatusLabel } from '@/components/service-status';
 import { StatusDot, statusLabel, type DisplayStatus } from '@/components/status-dot';
 import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
+import { useKept } from '@/hooks/use-kept';
 import { useLive } from '@/hooks/use-live';
 import { AppLayout } from '@/layouts/app-layout';
 import { formatDateTime, formatDuration, formatSpan, formatUptime } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import type { ServiceStatus } from '@/types/services';
 
 /** A monitor that is down or slow, with the incident open on it, if any. */
 interface Attention {
@@ -35,8 +37,6 @@ interface Event {
     at: string;
     cause: string | null;
 }
-import type { ServiceStatus } from '@/types/services';
-
 interface MaintenanceAhead {
     id: string;
     title: string;
@@ -53,9 +53,11 @@ interface Props {
     onboarding: Onboarding | null;
     total: number;
     counts: Partial<Record<DisplayStatus, number>>;
+    /** The most alarming monitors; the counts tell how many there are in all. */
     attention: Attention[];
     uptime: { day: number | null; month: number | null };
-    avgResponseMs: number | null;
+    /** Follows right after the page itself. */
+    avgResponseMs?: number | null;
     events: Event[];
     maintenance: MaintenanceAhead[];
     /** Email channels whose alerts have nowhere else to go when mail fails. Admins only. */
@@ -85,13 +87,14 @@ export default function Show({
         'total',
         'counts',
         'attention',
-        'uptime',
-        'avgResponseMs',
         'events',
         'maintenance',
         'channelsWithoutBackup',
         'services',
     ]);
+    // Figures over a day and a month barely move, so they are asked for less often.
+    useLive(['uptime', 'avgResponseMs'], 60_000);
+    const response = useKept(avgResponseMs) ?? null;
     const isAdmin = useIsAdmin();
 
     return (
@@ -149,10 +152,10 @@ export default function Show({
                             value={formatUptime(uptime.month)}
                             href="/incidents?period=30d"
                         />
-                        <Stat label={t('dashboard.stats.response')} value={formatDuration(avgResponseMs)} />
+                        <Stat label={t('dashboard.stats.response')} value={formatDuration(response)} />
                     </dl>
 
-                    <NeedsAttention attention={attention} />
+                    <NeedsAttention attention={attention} counts={counts} />
 
                     {services.length > 0 && (
                         <section aria-labelledby="services" className="mt-6 rounded-xl border bg-card">
@@ -276,7 +279,9 @@ function Panel({ title, action, children }: { title: string; action?: ReactNode;
     );
 }
 
-function NeedsAttention({ attention }: { attention: Attention[] }) {
+function NeedsAttention({ attention, counts }: Pick<Props, 'attention' | 'counts'>) {
+    const more = (counts.down ?? 0) + (counts.degraded ?? 0) - attention.length;
+
     if (attention.length === 0) {
         return (
             <div className="mt-6 flex items-center gap-3 rounded-xl border border-status-up/30 bg-status-up/10 px-5 py-4 text-sm">
@@ -335,6 +340,14 @@ function NeedsAttention({ attention }: { attention: Attention[] }) {
                     </li>
                 ))}
             </ul>
+            {more > 0 && (
+                <Link
+                    href="/monitors?status=down"
+                    className="block border-t px-5 py-3 text-sm font-medium text-brand hover:underline"
+                >
+                    {t('dashboard.attention.more', { count: more })}
+                </Link>
+            )}
         </section>
     );
 }

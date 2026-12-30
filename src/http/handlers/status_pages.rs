@@ -243,7 +243,7 @@ async fn service_options() -> laravel::Result<Vec<Value>> {
 
 pub async fn monitor_options() -> laravel::Result<Vec<Value>> {
     let monitors = Monitor::query()
-        .with(Monitor::group)
+        .with((Monitor::group, Monitor::tags))
         .order_by(Monitor::name.asc())
         .order_by(Monitor::id.asc())
         .get()
@@ -257,6 +257,7 @@ pub async fn monitor_options() -> laravel::Result<Vec<Value>> {
                 "name": monitor.name,
                 "kind": monitor.probe.kind(),
                 "group": monitor.group.as_ref().map(|group| &group.name),
+                "tags": monitor.tags.iter().map(|tag| &tag.name).collect::<Vec<_>>(),
             })
         })
         .collect())

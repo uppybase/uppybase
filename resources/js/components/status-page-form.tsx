@@ -11,6 +11,7 @@ import { SubscriptionsField } from '@/components/subscriptions-field';
 import { TextAreaField } from '@/components/text-area-field';
 import { Button } from '@/components/ui/button';
 import { WithTooltip } from '@/components/ui/tooltip';
+import { WindowedList } from '@/components/windowed-list';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { keepErrorsInView } from '@/lib/form';
@@ -18,6 +19,9 @@ import { t } from '@/lib/i18n';
 import type { MonitorOption, PageServiceOption, PageTheme, StatusPageFormData } from '@/types';
 
 const themes = ['auto', 'light', 'dark'] as const;
+
+/** What a monitor measures in the list that orders them, until it has been drawn. */
+const PLACED_HEIGHT = 45;
 
 interface Props {
     page: StatusPageFormData;
@@ -56,7 +60,8 @@ export function StatusPageForm({ page, monitors, services, appHost, mailConfigur
         form.setData('monitor_ids', ids);
     }
 
-    const placed = data.monitor_ids.flatMap((id) => monitors.find((monitor) => monitor.id === id) ?? []);
+    const known = new Map(monitors.map((monitor) => [monitor.id, monitor]));
+    const placed = data.monitor_ids.flatMap((id) => known.get(id) ?? []).map((monitor, index) => ({ monitor, index }));
 
     function rename(name: string) {
         // The address follows the name until someone edits it by hand; existing pages keep theirs.
@@ -141,9 +146,18 @@ export function StatusPageForm({ page, monitors, services, appHost, mailConfigur
                             <Label>{t('statusPages.form.order')}</Label>
                             <p className="text-sm text-muted-foreground">{t('statusPages.form.orderHint')}</p>
                         </div>
-                        <ol className="divide-y rounded-lg border bg-background">
-                            {placed.map((monitor, index) => (
-                                <li key={monitor.id} className="flex items-center gap-3 py-1.5 pr-1.5 pl-3">
+                        <WindowedList
+                            items={placed}
+                            rowHeight={PLACED_HEIGHT}
+                            className="rounded-lg border bg-background"
+                            rowsClassName="divide-y"
+                        >
+                            {({ monitor, index }) => (
+                                <div
+                                    role="listitem"
+                                    key={monitor.id}
+                                    className="flex items-center gap-3 py-1.5 pr-1.5 pl-3"
+                                >
                                     <span className="w-5 font-mono text-xs text-subtle tabular-nums">{index + 1}</span>
                                     <span className="truncate text-sm font-medium">{monitor.name}</span>
                                     {monitor.group && (
@@ -175,9 +189,9 @@ export function StatusPageForm({ page, monitors, services, appHost, mailConfigur
                                             </Button>
                                         </WithTooltip>
                                     </span>
-                                </li>
-                            ))}
-                        </ol>
+                                </div>
+                            )}
+                        </WindowedList>
                     </div>
                 )}
             </Section>

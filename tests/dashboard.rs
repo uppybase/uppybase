@@ -1,4 +1,4 @@
-use app::models::{Incident, MaintenanceWindow, Monitor, MonitorStatus, User};
+use app::models::{CheckResult, Incident, MaintenanceWindow, Monitor, MonitorStatus, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -142,6 +142,59 @@ async fn an_incident_that_is_not_about_one_monitor_leaves_the_monitors_on_the_da
         .has_count("events", 0)
         .has_count("attention", 1)
         .equals("attention.0.incident", json!(null));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_dashboard_averages_uptime_and_response_times(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let now = laravel::now();
+    let viewer = User::factory().viewer().create().await?;
+    let created_at = now.minus(60.days());
+    let api = create!(Monitor::factory() { created_at: created_at.clone(), last_checked_at: now.clone() }).await?;
+    // Last checked within the month but not in the last day, so it counts for the month only.
+    create!(Monitor::factory() { created_at: created_at.clone(), last_checked_at: now.minus(3.days()) }).await?;
+    // Never checked, so it says nothing about uptime.
+    create!(Monitor::factory() { created_at }).await?;
+    create!(CheckResult::factory() { monitor: &api, response_time_ms: 100, checked_at: now.minus(2.hours()) }).await?;
+    create!(CheckResult::factory() { monitor: &api, response_time_ms: 300, checked_at: now.minus(1.hour()) }).await?;
+    create!(Incident {
+        monitor_id: api.id,
+        started_at: now.minus(12.hours())
+    })
+    .await?;
+
+    app.get("/")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        // The day starts on a half-hour, so it is a little shorter than 24 hours.
+        .satisfies("uptime.day", |uptime: f64| (0.48..=0.5).contains(&uptime))
+        .satisfies("uptime.month", |uptime: f64| (0.99..0.993).contains(&uptime))
+        .missing("avgResponseMs")
+        .load_deferred_props()
+        .await
+        .equals("avgResponseMs", 200);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_large_outage_names_the_most_alarming_monitors_only(app: Application) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    create!(Monitor::factory() { name: "A slow one", status: MonitorStatus::Up, degraded: true }).await?;
+    for number in 0..51 {
+        create!(Monitor::factory() { name: format!("Site {number:02}"), status: MonitorStatus::Down }).await?;
+    }
+
+    app.get("/")
+        .acting_as(&viewer)
+        .await
+        .assert_inertia()
+        .equals("counts.down", 51)
+        .has_count("attention", 50)
+        .equals("attention.0.name", "Site 00");
 
     Ok(())
 }
