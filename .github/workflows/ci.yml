@@ -2,14 +2,15 @@ name: CI
 
 on:
     push:
-        branches: [main, master, 0.x]
+        branches: [main, 'release/**']
     pull_request:
 
 permissions:
     contents: read
 
 concurrency:
-    group: ${{ github.workflow }}-${{ github.ref }}
+    # Every commit on main gets a run of its own: a release only goes out from a commit that passed.
+    group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -50,10 +51,31 @@ jobs:
                   cache-on-failure: true
 
             - name: Lint
-              run: cargo clippy --all-targets -- -D warnings
+              run: cargo clippy --locked --all-targets -- -D warnings
 
             - name: Test
-              run: cargo test
+              run: cargo test --locked
+
+    minimum-rust:
+        name: Oldest supported Rust
+        runs-on: ubuntu-latest
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Install the Rust version Cargo.toml promises
+              run: |
+                  version="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+                  rustup toolchain install "$version" --profile minimal
+                  rustup default "$version"
+
+            - uses: Swatinem/rust-cache@v2
+
+            - name: Check
+              run: cargo check --locked
 
     frontend:
         name: Frontend
@@ -63,7 +85,7 @@ jobs:
 
             - uses: actions/setup-node@v7
               with:
-                  node-version: 24
+                  node-version-file: .nvmrc
                   cache: npm
 
             - name: Install dependencies
@@ -77,3 +99,68 @@ jobs:
 
             - name: Build assets
               run: npm run build
+
+    scripts:
+        name: Workflows and scripts
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Lint the workflows
+              run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+
+            - name: Lint the shell scripts
+              run: shellcheck install.sh .github/scripts/*.sh
+
+    changes:
+        name: Changes
+        runs-on: ubuntu-latest
+        outputs:
+            image: ${{ steps.image.outputs.changed }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
+            # Building the image takes about ten minutes, so a pull request only does it for changes the
+            # other jobs cannot judge. On main it always runs.
+            - name: See whether the image has to be tried
+              id: image
+              env:
+                  BASE: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  changed=true
+                  if [ -n "$BASE" ] && git diff --quiet "$BASE...HEAD" -- \
+                      Dockerfile .dockerignore compose.yaml install.sh .cargo build.rs Cargo.toml Cargo.lock \
+                      package.json package-lock.json vite.config.ts database/migrations \
+                      .github/scripts .github/workflows; then
+                      changed=false
+                  fi
+                  echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+    image:
+        name: Install and upgrade
+        needs: changes
+        if: needs.changes.outputs.image == 'true'
+        runs-on: ubuntu-latest
+        services:
+            # The installer pulls its image, so it needs a registry to pull from.
+            registry:
+                image: registry:3
+                ports:
+                    - 5000:5000
+        env:
+            IMAGE: localhost:5000/uppybase:ci
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+
+            - name: Build the image
+              run: docker build -t "$IMAGE" . && docker push "$IMAGE"
+
+            - name: Try a new installation
+              run: .github/scripts/try-install.sh "$IMAGE"
+
+            - name: Try an upgrade of the last release
+              run: .github/scripts/try-install.sh "$IMAGE" "$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*')"
