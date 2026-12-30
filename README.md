@@ -67,7 +67,7 @@ Alerts are still per monitor.
 
 - **Public pages** with the current state and 90 days of history for each monitor.
 - **Services on a page**: show "Webshop" as one line, under a public name if you like. What is inside stays hidden, except the roles you choose to show.
-- **Announcements** for an outage or planned work.
+- **Announcements** for an outage or planned work. When it concerns many pages, write one, pick the pages by hand or by the tag, group or environment of what they show, and later change or resolve it on all of them together. Visitors of a page never see that others got it too.
 - **Subscribers**: visitors follow a page by RSS, or by email when you turn that on. They get the announcements and incident updates you choose to email, and outages automatically if you want that for the page.
 - **Your own look**: a logo, a theme and a footer text.
 - **Your own domain**, such as `status.example.com`.
@@ -156,20 +156,17 @@ Checks mostly wait for an answer, so the worker runs several side by side. When 
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `WORKER_CONCURRENCY` | `8` | How many checks run side by side. Read by `compose.yaml`; without Docker, pass `--concurrency` to `queue:work`. |
+| `WORKER_CONCURRENCY` | `128` | How many checks run side by side. Read by `compose.yaml`; without Docker, pass `--concurrency` to `queue:work`. |
 | `ALERT_WORKER_CONCURRENCY` | `4` | How many jobs about alerts run side by side, on top of the checks. |
-| `DB_MAX_CONNECTIONS` | `10` | The most database connections each process opens. |
+| `DB_MAX_CONNECTIONS` | `20` | The most database connections each process opens. Without Docker the default is 10. |
 
-The defaults suit an installation with up to a few hundred monitors. For around 1000 on a small server, start with this in `.env` and run `docker compose up -d`:
+A check that waits holds no database connection and little memory, so many places cost little. What matters is how many sites can hang at once: with 300 of 1000 sites that stopped answering, a timeout of 10 seconds and a check every minute, 32 places were not enough. Checks ran more than a minute late, and it took over six minutes until all 300 were marked down. With 128 places nothing ran late and all 300 were down in under two and a half. With 4000 sites, of which 400 hung, 128 was still enough, and 512 hardly helped. This was measured on a fast laptop with made-up sites on the same machine, not on a small server, so take it as a comparison, not as a promise for your server.
 
-```ini
-WORKER_CONCURRENCY=32
-DB_MAX_CONNECTIONS=20
-```
+If checks run late, raise `WORKER_CONCURRENCY` first. An older `compose.yaml` runs 8 checks side by side unless `.env` says otherwise; re-run the install command, or set `WORKER_CONCURRENCY=128` yourself. Each check can use two network connections at once, so without Docker the worker needs a limit on open files (`ulimit -n`) well above twice that number.
 
-These are starting points, not measured limits. If checks still run late, raise `WORKER_CONCURRENCY` first. Four processes use the database: the web app, the worker, its process for alerts and the scheduler. Keep four times `DB_MAX_CONNECTIONS` below the 100 connections PostgreSQL allows by default, with some room for backups and migrations.
+Four processes use the database: the web app, the worker, its process for alerts and the scheduler. Keep four times `DB_MAX_CONNECTIONS` below the 100 connections PostgreSQL allows by default, with some room for backups and migrations.
 
-The scheduler and the worker have to share one cache, or a monitor can be queued twice. `compose.yaml` uses Redis for it; without Docker, set `CACHE_STORE` to `redis` or `database`.
+The scheduler and the worker have to share one cache. With `CACHE_STORE=memory`, the default when nothing is set, they do not: monitors are then checked only once every 15 minutes, and the scheduler and the worker log an error when they start. `compose.yaml` uses Redis for it; without Docker, set `CACHE_STORE` to `redis` or `database`.
 
 ### Custom status page domains
 
@@ -206,7 +203,15 @@ These emails go through a queue of their own, `subscribers`, so a long list neve
 
 ### Upgrading
 
-Re-run the install command. It pulls the image and brings `compose.yaml` to the same version, or keeps both at the version you set in `.env`. When the release notes do not ask for a new `compose.yaml`, this from the install directory is enough:
+Re-run the install command. It pulls the image and brings `compose.yaml` to the same version, or keeps both at the version you set in `.env`. Before anything changes it saves the database in `backups/` in the install directory, where the last three stay. Afterwards it checks that the web interface, the worker and the scheduler run, and if not it shows how to go back to the version you had.
+
+To go to one version and stay there, name it. `--version latest` follows the newest release again, and `--no-backup` skips the backup:
+
+```shell
+curl -fsSL https://raw.githubusercontent.com/uppybase/uppybase/main/install.sh | sh -s -- --version 1.2.3
+```
+
+By hand, when the release notes do not ask for a new `compose.yaml`, this from the install directory is enough. It makes no backup:
 
 ```shell
 docker compose pull
@@ -215,17 +220,33 @@ docker compose up -d
 
 Migrations run automatically on start.
 
+A `compose.yaml` that stays behind also keeps its old number of checks side by side: 8, where a new one has 128. Set `WORKER_CONCURRENCY=128` in `.env` to have the same without replacing the file. A number you set yourself always stays.
+
 Every release is published as `ghcr.io/uppybase/uppybase:<version>`, such as `:1.2.3`, with `:1.2` following the newest patch release and `:latest` the newest release. To stay on one version, set it in `.env` and run `docker compose up -d`:
 
 ```ini
 UPPYBASE_IMAGE=ghcr.io/uppybase/uppybase:1.2.3
 ```
 
+`:edge` is the newest commit on `main` that passed the tests. Use it to try what is coming, not for a server you depend on.
+
 Going back to an older version works the same way, as long as the newer one didn't change the database: migrations only run forward, so restore a [backup](#backups) from before the upgrade otherwise.
+
+### Trying a version first
+
+With Docker on your own computer you can look at any version before you upgrade, release candidates included, without touching a server:
+
+```shell
+curl -fsSL https://raw.githubusercontent.com/uppybase/uppybase/main/try.sh | sh -s -- 1.3.0-rc.1
+```
+
+It runs with example data at `http://localhost:8787`, which only your own computer can open. To see whether a version can handle your own data, download a [backup](#backups) and add `--backup uppybase.dump`. The script asks for your recovery key and shows a copy that checks nothing and sends nothing. The copy and the key stay on your computer until you run the script with `--remove`.
+
+What you find is welcome as an [issue](https://github.com/uppybase/uppybase/issues). Leave out addresses, keys and names from your own installation.
 
 ### Running without Docker
 
-Each [release](https://github.com/uppybase/uppybase/releases) also has Linux builds for x86_64 and aarch64, with a `checksums.txt` to verify them. An archive holds the `uppybase` binary and the `public/`, `resources/views/` and `storage/` directories it reads, so start it from the extracted directory. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12) and the system's time zone data, the `tzdata` package, which minimal container images leave out. You bring PostgreSQL and its client tools for [backups](#without-docker), Redis if your `.env` uses it for the queue, cache or sessions, a `.env` based on the included `.env.example`, and a process manager such as systemd that keeps three processes running: `./uppybase`, `./uppybase queue:work --queue=default,subscribers --concurrency=8` and `./uppybase schedule:work`. The worker starts the process for alerts itself. Run `./uppybase migrate --force` on every upgrade before starting them.
+Each [release](https://github.com/uppybase/uppybase/releases) also has Linux builds for x86_64 and aarch64, with a `checksums.txt` to verify them. An archive holds the `uppybase` binary and the `public/`, `resources/views/` and `storage/` directories it reads, so start it from the extracted directory. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12) and the system's time zone data, the `tzdata` package, which minimal container images leave out. You bring PostgreSQL and its client tools for [backups](#without-docker), Redis if your `.env` uses it for the queue, cache or sessions, a `.env` based on the included `.env.example`, and a process manager such as systemd that keeps three processes running: `./uppybase`, `./uppybase queue:work --queue=default,subscribers --concurrency=128` and `./uppybase schedule:work`. The worker starts the process for alerts itself and has to keep running: with `--stop-when-empty`, from cron for example, alerts can stay behind. When you stop it, give it two minutes to finish (`TimeoutStopSec=120` and `KillMode=mixed` in systemd). Run `./uppybase migrate --force` on every upgrade before starting them.
 
 ### Backups
 

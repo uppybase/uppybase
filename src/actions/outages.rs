@@ -112,7 +112,7 @@ pub async fn summary(
     Ok(Outage {
         down: all.down,
         groups,
-        status_pages: affected_pages(services, maintenance).await?,
+        status_pages: affected_pages(services, maintenance).await?.len(),
         shared,
     })
 }
@@ -178,7 +178,8 @@ async fn name_of(kind: TraitKind, id: Uuid, services: &Overview) -> laravel::Res
     })
 }
 
-async fn affected_pages(services: &Overview, maintenance: &Maintenance) -> laravel::Result<usize> {
+/// The published status pages that show an outage.
+pub async fn affected_pages(services: &Overview, maintenance: &Maintenance) -> laravel::Result<Vec<StatusPage>> {
     let pages = StatusPage::query()
         .with((StatusPage::monitors, StatusPage::services))
         .filter(StatusPage::published.eq(true))
@@ -186,8 +187,10 @@ async fn affected_pages(services: &Overview, maintenance: &Maintenance) -> larav
         .await?;
     let overalls = status_pages::overalls(&pages, &services.services, &services.links, maintenance);
 
-    Ok(overalls
-        .iter()
-        .filter(|overall| matches!(overall, Overall::PartialOutage | Overall::MajorOutage))
-        .count())
+    Ok(pages
+        .into_iter()
+        .zip(overalls)
+        .filter(|(_, overall)| matches!(overall, Overall::PartialOutage | Overall::MajorOutage))
+        .map(|(page, _)| page)
+        .collect())
 }

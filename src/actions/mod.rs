@@ -47,6 +47,7 @@ pub mod retention;
 pub mod rollups;
 pub mod service_incidents;
 pub mod services;
+pub mod shared_announcements;
 pub mod status_pages;
 pub mod tags;
 pub mod takeover;

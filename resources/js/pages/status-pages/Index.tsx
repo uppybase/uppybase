@@ -1,7 +1,7 @@
 import { ManagedByBadge } from '@/components/managed-by';
 import { EmptyState } from '@/components/empty-state';
 import { Head, Link } from '@inertiajs/react';
-import { ExternalLink, Globe, PanelTop, Plus } from 'lucide-react';
+import { ExternalLink, Globe, Megaphone, PanelTop, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { NoMatch } from '@/components/no-match';
@@ -51,11 +51,20 @@ export default function Index({ pages }: { pages: StatusPageSummary[] }) {
                     <h1 className="text-2xl font-semibold tracking-tight">{t('statusPages.title')}</h1>
                     <p className="mt-1 text-sm text-muted-foreground">{t('statusPages.description')}</p>
                 </div>
-                <Button asChild size="sm">
-                    <Link href="/status-pages/create">
-                        <Plus /> {t('statusPages.new')}
-                    </Link>
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    {pages.length > 1 && (
+                        <Button asChild size="sm" variant="outline">
+                            <Link href="/announcements">
+                                <Megaphone /> {t('statusPages.announceMany')}
+                            </Link>
+                        </Button>
+                    )}
+                    <Button asChild size="sm">
+                        <Link href="/status-pages/create">
+                            <Plus /> {t('statusPages.new')}
+                        </Link>
+                    </Button>
+                </div>
             </div>
 
             {pages.length > SEARCH_FROM && (

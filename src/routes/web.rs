@@ -19,9 +19,10 @@ use crate::http::handlers::{
     profile, public_page_subscribers, public_status_pages, recovery_codes, security, server_move_arrivals,
     server_move_closures, server_move_copies, server_move_rehearsals, server_move_takeovers, server_moves,
     service_checks, service_incidents, service_mutes, service_pauses, services, sessions, settings, setup,
-    setup_backups, setup_mail, setup_moves, status_page_badges, status_page_feeds, status_page_monitor_badges,
-    status_pages, subscription_cancellations, subscription_confirmations, subscriptions, tags, two_factor,
-    two_factor_challenges, two_factor_confirmations, user_two_factor, users,
+    setup_backups, setup_mail, setup_moves, shared_announcement_previews, shared_announcement_resolutions,
+    shared_announcements, status_page_badges, status_page_feeds, status_page_monitor_badges, status_pages,
+    subscription_cancellations, subscription_confirmations, subscriptions, tags, two_factor, two_factor_challenges,
+    two_factor_confirmations, user_two_factor, users,
 };
 use crate::http::middleware::{identify_user, require_admin};
 
@@ -257,6 +258,22 @@ fn admin_routes(route: &mut Router) {
     route.delete(
         "/status-pages/{status_page}/announcements/{announcement}",
         announcements::destroy,
+    );
+
+    route.get("/announcements", shared_announcements::index);
+    route.get("/announcements/create", shared_announcements::create);
+    route.post("/announcements", shared_announcements::store);
+    route.post("/announcements/preview", shared_announcement_previews::store);
+    route.get("/announcements/{shared_announcement}", shared_announcements::show);
+    route.put("/announcements/{shared_announcement}", shared_announcements::update);
+    route.delete("/announcements/{shared_announcement}", shared_announcements::destroy);
+    route.post(
+        "/announcements/{shared_announcement}/resolution",
+        shared_announcement_resolutions::store,
+    );
+    route.delete(
+        "/announcements/{shared_announcement}/resolution",
+        shared_announcement_resolutions::destroy,
     );
 
     route.get("/maintenance/create", maintenance_windows::create);

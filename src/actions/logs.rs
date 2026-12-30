@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::models::{
     ActorKind, Announcement, ApiKey, Flow, Invitation, LogCategory, LogEntry, LogLevel, MaintenanceWindow, Monitor,
-    MonitorEnvironment, MonitorGroup, NotificationChannel, Service, StatusPage, Tag, User,
+    MonitorEnvironment, MonitorGroup, NotificationChannel, Service, SharedAnnouncement, StatusPage, Tag, User,
 };
 
 const ACTOR: &str = "log_actor";
@@ -141,6 +141,11 @@ events! {
     AnnouncementCreated => "announcement.created", Change, Info;
     AnnouncementUpdated => "announcement.updated", Change, Info;
     AnnouncementDeleted => "announcement.deleted", Change, Warning;
+    SharedAnnouncementCreated => "shared_announcement.created", Change, Info;
+    SharedAnnouncementUpdated => "shared_announcement.updated", Change, Info;
+    SharedAnnouncementResolved => "shared_announcement.resolved", Change, Info;
+    SharedAnnouncementReopened => "shared_announcement.reopened", Change, Info;
+    SharedAnnouncementDeleted => "shared_announcement.deleted", Change, Warning;
     ChannelCreated => "channel.created", Change, Info;
     ChannelUpdated => "channel.updated", Change, Info;
     ChannelDeleted => "channel.deleted", Change, Warning;
@@ -310,6 +315,7 @@ subjects! {
     Tag => "tag", name;
     StatusPage => "status_page", name;
     Announcement => "announcement", title;
+    SharedAnnouncement => "shared_announcement", title;
     NotificationChannel => "channel", name;
     MaintenanceWindow => "maintenance", title;
     User => "user", name;

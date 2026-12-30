@@ -12,6 +12,10 @@ use crate::config::workers::Workers;
 /// The queue of everything between noticing trouble and telling of it. The jobs name it themselves, in `#[job]`.
 pub const QUEUE: &str = "alerts";
 
+/// How long the worker for alerts may take to finish what it is sending. That is twice the longest attempt at an alert,
+/// as one that runs out of time still passes the alert to the backup.
+pub const STOP_SECONDS: i64 = 60;
+
 /// Whether this process is the worker for alerts and nothing else.
 pub fn is_alert_worker(host: &Host) -> bool {
     matches!(host, Host::Worker { queues, .. } if queues.iter().all(|queue| queue == QUEUE))
@@ -40,7 +44,7 @@ pub async fn run() -> laravel::Result<()> {
     };
 
     if is_stopping {
-        worker.stop(1.minutes()).await?;
+        worker.stop(STOP_SECONDS.seconds()).await?;
     } else {
         worker.wait().await?.ensure_successful()?;
     }

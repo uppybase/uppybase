@@ -22,7 +22,7 @@ The scheduler queues first and moves the deadline after that. A scheduler that d
 - The queue holds at most one check per monitor. A worker that is too small shows as checks that run late, not as a queue that keeps growing.
 - Once after a crowd, monitors are checked somewhat sooner than their interval. They are never checked later because of it.
 - The first round after a crowd is still a peak; the worker spreads that by its number of places.
-- The locks are in the cache, so the scheduler and the workers must share one. `CACHE_STORE=memory` would let every process keep its own.
+- The locks are in the cache, so the scheduler and the workers must share one. With `CACHE_STORE=memory` each has its own: the worker cannot release the lock the scheduler took, and a monitor is checked only once every 15 minutes. The scheduler and the worker log an error about it when they start. They do not refuse to run, as rare checks are better than none after an upgrade.
 
 ## Alternatives considered
 

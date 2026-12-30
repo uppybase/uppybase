@@ -1,0 +1,108 @@
+name: Edge
+
+# Publishes the newest commit on main that passed CI as the image `edge`. Started by hand on another branch
+# it publishes that branch as `preview-<branch>`, to try it on a server without giving it a version.
+on:
+    workflow_run:
+        workflows: [CI]
+        types: [completed]
+        branches: [main]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    # Only a run that is going to publish may replace another one.
+    group: edge-${{ github.event_name == 'workflow_dispatch' && github.ref || github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' && 'main' || github.run_id }}
+    cancel-in-progress: true
+
+env:
+    IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+    check:
+        name: Check
+        # The branch filter above also lets through pull requests from a branch called main in a fork.
+        if: >-
+            github.event_name == 'workflow_dispatch'
+            || (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success')
+        runs-on: ubuntu-latest
+        outputs:
+            commit: ${{ steps.commit.outputs.commit }}
+            tag: ${{ steps.commit.outputs.tag }}
+            previous: ${{ steps.release.outputs.previous }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+                  ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+            - name: Choose the tag
+              id: commit
+              env:
+                  BRANCH: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || '' }}
+              run: |
+                  commit="$(git rev-parse HEAD)"
+                  if [ -z "$BRANCH" ]; then
+                      tag=edge
+                      # CI of an older commit can finish last.
+                      if [ "$commit" != "$(git rev-parse origin/main)" ]; then
+                          echo "main has moved on, and the newer commit gets a run of its own."
+                          tag=
+                      fi
+                  elif [ "$GITHUB_REF_TYPE" != branch ] || [ "$BRANCH" = main ]; then
+                      echo "::error::Start this on the branch to preview. main is published as edge by itself."
+                      exit 1
+                  else
+                      tag="preview-$(tr '[:upper:]' '[:lower:]' <<< "$BRANCH" | sed 's/[^a-z0-9]\{1,\}/-/g; s/^-//; s/-$//' | cut -c 1-100)"
+                  fi
+                  printf 'commit=%s\ntag=%s\n' "$commit" "$tag" | tee -a "$GITHUB_OUTPUT"
+
+            - name: Find the last release
+              id: release
+              shell: bash
+              run: .github/scripts/check-release.sh | tee -a "$GITHUB_OUTPUT"
+
+    image:
+        name: Image
+        needs: check
+        if: needs.check.outputs.tag != ''
+        permissions:
+            contents: read
+            packages: write
+        uses: ./.github/workflows/image.yml
+        with:
+            commit: ${{ needs.check.outputs.commit }}
+            previous: ${{ needs.check.outputs.previous }}
+
+    publish:
+        name: Publish
+        needs: [check, image]
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: write
+        steps:
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  path: digests
+                  pattern: digest-*
+                  merge-multiple: true
+
+            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Publish the multi-architecture image
+              working-directory: digests
+              env:
+                  TAG: ${{ needs.check.outputs.tag }}
+              run: |
+                  digests=(*)
+                  docker buildx imagetools create --tag "$IMAGE:$TAG" "${digests[@]/#/$IMAGE@sha256:}"
+                  echo "Published \`$IMAGE:$TAG\`" >> "$GITHUB_STEP_SUMMARY"

@@ -148,6 +148,20 @@ pub async fn edit(mut status_page: StatusPage) -> laravel::Result<Page> {
         .limit(50)
         .get()
         .await?;
+    let announcements: Vec<Value> = announcements
+        .iter()
+        .map(|announcement| {
+            json!({
+                "id": announcement.id,
+                "title": announcement.title,
+                "body": announcement.body,
+                "level": announcement.level,
+                "resolved_at": announcement.resolved_at,
+                "created_at": announcement.created_at,
+                "shared_announcement_id": announcement.shared_announcement_id,
+            })
+        })
+        .collect();
 
     Ok(inertia::render(
         "status-pages/Edit",

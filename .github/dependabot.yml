@@ -1,9 +1,12 @@
 version: 2
+# The cooldown gives a bad or hijacked release time to be noticed. Security updates do not wait for it.
 updates:
     - package-ecosystem: cargo
       directory: /
       schedule:
           interval: weekly
+      cooldown:
+          default-days: 7
       labels: [dependencies]
       groups:
           cargo:
@@ -12,6 +15,8 @@ updates:
       directory: /
       schedule:
           interval: weekly
+      cooldown:
+          default-days: 7
       labels: [dependencies]
       groups:
           npm:
@@ -24,6 +29,8 @@ updates:
       directory: /
       schedule:
           interval: weekly
+      cooldown:
+          default-days: 7
       labels: [dependencies]
       groups:
           actions:
@@ -32,4 +39,6 @@ updates:
       directory: /
       schedule:
           interval: weekly
+      cooldown:
+          default-days: 7
       labels: [dependencies]

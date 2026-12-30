@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use laravel::db;
+use laravel::db::{self, values};
 use laravel::mail;
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::actions::logs::{self, Event};
 use crate::actions::page_services::PageServices;
-use crate::actions::{installation, maintenance, page_outages, page_subscribers, status_pages};
+use crate::actions::{installation, mail_settings, maintenance, page_outages, page_subscribers, status_pages};
 use crate::config::subscribers::Subscribers;
 use crate::jobs::SendPageMail;
 use crate::mail::{PageNews, page_sender};
@@ -98,13 +98,83 @@ pub async fn tell_update(incident: &Incident, update: &IncidentMessage) -> larav
 /// Writes the mailing down for everyone who is subscribed now, and sends the first of it.
 pub async fn send(page: &StatusPage, news: News) -> laravel::Result<()> {
     if record(page, news).await? {
-        // It is written down, so the scheduler sends it when this does not.
-        if let Err(error) = dispatch_due().await {
-            laravel::report(error);
-        }
+        send_recorded().await;
     }
 
     Ok(())
+}
+
+/// Sends the first of what is written down. The scheduler sends it when this does not.
+pub async fn send_recorded() {
+    if let Err(error) = dispatch_due().await {
+        laravel::report(error);
+    }
+}
+
+/// How many people an email about each of these pages reaches, for the pages that can send any.
+pub async fn readers(page_ids: &[Uuid]) -> laravel::Result<HashMap<Uuid, i64>> {
+    if page_ids.is_empty() || !mail_settings::is_configured().await? {
+        return Ok(HashMap::new());
+    }
+
+    let readers = db::query!(
+        "SELECT status_page_id, count(*) FROM page_subscribers
+         JOIN status_pages ON status_pages.id = status_page_id
+         WHERE status_page_id IN ({...page_ids}) AND confirmed_at IS NOT NULL
+           AND published AND subscriptions_enabled
+         GROUP BY status_page_id"
+    )
+    .select_as::<(Uuid, i64)>()
+    .await?;
+
+    Ok(readers.into_iter().collect())
+}
+
+/// Writes down a mailing for each of these announcements, all in a few statements, and gives how many emails that
+/// makes. Whoever follows several of the pages gets one for each, as each page is on its own to its readers. They leave
+/// with `send_recorded`.
+pub async fn record_all(announcements: &[Announcement]) -> laravel::Result<i64> {
+    let open: Vec<&Announcement> = announcements.iter().filter(|it| it.resolved_at.is_none()).collect();
+    let page_ids: Vec<Uuid> = open.iter().map(|announcement| announcement.status_page_id).collect();
+    let readers = readers(&page_ids).await?;
+    let now = laravel::now().timestamp();
+    let mut mail_ids: Vec<Uuid> = Vec::new();
+    let mut mailings = Vec::new();
+
+    for announcement in open {
+        let Some(count) = readers.get(&announcement.status_page_id) else {
+            continue;
+        };
+        let id = laravel::str::uuid7();
+
+        mail_ids.push(id);
+        mailings.push(values! {
+            id: id,
+            status_page_id: announcement.status_page_id,
+            kind: PageMailKind::Announcement,
+            subject: announcement.title.clone(),
+            body: announcement.body.clone(),
+            announcement_id: announcement.id,
+            recipients: i32::try_from(*count)?,
+            created_at: now,
+        });
+    }
+
+    if mailings.is_empty() {
+        return Ok(0);
+    }
+
+    db::table("page_mails").insert(mailings).await?;
+    db::query!(
+        "INSERT INTO page_mail_deliveries (id, page_mail_id, page_subscriber_id, status, created_at)
+         SELECT gen_random_uuid(), page_mails.id, page_subscribers.id, 'waiting', {now} FROM page_mails
+         JOIN page_subscribers ON page_subscribers.status_page_id = page_mails.status_page_id
+         WHERE page_mails.id IN ({...mail_ids}) AND confirmed_at IS NOT NULL"
+    )
+    .insert()
+    .await?;
+
+    Ok(readers.values().sum())
 }
 
 /// Whether there was anyone to write it down for.

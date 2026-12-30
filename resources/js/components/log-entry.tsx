@@ -11,6 +11,7 @@ const subjectPaths: Record<string, (id: string) => string> = {
     service: (id) => `/services/${id}`,
     status_page: (id) => `/status-pages/${id}/edit`,
     channel: (id) => `/notifications/${id}/edit`,
+    shared_announcement: (id) => `/announcements/${id}`,
     maintenance: (id) => `/maintenance/${id}/edit`,
     automation: (id) => `/automations/${id}/edit`,
 };

@@ -27,10 +27,12 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo build --release --locked \
     && cp target/release/uppybase /usr/local/bin/uppybase
 
-FROM debian:trixie-slim
+FROM debian:trixie-slim AS runtime
 # Backups run pg_dump, which must not be older than the server. Trixie ships PostgreSQL 17 while
 # compose.yaml runs 18, so the client tools come from the PostgreSQL project's own repository.
+# The upgrade brings fixes that are newer than the base image.
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && install -d /usr/share/postgresql-common/pgdg \
     && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \

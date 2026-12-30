@@ -262,7 +262,7 @@ export default function Index({
                         selection={selection}
                         listed={ordered}
                         filters={active}
-                        labelsHref={labelsHref({ groups, tags, environments }, active)}
+                        labelsQuery={labelsQuery({ groups, tags, environments }, active)}
                         groups={groups.map(({ name }) => name)}
                         environments={environments.map(({ name }) => name)}
                         tags={tags.map(({ name }) => name)}
@@ -314,8 +314,8 @@ function inOrder(monitors: ListedMonitor[], order: string[] | null): ListedMonit
     return monitors.toSorted((a, b) => place(a) - place(b));
 }
 
-/** Maintenance for all that the filters show, when they are labels a window can follow. Otherwise `null`. */
-function labelsHref(known: Pick<Props, 'groups' | 'tags' | 'environments'>, active: Filters): string | null {
+/** What the filters show as labels in an address, for the forms that go by them. `null` when it is more than labels. */
+function labelsQuery(known: Pick<Props, 'groups' | 'tags' | 'environments'>, active: Filters): string | null {
     const isOnlyLabels = !active.managed_by && !active.status && !active.search;
     const labels = {
         group: known.groups.find(({ name }) => name === active.group)?.id,
@@ -324,7 +324,7 @@ function labelsHref(known: Pick<Props, 'groups' | 'tags' | 'environments'>, acti
     };
     const chosen = Object.entries(labels).filter((label): label is [string, string] => label[1] !== undefined);
 
-    return isOnlyLabels && chosen.length > 0 ? `/maintenance/create?${new URLSearchParams(chosen)}` : null;
+    return isOnlyLabels && chosen.length > 0 ? String(new URLSearchParams(chosen)) : null;
 }
 
 /** Fetches the monitors as soon as the statuses tell that one was added, removed or put in another group's place. */

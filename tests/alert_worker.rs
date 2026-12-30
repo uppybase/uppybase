@@ -65,3 +65,10 @@ async fn nothing_between_an_outage_and_its_alert_waits_behind_checks(app: Applic
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_worker_waits_for_the_alert_that_is_on_its_way_when_it_stops(app: Application) {
+    let time_to_stop = app.config().server.shutdown_timeout;
+
+    assert!(time_to_stop > alert_worker::STOP_SECONDS.seconds());
+}
