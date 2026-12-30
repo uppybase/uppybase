@@ -11,7 +11,7 @@ use crate::actions::identity::{self, Identity, Saved, differing, differing_parts
 use crate::actions::logs::{self, Event};
 use crate::actions::maintenance::Maintenance;
 use crate::actions::probes::Outcome;
-use crate::actions::tags::{self, TagChoice};
+use crate::actions::tags::{self, Chosen, TagChoice};
 use crate::actions::{
     domains, engine, environments, groups, installation, maintenance, rollups, service_incidents, services,
 };
@@ -301,6 +301,7 @@ async fn insert(settings: MonitorSettings) -> laravel::Result<Monitor> {
     let (expected_at, next_check_at) = settings.first_expectation();
     let group_id = groups::resolve(settings.group.flatten().as_deref()).await?;
     let environment_id = environments::resolve(settings.environment.flatten().as_deref()).await?;
+    let tags = chosen_tags(settings.tags).await?;
 
     let monitor = create!(Monitor {
         name: settings.name,
@@ -325,7 +326,7 @@ async fn insert(settings: MonitorSettings) -> laravel::Result<Monitor> {
     })
     .await?;
 
-    Box::pin(relate(&monitor, settings.tags, settings.notification_channel_ids)).await?;
+    Box::pin(relate(&monitor, tags, settings.notification_channel_ids)).await?;
 
     Ok(monitor)
 }
@@ -353,6 +354,7 @@ async fn change(
         Some(name) => environments::resolve(name.as_deref()).await?,
         None => monitor.environment_id,
     };
+    let tags = chosen_tags(settings.tags).await?;
 
     // A warning was about the old threshold; under a new one the next check decides afresh, without a renewal notice...
     let certificate_warned_at = monitor
@@ -404,7 +406,7 @@ async fn change(
         ]
     );
     changed.extend(differing_parts(&*stored.probe, &*monitor.probe)?);
-    changed.extend(Box::pin(relate(&monitor, settings.tags, settings.notification_channel_ids)).await?);
+    changed.extend(Box::pin(relate(&monitor, tags, settings.notification_channel_ids)).await?);
 
     if let Some(paused) = settings.paused.filter(|paused| *paused != monitor.paused) {
         set_paused(&mut monitor, paused).await?;
@@ -435,16 +437,24 @@ pub async fn delete(monitor: Monitor) -> laravel::Result<()> {
     flows::stop_runs_about(id).await
 }
 
+/// Comes before the monitor is written, like the group and the environment. A written monitor holds on to its group, and
+/// a new tag waits for whoever is changing a name, who may be waiting for that group.
+async fn chosen_tags(choices: Option<Vec<TagChoice>>) -> laravel::Result<Option<Chosen>> {
+    match choices {
+        Some(choices) => tags::resolve(choices).await.map(Some),
+        None => Ok(None),
+    }
+}
+
 /// Says which of the tags and channels changed.
 async fn relate(
     monitor: &Monitor,
-    tag_choices: Option<Vec<TagChoice>>,
+    tags: Option<Chosen>,
     channel_ids: Option<Vec<Uuid>>,
 ) -> laravel::Result<Vec<String>> {
     let mut changed = Vec::new();
 
-    if let Some(choices) = tag_choices {
-        let chosen = tags::resolve(choices).await?;
+    if let Some(chosen) = tags {
         let changes = monitor.tags().sync(&chosen.ids).await?;
 
         if chosen.recolored || changes != SyncChanges::default() {
@@ -555,33 +565,40 @@ async fn schedule_next(queued: &[Monitor], now: Timestamp) -> laravel::Result<()
     let ids = |monitors: Vec<&Monitor>| monitors.iter().map(|monitor| monitor.id).collect::<Vec<Uuid>>();
     let (crowded, steady) = (ids(crowded), ids(steady));
 
-    // Both leave a monitor alone whose next check was set in the meantime, by an edit or by the check itself.
-    // Counting from the previous deadline keeps a monitor on its rhythm; counting from "now" would let every late tick
-    // push it back for good...
-    if !steady.is_empty() {
-        db::query!(
-            "UPDATE monitors SET next_check_at = CASE
-                WHEN next_check_at + make_interval(secs => interval_seconds) > {now}
-                THEN next_check_at + make_interval(secs => interval_seconds)
-                ELSE {now} + make_interval(secs => interval_seconds)
-             END
-             WHERE id IN ({...steady}) AND next_check_at <= {now}"
-        )
-        .update()
-        .await?;
-    }
+    db::transaction(async |_| {
+        // In the order a change to many monitors takes them, or the two could wait for each other...
+        identity::hold_all::<Monitor>(&[&*crowded, &*steady].concat()).await?;
 
-    // Sooner than their interval and never later, and not so soon that two failures in a row say little.
-    if !crowded.is_empty() {
-        db::query!(
-            "UPDATE monitors SET next_check_at = {now} + make_interval(secs => interval_seconds * (0.5 + random() / 2))
-             WHERE id IN ({...crowded}) AND next_check_at <= {now}"
-        )
-        .update()
-        .await?;
-    }
+        // Both leave a monitor alone whose next check was set in the meantime, by an edit or by the check itself.
+        // Counting from the previous deadline keeps a monitor on its rhythm; counting from "now" would let every late
+        // tick push it back for good...
+        if !steady.is_empty() {
+            db::query!(
+                "UPDATE monitors SET next_check_at = CASE
+                    WHEN next_check_at + make_interval(secs => interval_seconds) > {now}
+                    THEN next_check_at + make_interval(secs => interval_seconds)
+                    ELSE {now} + make_interval(secs => interval_seconds)
+                 END
+                 WHERE id IN ({...steady}) AND next_check_at <= {now}"
+            )
+            .update()
+            .await?;
+        }
 
-    Ok(())
+        // Sooner than their interval and never later, and not so soon that two failures in a row say little.
+        if !crowded.is_empty() {
+            db::query!(
+                "UPDATE monitors
+                 SET next_check_at = {now} + make_interval(secs => interval_seconds * (0.5 + random() / 2))
+                 WHERE id IN ({...crowded}) AND next_check_at <= {now}"
+            )
+            .update()
+            .await?;
+        }
+
+        Ok(())
+    })
+    .await
 }
 
 /// The intervals with far more monitors due at once than their share. An import, a resume or the end of maintenance

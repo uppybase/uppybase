@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use app::actions::names;
 use app::models::{ApiKey, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, Tag, User};
 use laravel::config::database::Source;
 use laravel::db::{self, AssertSqlSafe};
@@ -271,6 +272,51 @@ async fn updates_at_once_do_not_undo_each_other(_app: Application) -> laravel::R
             .assert_json_path("reminder_minutes", 30)
             .assert_json_path("group.name", "Webshops")
             .assert_json_path("paused", true);
+
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn a_new_tag_does_not_get_in_the_way_of_a_name_being_changed(_app: Application) -> laravel::Result<()> {
+    on_a_database_of_its_own("tag_and_rename", async |app| {
+        let token = token().await?;
+        let monitor = Monitor::factory().create().await?;
+        let group = MonitorGroup::factory().create().await?;
+
+        let save = async {
+            app.patch(format!("/api/v1/monitors/{}", monitor.id))
+                .token(&token)
+                .json(json!({ "group": group.name, "tags": [{ "name": "new" }] }))
+                .await
+                .assert_ok();
+
+            Ok(())
+        };
+        // What renaming the group does, held up until the monitor waits for its turn to make a tag.
+        let rename = db::transaction(async |_| {
+            names::lock().await?;
+
+            loop {
+                let waiting = db::query!("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+                    .select()
+                    .await?;
+                if !waiting.is_empty() {
+                    break;
+                }
+                task::sleep(10.milliseconds()).await;
+            }
+
+            let id = group.id;
+            db::query!("UPDATE monitor_groups SET name = 'Renamed' WHERE id = {id}")
+                .update()
+                .await
+        });
+        let ((), renamed) = task::try_join!(save, rename)?;
+
+        assert_eq!(renamed, 1);
+        assert_eq!(Monitor::find_or_fail(monitor.id).await?.group_id, Some(group.id));
 
         Ok(())
     })

@@ -598,9 +598,18 @@ async fn check_soon(coverage: &Coverage, now: Timestamp) -> laravel::Result<()> 
         Coverage::All => waiting,
     };
 
-    update!(waiting { next_check_at: now }).await?;
+    // Held in the order a change to many monitors takes them, or the two could wait for each other...
+    db::transaction(async |_| {
+        let ids: Vec<Uuid> = waiting.pluck(Monitor::id).await?;
+        identity::hold_all::<Monitor>(&ids).await?;
+        update!(Monitor::query().filter(Monitor::id.is_in(&ids) & Monitor::next_check_at.gt(now)) {
+            next_check_at: now,
+        })
+        .await?;
 
-    Ok(())
+        Ok(())
+    })
+    .await
 }
 
 /// When the latest window covering the monitor ended, if that was less than `within` ago. What a window covered is not
