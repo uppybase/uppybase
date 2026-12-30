@@ -97,6 +97,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -133,6 +136,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -166,6 +172,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -205,6 +214,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -228,6 +240,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -265,6 +280,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -295,6 +313,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -359,6 +380,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -410,6 +434,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -454,6 +481,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -483,6 +513,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -519,6 +552,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -552,6 +588,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -591,6 +630,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -614,6 +656,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -651,6 +696,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -681,6 +729,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -718,6 +769,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -748,6 +802,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -811,6 +868,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -840,6 +900,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -879,6 +942,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -912,6 +978,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -954,6 +1023,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -977,6 +1049,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1006,6 +1081,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1045,6 +1123,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1078,6 +1159,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1120,6 +1204,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1143,6 +1230,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1172,6 +1262,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1211,6 +1304,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1244,6 +1340,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1286,6 +1385,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1309,6 +1411,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1352,6 +1457,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1385,6 +1493,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1432,6 +1543,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1469,6 +1583,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1524,6 +1641,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1557,6 +1677,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1586,6 +1709,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1622,6 +1748,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1655,6 +1784,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1694,6 +1826,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1717,6 +1852,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1754,6 +1892,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1793,6 +1934,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1829,6 +1973,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1868,6 +2015,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1891,6 +2041,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1920,6 +2073,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1956,6 +2112,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1989,6 +2148,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -2028,6 +2190,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -2051,6 +2216,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -2098,6 +2266,9 @@
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
                     },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    },
                     "502": {
                         "description": "The destination refused the notification or could not be reached. The message names the kind of failure but never the destination, which would reveal its secret.",
                         "content": {
@@ -2139,6 +2310,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -2175,6 +2349,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -2208,6 +2385,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -2247,6 +2427,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -2270,6 +2453,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -2320,6 +2506,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -2403,6 +2592,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -2435,6 +2627,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -2478,6 +2673,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }

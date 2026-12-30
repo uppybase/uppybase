@@ -202,6 +202,11 @@ async fn the_document_describes_every_api_route_and_nothing_else(app: Applicatio
             "{key:?}: 401 does not match the route"
         );
         assert_eq!(
+            responses.get("503").is_some(),
+            needs_key,
+            "{key:?}: 503 during a move does not match the route"
+        );
+        assert_eq!(
             responses.get("403").is_some(),
             needs_admin,
             "{key:?}: 403 does not match the route"
