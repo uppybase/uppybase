@@ -10,6 +10,8 @@ pub mod incident_updates;
 pub mod incidents;
 pub mod maintenance_completions;
 pub mod maintenance_extensions;
+pub mod maintenance_previews;
+pub mod maintenance_renewals;
 pub mod maintenance_windows;
 pub mod monitor_incidents;
 pub mod monitor_pauses;

@@ -68,7 +68,7 @@ pub async fn store(
         invalid!(owner => "Only admins can create team keys.");
     }
 
-    if form.access == ApiAccess::Write && !user.is_admin() {
+    if form.access != ApiAccess::Read && !user.is_admin() {
         invalid!(access => "Viewers can only create read-only keys.");
     }
 

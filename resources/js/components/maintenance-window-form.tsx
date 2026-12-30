@@ -6,11 +6,10 @@ import type { FormEvent } from 'react';
 
 import { Field } from '@/components/field';
 import { TimeZoneField } from '@/components/time-zone-field';
-import { MonitorChecklist } from '@/components/monitor-checklist';
+import { MaintenanceCoverage, toSelector } from '@/components/maintenance-coverage';
 import { Section } from '@/components/section';
 import { Segmented } from '@/components/segmented';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { keepErrorsInView } from '@/lib/form';
 import { t } from '@/lib/i18n';
@@ -19,6 +18,7 @@ import { cn } from '@/lib/utils';
 import type { MonitorOption } from '@/types';
 import type {
     DayOfWeek,
+    LabelOptions,
     MaintenanceWindowData,
     MaintenanceWindowFormData,
     Recurrence,
@@ -28,10 +28,11 @@ import type {
 interface Props {
     window: MaintenanceWindowData;
     monitors: MonitorOption[];
+    labels: LabelOptions;
     submitLabel: string;
 }
 
-export function MaintenanceWindowForm({ window, monitors, submitLabel }: Props) {
+export function MaintenanceWindowForm({ window, monitors, labels, submitLabel }: Props) {
     const form = useForm<MaintenanceWindowFormData>(initialData(window));
     const { data } = form;
     const errors = form.errors as Record<string, string | undefined>;
@@ -54,8 +55,9 @@ export function MaintenanceWindowForm({ window, monitors, submitLabel }: Props) 
                       timezone: values.timezone,
                       until: values.until || null,
                   },
-        all_monitors: values.all_monitors,
-        monitor_ids: values.monitor_ids,
+        all_monitors: values.covers === 'all',
+        monitor_ids: values.covers === 'all' ? [] : values.monitor_ids,
+        selector: values.covers === 'labels' ? toSelector(values.choices) : null,
     }));
 
     const repeats: { value: Repeat; label: string }[] = [
@@ -232,30 +234,16 @@ export function MaintenanceWindowForm({ window, monitors, submitLabel }: Props) 
             </Section>
 
             <Section title={t('maintenance.form.monitors')} description={t('maintenance.form.monitorsHint')}>
-                <div className="flex items-start gap-2">
-                    <Checkbox
-                        id="all_monitors"
-                        checked={data.all_monitors}
-                        onCheckedChange={(checked) => form.setData('all_monitors', checked === true)}
-                        className="mt-0.5"
-                    />
-                    <div className="grid gap-1">
-                        <Label htmlFor="all_monitors">{t('maintenance.form.allMonitors')}</Label>
-                        <p className="text-sm text-muted-foreground">{t('maintenance.form.allMonitorsHint')}</p>
-                    </div>
-                </div>
-
-                {!data.all_monitors &&
-                    (monitors.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">{t('maintenance.form.noMonitors')}</p>
-                    ) : (
-                        <MonitorChecklist
-                            monitors={monitors}
-                            selected={data.monitor_ids}
-                            onChange={(ids) => form.setData('monitor_ids', ids)}
-                        />
-                    ))}
-                {errors.monitor_ids && <p className="text-sm text-destructive">{errors.monitor_ids}</p>}
+                <MaintenanceCoverage
+                    covers={data.covers}
+                    monitorIds={data.monitor_ids}
+                    choices={data.choices}
+                    monitors={monitors}
+                    labels={labels}
+                    saved={window.selector}
+                    errors={errors}
+                    onChange={(change) => form.setData((current) => ({ ...current, ...change }))}
+                />
             </Section>
 
             <div className="flex items-center justify-end gap-2">
@@ -285,8 +273,14 @@ function initialData(window: MaintenanceWindowData): MaintenanceWindowFormData {
         duration_minutes: String(recurrence?.duration_minutes ?? 60),
         timezone: recurrence?.timezone ?? timeOptions().timeZone ?? 'UTC',
         until: recurrence?.until ?? '',
-        all_monitors: window.all_monitors,
+        covers: window.all_monitors ? 'all' : window.selector ? 'labels' : 'chosen',
         monitor_ids: window.monitor_ids,
+        choices: {
+            tags: window.selector?.tags?.map((tag) => tag.name) ?? [],
+            groups: window.selector?.groups?.map((group) => group.name) ?? [],
+            environments: window.selector?.environments?.map((environment) => environment.name) ?? [],
+            services: window.selector?.services?.map((service) => service.id) ?? [],
+        },
     };
 }
 

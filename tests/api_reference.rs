@@ -2,12 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use app::actions::services;
 use app::models::{
-    Announcement, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, IncidentMessage, MaintenanceWindow,
-    Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, PageService, PageServiceRole, Recurrence, Service,
-    ServiceRole, ServiceRoleMember, StatusPage, Tag, User,
+    Announcement, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, IncidentMessage, Label,
+    MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, PageService, PageServiceRole,
+    Recurrence, Selector, Service, ServiceRole, ServiceRoleMember, StatusPage, Tag, User,
 };
 use laravel::http::client;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -189,7 +189,9 @@ async fn the_document_describes_every_api_route_and_nothing_else(app: Applicatio
         let operation = &documented[key];
         let responses = &operation["responses"];
         let needs_key = middleware.iter().any(|name| name.contains("AuthenticateVia"));
-        let needs_admin = middleware.iter().any(|name| name.ends_with("require_write_access"));
+        let needs_admin = middleware
+            .iter()
+            .any(|name| name.ends_with("require_write_access") || name.ends_with("require_maintenance_access"));
 
         assert_eq!(
             !is_public(operation),
@@ -509,6 +511,13 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
             .unwrap_or_else(|| panic!("{method} {path} has no examples"))
             .clone();
 
+        // Whatever other examples create at the key is removed again, so there is no work to renew...
+        let to_renew = if path.ends_with("/by-key/{key}/renewal") {
+            Some(create!(MaintenanceWindow::factory().covering_all() { key: Some("an-example") }).await?)
+        } else {
+            None
+        };
+
         for (name, example) in examples {
             let body: Value = serde_json::from_str(&example["value"].to_string().replace(EXAMPLE_ID, &free_monitor))?;
             let response = send(&app, &method, &fill(&path, &ids), Some(&token), Some(&body)).await;
@@ -539,6 +548,10 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
                 .await
                 .assert_no_content();
             }
+        }
+
+        if let Some(window) = to_renew {
+            window.delete().await?;
         }
     }
 
@@ -687,6 +700,18 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
 
     let once = MaintenanceWindow::factory().create().await?;
     once.monitors().attach(&monitor).await?;
+    let mut once = once;
+    let tag = Tag::factory().create().await?;
+    update!(once {
+        selector: Some(Selector {
+            tags: Some(vec![Label {
+                id: tag.id,
+                name: tag.name
+            }]),
+            ..Selector::default()
+        }),
+    })
+    .await?;
     let shown = app
         .get(format!("/api/v1/maintenance-windows/{}", once.id))
         .token(&token)
@@ -694,6 +719,7 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
         .json();
     assert_matches(&document, "MaintenanceWindow", &shown);
     assert_matches(&document, "Occurrence", &shown["next_occurrence"]);
+    assert_matches(&document, "MaintenanceSelector", &shown["selector"]);
 
     let service = service_with(&monitor).await?;
     let needed = Service::factory().create().await?;

@@ -48,6 +48,8 @@ pub enum ApiAccess {
     Read,
     /// Reads and changes everything an admin can.
     Write,
+    /// Starts, renews and finishes its own maintenance, and sees nothing else.
+    Maintenance,
 }
 
 /// How long a new or rotated key works.
@@ -104,10 +106,14 @@ impl ApiKey {
 
     /// A personal key is also held to its owner's role, so demoting someone to viewer makes their keys read-only.
     pub async fn can_write(&self) -> laravel::Result<bool> {
-        if self.access != ApiAccess::Write {
-            return Ok(false);
-        }
+        Ok(self.access == ApiAccess::Write && self.has_admin_rights().await?)
+    }
 
+    pub async fn can_maintain(&self) -> laravel::Result<bool> {
+        Ok(matches!(self.access, ApiAccess::Write | ApiAccess::Maintenance) && self.has_admin_rights().await?)
+    }
+
+    async fn has_admin_rights(&self) -> laravel::Result<bool> {
         let Some(user_id) = self.user_id else {
             return Ok(true);
         };

@@ -22,7 +22,7 @@ pub async fn show(
         .filter(Monitor::id.eq(monitor_id))
         .first_or_fail()
         .await?;
-    let is_under_maintenance = maintenance::current().await?.covers(monitor.id);
+    let is_under_maintenance = maintenance::is_over(monitor.id).await?;
     let status = monitor.display_status(is_under_maintenance);
 
     Ok(image(&Badge::for_monitor(query.label.unwrap_or(monitor.name), status)))

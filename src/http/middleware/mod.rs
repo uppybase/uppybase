@@ -19,7 +19,7 @@ use crate::actions::relay::{self, Passed};
 use crate::config::api::Api;
 use crate::http::handlers::heartbeats::told;
 use crate::http::handlers::subscriptions;
-use crate::models::{ApiKey, User};
+use crate::models::{ApiAccess, ApiKey, User};
 
 /// Encrypts the pages kept in the browser history, so they cannot be read back after signing out.
 ///
@@ -52,6 +52,35 @@ pub async fn require_write_access(auth: Auth<ApiKey>, request: Request, next: Ne
     };
 
     if !key.can_write().await? {
+        laravel::abort!(403);
+    }
+
+    Ok(next.run(request).await)
+}
+
+/// Keeps API keys that may only do maintenance out. It covers every route of the API, so one that is added later is
+/// closed to them until it says otherwise.
+#[middleware]
+pub async fn refuse_maintenance_keys(auth: Auth<ApiKey>, request: Request, next: Next) -> laravel::Result<Response> {
+    if auth
+        .user()
+        .await?
+        .is_none_or(|key| key.access == ApiAccess::Maintenance)
+    {
+        laravel::abort!(403);
+    }
+
+    Ok(next.run(request).await)
+}
+
+/// Lets through API keys that may do maintenance. What a limited one may do there is up to the handler.
+#[middleware]
+pub async fn require_maintenance_access(auth: Auth<ApiKey>, request: Request, next: Next) -> laravel::Result<Response> {
+    let Some(key) = auth.user().await? else {
+        laravel::abort!(403);
+    };
+
+    if !key.can_maintain().await? {
         laravel::abort!(403);
     }
 

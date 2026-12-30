@@ -1235,9 +1235,36 @@
             "untilHint": "Optional: the last day an occurrence may start.",
             "monitors": "Monitors",
             "monitorsHint": "Covered monitors are not checked during the window.",
-            "allMonitors": "All monitors",
-            "allMonitorsHint": "Also covers monitors added later.",
-            "noMonitors": "There are no monitors yet."
+            "allMonitorsHint": "Covers every monitor, also ones added later.",
+            "noMonitors": "There are no monitors yet.",
+            "covers": {
+                "all": "All monitors",
+                "chosen": "Chosen monitors",
+                "labels": "By label"
+            },
+            "labelsHint": "Covers monitors that match every kind you choose from, with any of the names in it. A monitor that gets the label during the window is covered from then on.",
+            "labels": {
+                "tags": "Tags",
+                "groups": "Groups",
+                "environments": "Environments",
+                "services": "Services"
+            },
+            "noLabels": {
+                "tags": "There are no tags yet.",
+                "groups": "There are no groups yet.",
+                "environments": "There are no environments yet.",
+                "services": "There are no services yet."
+            },
+            "alsoChosen": {
+                "one": "Also covers 1 monitor chosen by itself.",
+                "other": "Also covers {count} monitors chosen one by one.",
+                "remove": "Remove"
+            },
+            "matches": {
+                "none": "Matches no monitors now.",
+                "one": "Matches 1 monitor now.",
+                "other": "Matches {count} monitors now."
+            }
         },
         "danger": {
             "delete": "Delete window",
@@ -1269,7 +1296,20 @@
         },
         "extend": "+30 min",
         "extendLabel": "Extend by 30 minutes",
-        "planAgain": "Plan again"
+        "planAgain": "Plan again",
+        "deleted": "Deleted",
+        "deletedLabel": "{name} (deleted)",
+        "alsoCovers": "also {monitors}",
+        "monitors": {
+            "one": "1 monitor",
+            "other": "{count} monitors"
+        },
+        "selector": {
+            "tags": "Tag: {names}",
+            "groups": "Group: {names}",
+            "environments": "Environment: {names}",
+            "services": "Service: {names}"
+        }
     },
     "services": {
         "title": "Services",
@@ -1536,7 +1576,9 @@
             "label": "Access",
             "read": "Read",
             "write": "Read & write",
-            "viewerHint": "As a viewer you can only create read keys."
+            "viewerHint": "As a viewer you can only create read keys.",
+            "maintenance": "Maintenance",
+            "maintenanceHint": "For machines that deploy: starts, renews and finishes its own maintenance, and sees nothing else."
         },
         "lifetime": {
             "label": "Expires",
@@ -2699,6 +2741,7 @@
             },
             "maintenance": {
                 "created": "Planned maintenance {subject}",
+                "started": "Started maintenance {subject}",
                 "updated": "Changed maintenance {subject}",
                 "deleted": "Deleted maintenance {subject}",
                 "finished": "Finished maintenance {subject} early",

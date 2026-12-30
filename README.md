@@ -59,7 +59,7 @@ Alerts are still per monitor.
 - **Fourteen channels**: email, Slack, Microsoft Teams, Discord, Telegram, Google Chat, Mattermost, Matrix, Pushover, ntfy, Gotify, PagerDuty, a webhook, or your own [Apprise](https://github.com/caronc/apprise-api) server for everything else.
 - **Routing per monitor**: alert every channel, or only the ones a monitor picks.
 - **Reminders** while a monitor stays down, at an interval you set.
-- **Maintenance windows**, once or on a schedule, that pause checks and alerts. Finish one early when the work is done, or extend it when it takes longer.
+- **Maintenance windows**, once or on a schedule, that pause checks and alerts for all monitors, some of them, or whatever has a tag, group, environment or service. Finish one early when the work is done, or extend it when it takes longer.
 
 ### Status pages
 
@@ -113,7 +113,7 @@ Only the token goes to standard output, once; everything else goes to standard e
 | Command | What it does |
 | --- | --- |
 | `admin:create --email <address>` | Creates an admin. `--name` sets their name, and `--first` does nothing once anybody has an account. |
-| `api-key:create <name>` | Creates a team key. `--access` is `read` or `write`, and `--lifetime` is `30_days`, `90_days`, `1_year` or `never`. |
+| `api-key:create <name>` | Creates a team key. `--access` is `read`, `write` or `maintenance`, and `--lifetime` is `30_days`, `90_days`, `1_year` or `never`. |
 
 Both are safe to run again. An admin who exists keeps their password, and a viewer is not made an admin. A team key that works is never replaced: the command fails, or with `--if-missing` succeeds and prints nothing. An expired key does not count as existing. `--if-missing` still fails when the key that exists has other access.
 
@@ -356,7 +356,7 @@ Everything an admin sets up can also be scripted through the REST API at `/api/v
 - A **team key** belongs to the team, not to a person, so CI, Terraform and other automations keep working when the person who made it leaves. Only admins create and revoke them.
 - A **personal key** belongs to you, is deleted with your account and can never do more than your role allows.
 
-Each key is either read-only or read & write, and expires after 30 days, 90 days, a year, or never. A week before a key expires, the admins (for a team key) or its owner get an email; rotating the key gives it a new token and keeps its name and access. Admins can also revoke a teammate's personal key, for example when it leaked.
+Each key is read-only, read & write, or for maintenance only, and expires after 30 days, 90 days, a year, or never. A week before a key expires, the admins (for a team key) or its owner get an email; rotating the key gives it a new token and keeps its name and access. Admins can also revoke a teammate's personal key, for example when it leaked.
 
 [Commands](#unattended-install) make the first team key without a browser.
 
@@ -373,6 +373,46 @@ curl -X PUT https://uptime.example.com/api/v1/monitors/by-key/shop.production \
 ```
 
 Services, status pages, notification channels and maintenance windows work the same way. `GET /api/v1/monitors?managed_by=deploy-script` lists what a script keeps.
+
+#### Maintenance around a deploy
+
+A deploy can silence the monitors it touches without knowing their ids, and without leaving them silenced when it breaks off. Give the machine that deploys a key with **Maintenance** access: it can start, renew and finish its own maintenance and nothing else.
+
+```sh
+#!/bin/sh
+set -eu
+
+window="https://uptime.example.com/api/v1/maintenance-windows/by-key/deploy-acme"
+renewal=""
+
+api() {
+    curl -fsS --retry 3 -X "$1" "$window$2" -o /dev/null \
+        -H "Authorization: Bearer $UPPYBASE_TOKEN" -H "Content-Type: application/json" -d "$3"
+}
+
+finish() {
+    [ -z "$renewal" ] || kill "$renewal" 2>/dev/null || true
+    api POST /completion '{}' || true
+}
+
+trap finish EXIT
+trap 'exit 1' INT TERM
+
+# Fifteen minutes from now, for everything of this customer in production.
+api PUT "" '{
+    "title": "Deploy",
+    "duration_minutes": 15,
+    "selector": { "tags": ["acme"], "environments": ["production"] }
+}'
+
+# Keeps at least fifteen minutes ahead for as long as this script lives.
+while sleep 300 && kill -0 $$; do api POST /renewal '{"minutes": 15}' || true; done >/dev/null 2>&1 &
+renewal=$!
+
+./deploy.sh
+```
+
+When the script ends, for whatever reason, the monitors are checked right away and a site that is still down alerts as usual. When the machine disappears the maintenance runs out by itself. Every deploy can use the same key; two deploys that may run at the same time need one each.
 
 ## Contributing
 

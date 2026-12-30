@@ -131,30 +131,56 @@ pub mod notification_channels {
 pub mod maintenance_windows {
     use laravel::prelude::*;
 
-    use crate::actions::logs::Event;
-    use crate::actions::maintenance;
-    use crate::http::handlers::api::maintenance_windows::{MaintenanceWindowResource, known};
+    use crate::actions::maintenance::Author;
+    use crate::http::handlers::api::maintenance_windows::{self, MaintenanceWindowResource, save};
     use crate::http::handlers::maintenance_windows::MaintenanceWindowForm;
-    use crate::models::MaintenanceWindow;
+    use crate::models::{ApiKey, MaintenanceWindow};
 
-    pub async fn show(Params(key): Params<String>) -> laravel::Result<Json<MaintenanceWindowResource>> {
-        let record = MaintenanceWindow::find_or_fail(super::id_of::<MaintenanceWindow>(&key).await?).await?;
+    pub async fn find(key: &str) -> laravel::Result<MaintenanceWindow> {
+        MaintenanceWindow::find_or_fail(super::id_of::<MaintenanceWindow>(key).await?).await
+    }
 
-        Ok(Json(MaintenanceWindowResource::load(record).await?))
+    pub async fn show(
+        api_key: Authenticated<ApiKey>,
+        Params(key): Params<String>,
+    ) -> laravel::Result<Json<MaintenanceWindowResource>> {
+        maintenance_windows::show(api_key, find(&key).await?).await
     }
 
     pub async fn update(
+        Authenticated(api_key): Authenticated<ApiKey>,
         Params(key): Params<String>,
         Valid(form): Valid<MaintenanceWindowForm>,
     ) -> laravel::Result<(StatusCode, Json<MaintenanceWindowResource>)> {
-        let mut settings = known(form).await?;
-        settings.identity = settings.identity.at(&key)?;
-        let saved = maintenance::put(&key, settings).await?;
-        saved.log(Event::MaintenanceCreated, Event::MaintenanceUpdated).await?;
+        save(form, Author::of(&api_key), Some(&key)).await
+    }
+}
 
-        Ok((
-            saved.status(),
-            Json(MaintenanceWindowResource::load(saved.into_inner()).await?),
-        ))
+pub mod maintenance_completions {
+    use laravel::prelude::*;
+
+    use super::maintenance_windows::find;
+    use crate::http::handlers::api::maintenance_completions;
+    use crate::models::ApiKey;
+
+    pub async fn store(api_key: Authenticated<ApiKey>, Params(key): Params<String>) -> laravel::Result<Response> {
+        maintenance_completions::store(api_key, find(&key).await?).await
+    }
+}
+
+pub mod maintenance_renewals {
+    use laravel::prelude::*;
+
+    use super::maintenance_windows::find;
+    use crate::http::handlers::api::maintenance_renewals::{self, RenewalForm};
+    use crate::http::handlers::api::maintenance_windows::MaintenanceWindowResource;
+    use crate::models::ApiKey;
+
+    pub async fn store(
+        api_key: Authenticated<ApiKey>,
+        Params(key): Params<String>,
+        form: Valid<RenewalForm>,
+    ) -> laravel::Result<Json<MaintenanceWindowResource>> {
+        maintenance_renewals::store(api_key, find(&key).await?, form).await
     }
 }

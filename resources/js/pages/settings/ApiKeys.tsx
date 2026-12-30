@@ -200,7 +200,10 @@ function NewKeyDialog({ isAdmin }: { isAdmin: boolean }) {
     const form = useForm(blank);
 
     const owners = (['team', 'personal'] as const).map((value) => ({ value, label: t(`apiKeys.owner.${value}`) }));
-    const accesses = (['read', 'write'] as const).map((value) => ({ value, label: t(`apiKeys.access.${value}`) }));
+    const accesses = (['read', 'write', 'maintenance'] as const).map((value) => ({
+        value,
+        label: t(`apiKeys.access.${value}`),
+    }));
 
     function submit(event: FormEvent) {
         event.preventDefault();
@@ -275,6 +278,9 @@ function NewKeyDialog({ isAdmin }: { isAdmin: boolean }) {
                                 />
                             ) : (
                                 <p className="text-sm text-muted-foreground">{t('apiKeys.access.viewerHint')}</p>
+                            )}
+                            {form.data.access === 'maintenance' && (
+                                <p className="text-xs text-muted-foreground">{t('apiKeys.access.maintenanceHint')}</p>
                             )}
                         </Choice>
                         <Choice label={t('apiKeys.lifetime.label')} error={form.errors.lifetime}>

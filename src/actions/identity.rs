@@ -169,6 +169,12 @@ impl<T> Saved<T> {
         matches!(self, Saved::Unchanged(_))
     }
 
+    pub fn record(&self) -> &T {
+        match self {
+            Saved::Created(record) | Saved::Updated(record, _) | Saved::Unchanged(record) => record,
+        }
+    }
+
     pub fn into_inner(self) -> T {
         match self {
             Saved::Created(record) | Saved::Updated(record, _) | Saved::Unchanged(record) => record,

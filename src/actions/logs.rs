@@ -143,6 +143,7 @@ events! {
     ChannelDeleted => "channel.deleted", Change, Warning;
     ChannelTested => "channel.tested", Change, Info;
     MaintenanceCreated => "maintenance.created", Change, Info;
+    MaintenanceStarted => "maintenance.started", Change, Info;
     MaintenanceUpdated => "maintenance.updated", Change, Info;
     MaintenanceDeleted => "maintenance.deleted", Change, Warning;
     MaintenanceFinished => "maintenance.finished", Change, Info;

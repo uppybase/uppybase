@@ -52,3 +52,5 @@ A line marked **To confirm** holds a reason that was reconstructed from the code
 | [0030](0030-a-monitor-is-queued-once-and-crowds-are-spread.md) | A monitor is on the queue once, and monitors that line up are spread out | Accepted |
 | [0032](0032-scripts-name-records-by-a-key-of-their-own.md) | Scripts name records by a key of their own | Accepted |
 | [0033](0033-managed-by-is-a-note-not-a-lock.md) | `managed_by` is a note, not a lock | Accepted |
+| [0035](0035-maintenance-follows-labels-and-starts-with-a-duration.md) | Maintenance follows labels, and a deploy starts it with a duration | Accepted |
+| [0036](0036-a-key-for-deploys-does-maintenance-and-nothing-else.md) | A key for deploys does maintenance and nothing else | Accepted |

@@ -15,7 +15,7 @@ use crate::actions::heartbeats::Rhythm;
 use crate::actions::hosts;
 use crate::actions::identity::Identity;
 use crate::actions::logs::{self, Event, Subject};
-use crate::actions::maintenance::{self, Maintenance};
+use crate::actions::maintenance::{self, Ahead, Maintenance};
 use crate::actions::monitor_filters::{BY_HAND, MonitorFilter};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
 use crate::actions::recent_history;
@@ -29,9 +29,9 @@ use crate::http::handlers::heartbeats;
 use crate::http::toast;
 use crate::models::{
     CheckResult, CronSchedule, DisplayStatus, DnsRecordType, Flow, FlowVersion, HttpAuth, HttpHeader, HttpMethod,
-    HttpProbe, Incident, JsonAssertion, JsonOperator, LogEntry, MaintenanceWindow, ManagedBy, ManagedByFilter, Monitor,
-    MonitorEnvironment, MonitorGroup, MonitorStatus, NotificationChannel, Occurrence, Probe, ProbeKind, PushProbe,
-    Service, StatusRange, Tag, User,
+    HttpProbe, Incident, JsonAssertion, JsonOperator, LogEntry, ManagedBy, ManagedByFilter, Monitor,
+    MonitorEnvironment, MonitorGroup, MonitorStatus, NotificationChannel, Probe, ProbeKind, PushProbe, Service,
+    StatusRange, Tag, User,
 };
 
 const RECENT_RESULTS: u64 = 50;
@@ -394,15 +394,11 @@ pub async fn show(
         "created_at": monitor.created_at,
     });
     let now = laravel::now().timestamp();
-    let windows: Vec<(MaintenanceWindow, Occurrence)> = maintenance::ahead()
-        .await?
-        .into_iter()
-        .filter(|(window, _)| window.covers(monitor.id))
-        .collect();
-    let is_under_maintenance = windows.iter().any(|(_, next)| next.starts_at <= now);
+    let windows = maintenance::ahead(Some(monitor.id)).await?;
+    let is_under_maintenance = windows.iter().any(|ahead| ahead.next.starts_at <= now);
     let maintenance: Vec<Value> = windows
         .iter()
-        .map(|(window, next)| {
+        .map(|Ahead { window, next, .. }| {
             json!({
                 "id": window.id,
                 "title": window.title,

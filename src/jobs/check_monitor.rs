@@ -28,7 +28,7 @@ impl CheckMonitor {
             return Ok(());
         };
 
-        if monitor.paused || maintenance::current().await?.covers(monitor.id) {
+        if monitor.paused || maintenance::is_over(monitor.id).await? {
             return Ok(());
         }
 

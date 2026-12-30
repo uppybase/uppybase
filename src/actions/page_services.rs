@@ -10,13 +10,13 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::actions::coverage::Coverage;
 use crate::actions::maintenance::Maintenance;
 use crate::actions::services::{self, Link, RoleState};
 use crate::actions::status_pages::Shown;
 use crate::actions::uptime::{self, Outage, ServiceDay};
 use crate::models::{
-    DisplayStatus, Incident, MaintenanceWindow, Monitor, PageService, PageServiceRole, Service, ServiceRole,
-    ServiceStatus, StatusPage,
+    DisplayStatus, Incident, Monitor, PageService, PageServiceRole, Service, ServiceRole, ServiceStatus, StatusPage,
 };
 
 /// A service on a page, as people and API clients choose it and read it back.
@@ -306,8 +306,8 @@ impl PageServices {
 
     /// The services on the page that visitors will notice this work on, by their public name. Work on a part that
     /// has others to take over is left out.
-    pub fn touched_by(&self, window: &MaintenanceWindow) -> Vec<String> {
-        let readings = self.readings(&|monitor: &Monitor| match window.covers(monitor.id) {
+    pub fn touched_by(&self, work: &Coverage) -> Vec<String> {
+        let readings = self.readings(&|monitor: &Monitor| match work.covers(monitor.id) {
             true => DisplayStatus::Maintenance,
             false => DisplayStatus::Up,
         });

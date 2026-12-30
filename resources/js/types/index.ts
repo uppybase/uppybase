@@ -545,7 +545,7 @@ export interface PublicStatus {
     generated_at: string;
 }
 
-export type ApiAccess = 'read' | 'write';
+export type ApiAccess = 'read' | 'write' | 'maintenance';
 
 export interface ApiKey {
     id: string;
