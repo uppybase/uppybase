@@ -806,7 +806,7 @@ async fn a_channel_shows_its_open_settings_and_keeps_its_secrets(app: Applicatio
             "settings",
             json!({ "url": "https://ntfy.example.com:8443/base", "topic": "ops" }),
         )
-        .assert_json_path("secrets_set", json!(["access_token"]));
+        .assert_json_path("secrets_set", json!(["url", "access_token"]));
     assert!(!created.text().contains("hunter") && !created.text().contains("tk_secret"));
 
     body.as_object_mut().unwrap().remove("access_token");
@@ -857,6 +857,133 @@ async fn a_channel_shows_its_open_settings_and_keeps_its_secrets(app: Applicatio
         .assert_json_path("settings", json!({}))
         .assert_json_path("secrets_set", json!(["webhook_url"]));
     assert!(!shown.text().contains("/services/"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_server_address_sent_back_as_shown_keeps_its_login(app: Application) -> laravel::Result<()> {
+    let api = Api::new(&app).await?;
+    let hidden = "https://uppy:hunter2@alerts.example.com/base?auth=hunter3";
+
+    for (kind, field, others) in [
+        ("ntfy", "url", json!({ "topic": "ops", "access_token": "tk_secret" })),
+        ("gotify", "url", json!({ "access_token": "tk_secret" })),
+        (
+            "matrix",
+            "homeserver",
+            json!({ "room_id": "!ops:example.com", "access_token": "tk_secret" }),
+        ),
+        (
+            "apprise",
+            "url",
+            json!({ "config_key": "uppy", "username": "uppy", "password": "hunter4" }),
+        ),
+    ] {
+        let url = format!("notification-channels/by-key/{kind}");
+        let stored = async || {
+            let channel = NotificationChannel::first_where(NotificationChannel::key.eq(kind)).await?;
+
+            Ok::<Value, laravel::Error>(serde_json::to_value(&*channel.expect("it is there").config)?)
+        };
+        let mut body = json!({ "name": kind, "kind": kind });
+        body[field] = json!(hidden);
+        body.as_object_mut()
+            .unwrap()
+            .extend(others.as_object().unwrap().clone());
+        let shown = api.put(&url, &body).await.assert_created().json();
+        assert!(
+            shown["secrets_set"].as_array().unwrap().contains(&json!(field)),
+            "{shown}"
+        );
+        let before = stored().await?;
+
+        let mut again = json!({ "name": kind, "kind": kind });
+        again
+            .as_object_mut()
+            .unwrap()
+            .extend(shown["settings"].as_object().unwrap().clone());
+        assert_eq!(again[field], "https://alerts.example.com/base");
+        api.put(&url, &again).await.assert_ok();
+        assert_eq!(stored().await?, before, "{kind}");
+
+        // The same with the secrets, as a tool that keeps them in its own files sends it...
+        again
+            .as_object_mut()
+            .unwrap()
+            .extend(others.as_object().unwrap().clone());
+        api.put(&url, &again).await.assert_ok();
+        assert_eq!(stored().await?, before, "{kind}");
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_probe_keeps_its_secrets_only_at_the_same_server(app: Application) -> laravel::Result<()> {
+    let api = Api::new(&app).await?;
+    let header = json!([{ "name": "Accept" , "value": "text/html" }, { "name": "X-Token", "value": "hunter2" }]);
+    let known = json!([{ "name": "Accept", "value": "text/html" }, { "name": "X-Token" }]);
+    let cases = [
+        (
+            "header",
+            json!({ "headers": header }),
+            json!({ "headers": known }),
+            "probe.headers.1.value",
+        ),
+        (
+            "bearer",
+            json!({ "auth": { "type": "bearer", "token": "hunter2" } }),
+            json!({ "auth": { "type": "bearer" } }),
+            "probe.auth.token",
+        ),
+        (
+            "basic",
+            json!({ "auth": { "type": "basic", "username": "uppy", "password": "hunter2" } }),
+            json!({ "auth": { "type": "basic", "username": "uppy" } }),
+            "probe.auth.password",
+        ),
+    ];
+
+    for (key, secret, left_out, field) in cases {
+        let by_key = format!("monitors/by-key/{key}");
+        let body = |url: &str, part: &Value| {
+            let mut probe = json!({ "type": "http", "url": url });
+            probe.as_object_mut().unwrap().extend(part.as_object().unwrap().clone());
+
+            json!({ "name": key, "probe": probe })
+        };
+        let created = api
+            .put(&by_key, &body("https://shop.example.com/", &secret))
+            .await
+            .assert_created()
+            .json();
+        let by_id = format!("monitors/{}", created["id"].as_str().unwrap());
+
+        for elsewhere in [
+            "http://shop.example.com/",
+            "https://shop.example.com:8443/",
+            "https://evil.example.com/",
+            "https://shop.example.com@evil.example.com/",
+            "https://evil.example.com\\@shop.example.com/",
+        ] {
+            let body = body(elsewhere, &left_out);
+            api.put(&by_key, &body).await.assert_invalid(&[field]);
+            api.put(&by_id, &body).await.assert_invalid(&[field]);
+            api.patch(&by_id, &json!({ "probe": body["probe"] }))
+                .await
+                .assert_invalid(&[field]);
+        }
+
+        // The same server written another way, and another one with the secret or without the need for it...
+        for (url, part) in [
+            ("https://SHOP.example.com:443/up", &left_out),
+            ("https://new.example.com/", &secret),
+            ("https://newer.example.com/", &json!({})),
+        ] {
+            api.put(&by_key, &body(url, part)).await.assert_ok();
+        }
+    }
 
     Ok(())
 }

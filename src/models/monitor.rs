@@ -7,6 +7,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 use crate::models::{CheckResult, Incident, ManagedBy, MonitorEnvironment, MonitorGroup, NotificationChannel, Tag};
 
@@ -245,6 +246,36 @@ impl Probe {
         )
     }
 
+    /// The first secret that would be filled in from `stored` although this probe goes to another server. Whoever may
+    /// edit a monitor could otherwise have secrets they cannot read sent to themselves.
+    pub fn secret_for_another_server(&self, stored: &Probe) -> Option<String> {
+        let (Probe::Http(sent), Probe::Http(known)) = (self, stored) else {
+            return None;
+        };
+        let Probe::Http(filled) = self.clone().keeping_secrets_of(stored) else {
+            return None;
+        };
+
+        if is_same_server(&sent.url, &known.url) {
+            return None;
+        }
+
+        let mut headers = sent.headers.iter().zip(&filled.headers);
+        if let Some(index) = headers.position(|(sent, filled)| sent.value.is_none() && filled.value.is_some()) {
+            return Some(format!("probe.headers.{index}.value"));
+        }
+
+        match (&sent.auth, &filled.auth) {
+            (Some(HttpAuth::Basic { password: None, .. }), Some(HttpAuth::Basic { password: Some(_), .. })) => {
+                Some("probe.auth.password".to_owned())
+            }
+            (Some(HttpAuth::Bearer { token: None }), Some(HttpAuth::Bearer { token: Some(_) })) => {
+                Some("probe.auth.token".to_owned())
+            }
+            _ => None,
+        }
+    }
+
     /// Fills the secrets this probe leaves out from `stored`, so a probe read without them can be sent back as it is.
     pub fn keeping_secrets_of(self, stored: &Probe) -> Probe {
         let (Probe::Http(mut http), Probe::Http(stored)) = (self.clone(), stored) else {
@@ -274,6 +305,14 @@ impl Probe {
         }
 
         Probe::Http(http)
+    }
+}
+
+/// Whether two addresses have the same scheme, host and port, read the way the check itself reads them.
+fn is_same_server(a: &str, b: &str) -> bool {
+    match (Url::parse(a), Url::parse(b)) {
+        (Ok(a), Ok(b)) => a.origin() == b.origin(),
+        _ => a == b,
     }
 }
 

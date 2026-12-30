@@ -193,6 +193,35 @@ async fn ensure_backup_fits(channel_id: Option<Uuid>, backup_id: Option<Uuid>) -
     Ok(())
 }
 
+/// A server's address without what people sometimes hide in one: a login, a query string or a fragment.
+pub fn without_credentials(url: &str) -> String {
+    let address = url.split(['?', '#']).next().unwrap_or_default();
+    let Some((scheme, rest)) = address.split_once("://") else {
+        return host(url);
+    };
+    let path = rest.find('/').map_or("", |start| &rest[start..]);
+
+    format!("{scheme}://{}{path}", host(url))
+}
+
+// Paths and query strings of webhook URLs carry their tokens, and so can credentials before an `@`...
+pub fn host(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+
+    authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host)
+        .to_string()
+}
+
+fn with_credentials_of(stored: &str, sent: String) -> String {
+    match sent == without_credentials(stored) {
+        true => stored.to_owned(),
+        false => sent,
+    }
+}
+
 impl Destination {
     /// Whether none of the fields that count for this kind of channel were given.
     pub fn is_empty_for(&self, kind: ChannelKind) -> bool {
@@ -230,6 +259,19 @@ impl Destination {
     fn keeping_secrets_of(mut self, stored: &ChannelConfig, kind: ChannelKind) -> laravel::Result<Self> {
         if stored.kind() != kind {
             return Ok(self);
+        }
+
+        // An address that comes back the way the API shows it is the stored one, with the login it hides...
+        match stored {
+            ChannelConfig::Ntfy { url, .. }
+            | ChannelConfig::Gotify { url, .. }
+            | ChannelConfig::Apprise { url, .. } => {
+                self.url = self.url.map(|sent| with_credentials_of(url, sent));
+            }
+            ChannelConfig::Matrix { homeserver, .. } => {
+                self.homeserver = self.homeserver.map(|sent| with_credentials_of(homeserver, sent));
+            }
+            _ => {}
         }
 
         match stored {

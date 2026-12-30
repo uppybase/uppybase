@@ -374,6 +374,8 @@ curl -X PUT https://uptime.example.com/api/v1/monitors/by-key/shop.production \
 
 Services, status pages, notification channels and maintenance windows work the same way. `GET /api/v1/monitors?managed_by=deploy-script` lists what a script keeps.
 
+The API never returns secrets, and keeps the stored ones when a request leaves them out. They do stay with the server they were given for: when the scheme, host or port of a monitor's URL changes, send its header values, password or token again, or the API answers `422`. Earlier versions passed them on to the new address.
+
 #### Maintenance around a deploy
 
 A deploy can silence the monitors it touches without knowing their ids, and without leaving them silenced when it breaks off. Give the machine that deploys a key with **Maintenance** access: it can start, renew and finish its own maintenance and nothing else.

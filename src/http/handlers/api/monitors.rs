@@ -343,7 +343,13 @@ fn with_stored_secrets(probe: Probe, stored: Option<&Probe>) -> laravel::Result<
         Some(stored) if probe.drops_password_of(stored) => {
             invalid!("probe.auth.password".to_string() => "Send the password again when the username changes.")
         }
-        Some(stored) => Ok(probe.keeping_secrets_of(stored)),
+        Some(stored) => {
+            if let Some(field) = probe.secret_for_another_server(stored) {
+                invalid!(field.to_string() => "Send this secret again when the scheme, host or port of the URL changes, or leave the header or login out.");
+            }
+
+            Ok(probe.keeping_secrets_of(stored))
+        }
         None => Ok(probe),
     }
 }

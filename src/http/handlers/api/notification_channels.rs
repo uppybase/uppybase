@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::actions::logs::{self, Event};
-use crate::actions::notification_channels::{self as channel_actions, ChannelSettings};
+use crate::actions::notification_channels::{self as channel_actions, ChannelSettings, host, without_credentials};
 use crate::http::handlers::api::filters::KeyFilters;
 use crate::http::handlers::notification_channels::ChannelForm;
 use crate::models::{ChannelConfig, ChannelKind, ManagedBy, NotificationChannel, RateLimit};
@@ -131,10 +131,15 @@ fn open_settings(config: &ChannelConfig) -> (Value, Vec<&'static str>) {
             access_token,
         } => (
             json!({ "url": without_credentials(url), "topic": topic }),
-            access_token.iter().map(|_| "access_token").collect(),
+            hidden("url", url)
+                .chain(access_token.iter().map(|_| "access_token"))
+                .collect(),
         ),
         ChannelConfig::Pagerduty { .. } => (json!({}), vec!["routing_key"]),
-        ChannelConfig::Gotify { url, .. } => (json!({ "url": without_credentials(url) }), vec!["access_token"]),
+        ChannelConfig::Gotify { url, .. } => (
+            json!({ "url": without_credentials(url) }),
+            hidden("url", url).chain(["access_token"]).collect(),
+        ),
         ChannelConfig::Pushover { device, emergency, .. } => (
             json!({ "device": device, "emergency": emergency }),
             vec!["access_token", "user_key"],
@@ -143,7 +148,7 @@ fn open_settings(config: &ChannelConfig) -> (Value, Vec<&'static str>) {
             homeserver, room_id, ..
         } => (
             json!({ "homeserver": without_credentials(homeserver), "room_id": room_id }),
-            vec!["access_token"],
+            hidden("homeserver", homeserver).chain(["access_token"]).collect(),
         ),
         ChannelConfig::Apprise {
             url,
@@ -153,22 +158,17 @@ fn open_settings(config: &ChannelConfig) -> (Value, Vec<&'static str>) {
             ..
         } => (
             json!({ "url": without_credentials(url), "tags": tags, "username": username }),
-            std::iter::once("config_key")
+            hidden("url", url)
+                .chain(["config_key"])
                 .chain(password.iter().map(|_| "password"))
                 .collect(),
         ),
     }
 }
 
-/// A server's address without what people sometimes hide in one: a login, a query string or a fragment.
-fn without_credentials(url: &str) -> String {
-    let address = url.split(['?', '#']).next().unwrap_or_default();
-    let Some((scheme, rest)) = address.split_once("://") else {
-        return host(url);
-    };
-    let path = rest.find('/').map_or("", |start| &rest[start..]);
-
-    format!("{scheme}://{}{path}", host(url))
+/// The field, when its address holds something the response leaves out.
+fn hidden(field: &'static str, url: &str) -> impl Iterator<Item = &'static str> {
+    (without_credentials(url) != url).then_some(field).into_iter()
 }
 
 fn destination(config: &ChannelConfig) -> String {
@@ -188,15 +188,4 @@ fn destination(config: &ChannelConfig) -> String {
         ChannelConfig::Pushover { .. } => "api.pushover.net".into(),
         ChannelConfig::Pagerduty { .. } => "events.pagerduty.com".into(),
     }
-}
-
-// Paths and query strings of webhook URLs carry their tokens, and so can credentials before an `@`...
-fn host(url: &str) -> String {
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-
-    authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host)
-        .to_string()
 }

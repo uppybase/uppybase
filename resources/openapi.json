@@ -326,7 +326,7 @@
                 "tags": ["Monitors"],
                 "operationId": "updateMonitor",
                 "summary": "Update a monitor",
-                "description": "Admins only. Replaces the monitor's settings; `interval_seconds`, `timeout_seconds` and `retries` fall back to their defaults when left out. A push monitor keeps its push URL. Secrets the probe leaves out are kept.",
+                "description": "Admins only. Replaces the monitor's settings; `interval_seconds`, `timeout_seconds` and `retries` fall back to their defaults when left out. A push monitor keeps its push URL. Header values, passwords and tokens the probe leaves out are kept as long as the scheme, host and port of its URL stay the same; when one of those changes, they are refused with `422` until you send them again.",
                 "requestBody": {
                     "$ref": "#/components/requestBodies/MonitorInput"
                 },
@@ -5710,7 +5710,7 @@
                     "value": {
                         "type": "string",
                         "writeOnly": true,
-                        "description": "Never returned. Required for a new header."
+                        "description": "Never returned. Required for a new header, and again when the scheme, host or port of the URL changes. Left out otherwise, the stored value is kept."
                     }
                 }
             },
@@ -5745,7 +5745,7 @@
                     "password": {
                         "type": "string",
                         "writeOnly": true,
-                        "description": "Never returned. Left out on update, the stored password is kept while the username stays the same."
+                        "description": "Never returned. Left out on update, the stored password is kept while the username and the scheme, host and port of the URL stay the same; `422` otherwise."
                     }
                 }
             },
@@ -5759,7 +5759,7 @@
                     "token": {
                         "type": "string",
                         "writeOnly": true,
-                        "description": "Never returned. Required on create; left out on update, the stored token is kept."
+                        "description": "Never returned. Required on create; left out on update, the stored token is kept while the scheme, host and port of the URL stay the same; `422` otherwise."
                     }
                 }
             },
@@ -6793,7 +6793,7 @@
                     },
                     "settings": {
                         "type": "object",
-                        "description": "How the channel is set up, under the names the input uses and without anything secret: `to` for `email`; `chat_id` for `telegram`; `url` and `topic` for `ntfy`; `url` for `gotify`; `device` and `emergency` for `pushover`; `homeserver` and `room_id` for `matrix`; `url`, `tags` and `username` for `apprise`. Empty for the other kinds, whose whole address is a secret. A login or query string in a server's address is left out.",
+                        "description": "How the channel is set up, under the names the input uses and without anything secret: `to` for `email`; `chat_id` for `telegram`; `url` and `topic` for `ntfy`; `url` for `gotify`; `device` and `emergency` for `pushover`; `homeserver` and `room_id` for `matrix`; `url`, `tags` and `username` for `apprise`. Empty for the other kinds, whose whole address is a secret. A login or query string in a server's address is left out, and `secrets_set` then names that field; the address sent back as shown here keeps them.",
                         "additionalProperties": {
                             "type": ["string", "boolean", "null"]
                         }
@@ -6803,7 +6803,7 @@
                         "items": {
                             "type": "string"
                         },
-                        "description": "The input fields that hold a secret, such as `access_token`. The secrets themselves are never returned."
+                        "description": "The input fields that hold a secret, such as `access_token`. `url` or `homeserver` is among them when the address in `settings` leaves out a login or query string. The secrets themselves are never returned."
                     },
                     "rate_limit": {
                         "type": ["object", "null"],
