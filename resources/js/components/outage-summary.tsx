@@ -64,6 +64,16 @@ export function OutageSummary({ outage }: { outage: Outage }) {
                         pages
                     )}
                 </li>
+                {isAdmin && outage.status_pages > 0 && (
+                    <li>
+                        <Link
+                            href="/announcements/create?outage=true"
+                            className="rounded-sm font-medium text-foreground underline underline-offset-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                        >
+                            {t('dashboard.outage.announce')}
+                        </Link>
+                    </li>
+                )}
             </ul>
 
             {outage.shared.length === 0 ? (

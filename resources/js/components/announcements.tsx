@@ -1,4 +1,4 @@
-import { router, useForm } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
 import { CircleAlert, Info, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
@@ -31,7 +31,7 @@ export const announcementLevels: Record<AnnouncementLevel, { icon: LucideIcon; c
     critical: { icon: CircleAlert, className: 'text-status-down' },
 };
 
-const levels = (['info', 'warning', 'critical'] as const).map((value) => ({
+export const levelOptions = (['info', 'warning', 'critical'] as const).map((value) => ({
     value,
     label: t(`statusPages.announcements.levels.${value}`),
 }));
@@ -88,7 +88,7 @@ export function Announcements({ pageId, announcements, reach }: Props) {
                                 )}
                             >
                                 <Icon className={cn('mt-0.5 size-4 shrink-0', level.className)} />
-                                <div className="grid min-w-0 flex-1 gap-1">
+                                <div className="grid min-w-0 flex-1 basis-48 gap-1">
                                     <p className="text-sm font-medium">{announcement.title}</p>
                                     {announcement.body && (
                                         <p className="text-sm whitespace-pre-line text-muted-foreground">
@@ -128,6 +128,18 @@ export function Announcements({ pageId, announcements, reach }: Props) {
                                     </Button>
                                     <DeleteAnnouncement url={`${url}/${announcement.id}`} name={announcement.title} />
                                 </div>
+                                {announcement.shared_announcement_id && (
+                                    <p className="basis-full pl-7 text-xs text-muted-foreground">
+                                        <Link
+                                            href={`/announcements/${announcement.shared_announcement_id}`}
+                                            className="font-medium text-brand underline-offset-4 outline-none hover:underline focus-visible:underline"
+                                        >
+                                            {t('statusPages.announcements.shared')}
+                                        </Link>
+                                        {'. '}
+                                        {t('statusPages.announcements.sharedHint')}
+                                    </p>
+                                )}
                             </li>
                         );
                     })}
@@ -212,7 +224,7 @@ function AnnouncementForm({
                     <Segmented<AnnouncementLevel>
                         label={t('statusPages.announcements.level')}
                         value={data.level}
-                        options={levels}
+                        options={levelOptions}
                         onChange={(level) => form.setData('level', level)}
                     />
                 </div>

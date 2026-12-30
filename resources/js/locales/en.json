@@ -629,7 +629,9 @@
                 "close": "Close"
             },
             "maintenance": "Plan maintenance",
-            "maintenanceTooMany": "A window takes at most {max} hand-picked monitors. Filter on a tag, group or environment and select them all: the window then follows it, also for monitors you add later."
+            "maintenanceTooMany": "A window takes at most {max} hand-picked monitors. Filter on a tag, group or environment and select them all: the window then follows it, also for monitors you add later.",
+            "announce": "Announce",
+            "announceTooMany": "At most {max} hand-picked monitors can be looked up. Filter on a tag, group or environment and select them all, or choose the status pages by hand."
         },
         "environment": {
             "label": "Environment",
@@ -794,6 +796,11 @@
         "announcement_created": "{name} posted",
         "announcement_updated": "{name} saved",
         "announcement_deleted": "{name} deleted",
+        "shared_announcement_created": "Status pages it was posted on: {name}",
+        "shared_announcement_updated": "Status pages changed: {name}",
+        "shared_announcement_resolved": "Status pages it was resolved on: {name}",
+        "shared_announcement_reopened": "Status pages it is open on again: {name}",
+        "shared_announcement_deleted": "Status pages it was deleted from: {name}",
         "api_key_deleted": "{name} deleted",
         "backup_started": "Backup started",
         "backup_refused": "The backup was not started",
@@ -1189,7 +1196,115 @@
             "posted": "Posted {time}",
             "confirmTitle": "Delete {name}?",
             "confirmDescription": "The announcement is removed for good. To only take it off the page, resolve it instead.",
-            "confirm": "Delete"
+            "confirm": "Delete",
+            "shared": "Also on other pages",
+            "sharedHint": "What you change here only applies to this page. A text of its own is then kept when the announcement is changed for all pages."
+        },
+        "announceMany": "Announce on several pages",
+        "shared": {
+            "title": "Announcements on several pages",
+            "description": "Written once and posted on every status page you choose. Visitors and subscribers of a page never see that other pages have it too.",
+            "new": "New announcement",
+            "back": "All announcements",
+            "empty": {
+                "title": "Nothing announced on several pages yet",
+                "description": "Write one announcement, choose the pages, and change or resolve it for all of them together. An announcement for one page is made in the settings of that page."
+            },
+            "list": {
+                "open": {
+                    "one": "Open on 1 page",
+                    "other": "Open on {count} pages"
+                },
+                "resolved": "Resolved",
+                "own": {
+                    "one": "1 with a text of its own",
+                    "other": "{count} with a text of their own"
+                }
+            },
+            "form": {
+                "what": "Announcement",
+                "where": "Status pages",
+                "who": "Subscribers",
+                "by": "Choose pages",
+                "ways": {
+                    "chosen": "By hand",
+                    "published": "All published",
+                    "labels": "By label"
+                },
+                "labelsHint": "Finds the pages that show a monitor that matches every kind you choose from, with any of the names in it. The monitor can also be part of a service on the page.",
+                "noPages": "There are no status pages yet.",
+                "search": "Search status pages",
+                "noMatch": "No status page matches.",
+                "selected": "{count} of {total} selected",
+                "selectAll": "Select all",
+                "clearAll": "Clear all",
+                "selectMatches": "Select {count} matches",
+                "clearMatches": "Clear {count} matches",
+                "looking": "Looking up the pages…",
+                "none": "No status page is chosen yet.",
+                "noneMatch": "No status page shows a monitor that matches.",
+                "on": {
+                    "one": "Visible right away on 1 page",
+                    "other": "Visible right away on {count} pages"
+                },
+                "unpublished": {
+                    "one": "Posted on 1 page that is not published, so nobody sees it until it is",
+                    "other": "Posted on {count} pages that are not published, so nobody sees it until they are"
+                },
+                "noReaders": "None of these pages can email subscribers, or nobody follows them by email.",
+                "failed": "The pages could not be looked up. Check your connection.",
+                "retry": "Try again",
+                "post": {
+                    "none": "Post announcement",
+                    "one": "Post on 1 page",
+                    "other": "Post on {count} pages"
+                }
+            },
+            "notify": {
+                "label": "Also email subscribers",
+                "one": "1 email goes out. An email cannot be taken back.",
+                "other": "{count} emails go out. An email cannot be taken back.",
+                "people": "{count} emails go out, to {people} people: whoever follows several of these pages gets one for each. An email cannot be taken back."
+            },
+            "show": {
+                "open": {
+                    "one": "Open on 1 page",
+                    "other": "Open on {count} pages"
+                },
+                "posted": "Posted {time}",
+                "resolve": "Resolve everywhere",
+                "reopen": "Reopen",
+                "delete": "Delete",
+                "resolveHint": "Resolving takes it off every page that still has it, also where the text is different.",
+                "reopenHint": "Reopening puts it back on the pages it was resolved on together, not on pages that resolved it earlier.",
+                "edit": "Change it everywhere",
+                "editHint": "Pages with a text of their own keep it, unless you choose otherwise. Resolved pages stay resolved.",
+                "overwrite": {
+                    "one": "Also replace the text of 1 page that has its own",
+                    "other": "Also replace the text of {count} pages that have their own"
+                },
+                "save": {
+                    "one": "Save on 1 page",
+                    "other": "Save on {count} pages"
+                },
+                "pages": "Pages",
+                "pagesHint": "Change or resolve it for one page in the settings of that page.",
+                "gone": {
+                    "one": "1 page no longer has it: it was deleted there, or the page is gone.",
+                    "other": "{count} pages no longer have it: it was deleted there, or the page is gone."
+                },
+                "state": {
+                    "open": "Open",
+                    "resolved": "Resolved {time}",
+                    "resolvedAlone": "Resolved on this page {time}",
+                    "openAlone": "Still open on this page"
+                },
+                "own": "Own text",
+                "confirmTitle": "Delete {name}?",
+                "confirmDescription": "The announcement is removed for good from every page that has it, also where the text is different. To only take it off the pages, resolve it instead.",
+                "cancel": "Cancel",
+                "confirm": "Delete everywhere"
+            }
         }
     },
     "maintenance": {
@@ -2532,7 +2647,8 @@
                 "group": "Group",
                 "service": "Service"
             },
-            "downOf": "{down} of {total} down"
+            "downOf": "{down} of {total} down",
+            "announce": "Tell their visitors"
         },
         "attention": {
             "title": "Needs attention",
@@ -2720,7 +2836,9 @@
             "interval_seconds": "Interval in seconds",
             "change": "How",
             "channels": "Channels",
-            "more": "{names} and {count} more"
+            "more": "{names} and {count} more",
+            "emails": "Emails",
+            "left_alone": "Pages left as they were"
         },
         "deleted": "deleted",
         "events": {
@@ -2801,6 +2919,13 @@
                 "created": "Posted announcement {subject}",
                 "updated": "Changed announcement {subject}",
                 "deleted": "Deleted announcement {subject}"
+            },
+            "shared_announcement": {
+                "created": "Posted announcement {subject} on {count} status pages",
+                "updated": "Changed announcement {subject} on {count} status pages",
+                "resolved": "Resolved announcement {subject} on {count} status pages",
+                "reopened": "Reopened announcement {subject} on {count} status pages",
+                "deleted": "Deleted announcement {subject} from {count} status pages"
             },
             "channel": {
                 "created": "Created channel {subject}",

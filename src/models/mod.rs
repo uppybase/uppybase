@@ -24,6 +24,7 @@ mod page_subscriber;
 mod recorded_event;
 mod server_move;
 mod service;
+mod shared_announcement;
 mod status_page;
 mod tag;
 mod user;
@@ -65,6 +66,7 @@ pub use service::{
     Impact, Requirement, RoleKind, Service, ServiceDependency, ServiceFactory, ServiceRole, ServiceRoleFactory,
     ServiceRoleMember, ServiceStatus,
 };
+pub use shared_announcement::SharedAnnouncement;
 pub use status_page::{PagePlacement, PageService, PageServiceRole, PageTheme, StatusPage, StatusPageFactory};
 pub use tag::{Tag, TagColor, TagFactory};
 pub use user::{Clock, MonitorList, MonitorSort, Role, StartPage, User, UserFactory};

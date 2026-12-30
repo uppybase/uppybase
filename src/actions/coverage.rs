@@ -59,7 +59,7 @@ impl Selection {
             .collect();
 
         if let Some(selector) = &self.selector {
-            ids.extend(matched(selector, &carriers([selector], None).await?));
+            ids.extend(matching(selector).await?);
         }
 
         Ok(ids.len())
@@ -74,6 +74,11 @@ impl Selection {
 
         Ok(())
     }
+}
+
+/// The monitors this selector matches now.
+pub async fn matching(selector: &Selector) -> laravel::Result<HashSet<Uuid>> {
+    Ok(matched(selector, &carriers([selector], None).await?))
 }
 
 /// Which monitors carry a label, by the id of the label.
