@@ -451,6 +451,11 @@ async fn a_test_run_shows_what_the_limits_would_hold_without_recording_it(app: A
     install_limit(None).await?;
     channel("Ops", None).await?;
     channel("Pager", Some((1, 600))).await?;
+    // Channels made within the same millisecond have ids in either order, and alerts follow the ids.
+    let in_order = NotificationChannel::query()
+        .order_by(NotificationChannel::id.asc())
+        .pluck(NotificationChannel::name)
+        .await?;
     create!(Monitor::factory() { name: "API" }).await?;
     let edit = format!("/automations/{}/edit", flow.id);
 
@@ -462,7 +467,7 @@ async fn a_test_run_shows_what_the_limits_would_hold_without_recording_it(app: A
         .await
         .assert_inertia()
         .equals("test_run.run.status", "completed")
-        .equals("test_run.steps.1.output", json!({ "would_send_to": ["Ops", "Pager"] }))
+        .equals("test_run.steps.1.output", json!({ "would_send_to": in_order }))
         // Pager took its one alert in the step before.
         .equals(
             "test_run.steps.2.output",
