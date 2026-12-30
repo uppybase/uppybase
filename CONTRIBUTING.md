@@ -1,8 +1,24 @@
 # Contributing to uppybase
 
-Bug reports and feature requests are welcome in the [issues](https://github.com/uppybase/uppybase/issues). For a larger change, open an issue first so we can agree on the approach before you write the code.
+Bug reports, feature requests and questions are welcome in the [issues](https://github.com/uppybase/uppybase/issues). For a larger change, open an issue first so we can agree on the approach before you write the code.
 
 Please do not report a security problem in a public issue. Report it privately through [GitHub's security advisories](https://github.com/uppybase/uppybase/security/advisories/new) instead.
+
+It can take a while before you get an answer. After two weeks without one, a reminder is welcome.
+
+## Finding something to do
+
+You don't have to write code: trying a release candidate, answering a question or improving the README helps as much. These labels say where an issue stands:
+
+| Label | Meaning |
+| --- | --- |
+| `good first issue` | Small and clearly described, for a first contribution |
+| `help wanted` | Agreed on, and free for anyone to pick up |
+| `bug` | Something doesn't work as it should |
+| `enhancement` | An idea for something new. Ask before you build it |
+| `question` | Someone wants to know something. Answers are welcome from everybody |
+
+Say in the issue that you are working on it, so nobody does the same work twice.
 
 ## Running it locally
 
@@ -33,6 +49,8 @@ npm run types:check
 [AGENTS.md](AGENTS.md) describes the layout of the code and its conventions. One of them matters more than the rest: never edit a migration that is already on `main`. A schema change is always a new file in `database/migrations/`, because installed databases have run the existing files and will not run them again. CI refuses a pull request that does. If an edit leaves the schema exactly as it was, such as a renamed type after a framework upgrade, end a commit message with `Changes-migrations: <why>`.
 
 The reasons behind the larger choices are written down in [docs/adr](docs/adr/README.md). If your change makes or reverses one of those, add a record there.
+
+The title of your pull request becomes the commit on `main` and a line in the release notes. Write it for someone who runs uppybase, starting with a verb: "Show when a certificate expires" rather than "Fix #12" or "Update monitor.rs".
 
 That is all a pull request needs. Leave the version in `Cargo.toml` alone: the maintainers decide when a release goes out and what number it gets.
 
