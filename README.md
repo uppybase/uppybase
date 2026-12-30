@@ -117,7 +117,7 @@ Every variable in `.env` is passed to the app, so the settings in [`.env.example
 | `POSTGRES_PASSWORD` | The database password. Set once; the database keeps the first value. |
 | `UPPYBASE_IMAGE` | The image to run (default `ghcr.io/uppybase/uppybase:latest`). |
 
-Outgoing mail (alert emails, invitations and password resets) is set up in the app: an admin picks SMTP, Resend, Postmark, MailerSend or Mailgun under **Settings > Mail**, enters the sender, and sends a test email. The credentials are stored encrypted with `APP_KEY`. Until something is saved there, mail follows `MAIL_MAILER` and the other `MAIL_*` variables in `.env` (`log` by default, which sends nothing), and removing the saved settings falls back to them.
+Outgoing mail (alert emails, invitations and password resets) is set up in the app: an admin picks SMTP, Resend, Postmark, MailerSend, Mailgun or Shipmail under **Settings > Mail**, enters the sender, and sends a test email. The credentials are stored encrypted with `APP_KEY`. Until something is saved there, mail follows `MAIL_MAILER` and the other `MAIL_*` variables in `.env` (`log` by default, which sends nothing), and removing the saved settings falls back to them.
 
 The database, Redis and driver settings are fixed in `compose.yaml`. The app speaks plain HTTP: put a reverse proxy such as Caddy or nginx in front of it for HTTPS. Then set `TRUSTED_PROXIES` in `.env` to the proxy's address or network (for example `172.16.0.0/12` for a proxy on the same Docker host, or `*` if the proxy overwrites `X-Forwarded-For`), so the app sees the real client address and generates `https://` links.
 
@@ -139,6 +139,16 @@ A status page can have its own domain, such as `status.acme.com`, set in its for
     Caddy passes the original `Host` along, which is how uppybase tells the domains apart. Set `TRUSTED_PROXIES` as described above so it also knows the visit used HTTPS.
 
 No extra environment variables are needed. In production uppybase answers only the host in `APP_URL`, its subdomains and the custom domains of status pages, and rejects other hosts with `400 Bad Request`. A domain whose page is unpublished answers `404`. Don't set `SESSION_DOMAIN` to a parent domain that a custom domain shares.
+
+### Mail log and delivery reports
+
+**Settings > Mail log** lists every email the installation sent, to whom, and what became of it, for 30 days. Set `MAIL_LOG_RETENTION_DAYS` in `.env` to change that. The text of an email is never kept.
+
+By itself the log knows whether your provider took an email. Shipmail and MailerSend can also report whether it arrived: **Settings > Mail** shows the webhook address and the events to choose there, and takes the signing secret in return. An alert that bounces then goes to the backup channel. The provider has to be able to reach your `APP_URL`.
+
+"Delivered" means the mail server of the recipient took the email. It can still be in the spam folder.
+
+When mail itself does not work, an alert by email needs another way out. Give each email channel a backup channel that is not email; the dashboard says which ones have none. An alert the provider cannot take for a while goes to that backup within a minute or so, and the email keeps trying for another hour.
 
 ### Email to status page subscribers
 

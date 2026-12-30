@@ -1,14 +1,18 @@
-use laravel::model::{create, update};
+use laravel::prelude::*;
 use laravel::queue::{Attempt, Queueable, job};
 use laravel::str::Uuid;
 
 use crate::actions::alerts::Alert;
 use crate::actions::logs::{self, Event};
-use crate::actions::{deliveries, installation};
-use crate::automations::limits::Limits;
-use crate::automations::notices;
-use crate::mail::Fallback;
-use crate::models::{AlertDelivery, DeliveryKind, DeliveryStatus, Incident, NotificationChannel};
+use crate::actions::{deliveries, installation, mail_log};
+use crate::jobs::RetryAlertMail;
+use crate::models::{AlertDelivery, ChannelKind, DeliveryStatus, Incident, NotificationChannel};
+use crate::support::mail_verdict::Verdict;
+
+/// A provider that wants longer than this gets it, but the backup does not wait for that.
+const LONGEST_WAIT_SECONDS: i64 = 60;
+/// How long after its last normal attempt an email is tried again.
+const FIRST_RETRY_SECONDS: i64 = 120;
 
 #[derive(Queueable)]
 pub struct SendAlert {
@@ -51,14 +55,28 @@ impl SendAlert {
             return Ok(());
         };
 
+        let verdict = Verdict::of(&error);
         // The queue logs the error and keeps it with the failed job, so the secrets come out before it gets there...
         let error = laravel::Error::msg(deliveries::explain(&channel, &error));
 
-        if i64::from(attempt.number()) < i64::from(channel.retry_attempts) {
-            return Err(error);
+        let has_attempts = i64::from(attempt.number()) < i64::from(channel.retry_attempts);
+        match verdict {
+            // An email that is refused for good is no better off with another attempt, and the backup hears sooner.
+            Verdict::Final | Verdict::Suppressed | Verdict::Unknown if channel.kind == ChannelKind::Email => {}
+            Verdict::Temporary {
+                wait_seconds: Some(wait),
+            } if has_attempts && channel.kind == ChannelKind::Email => {
+                if wait <= LONGEST_WAIT_SECONDS {
+                    attempt.release(wait.max(10).seconds());
+
+                    return Ok(());
+                }
+            }
+            _ if has_attempts => return Err(error),
+            _ => {}
         }
 
-        self.give_up(&channel, &error).await?;
+        self.give_up(&channel, &error, verdict).await?;
         attempt.fail(error);
 
         Ok(())
@@ -68,7 +86,7 @@ impl SendAlert {
     // and after `handle` failed it itself, which has given up on the alert already.
     async fn failed(self, error: &laravel::Error) -> laravel::Result<()> {
         match NotificationChannel::find(self.channel_id).await? {
-            Some(channel) => self.give_up(&channel, error).await,
+            Some(channel) => self.give_up(&channel, error, Verdict::of(error)).await,
             None => {
                 self.mark(DeliveryStatus::Failed, Some("The channel was deleted.".into()))
                     .await
@@ -76,97 +94,34 @@ impl SendAlert {
         }
     }
 
-    /// Records the failure, passes the alert on to the channel's backup, and tells the admins.
-    async fn give_up(&self, channel: &NotificationChannel, error: &laravel::Error) -> laravel::Result<()> {
+    /// Passes the alert on to the channel's backup. An email that may still get through keeps trying beside it, as a
+    /// mail provider that is down for ten minutes is no reason for the alert never to arrive.
+    async fn give_up(
+        &self,
+        channel: &NotificationChannel,
+        error: &laravel::Error,
+        verdict: Verdict,
+    ) -> laravel::Result<()> {
         if self.has_given_up().await? {
             return Ok(());
         }
 
-        self.finish(channel, Some(error)).await?;
-        let fallback = self.fall_back(channel).await?;
-
-        if let Fallback::SentTo(backup) | Fallback::HeldAt(backup) = &fallback {
-            logs::record(Event::AlertPassedToBackup)
-                .by_system()
-                .on(channel)
-                .with("alert", &self.alert.event)
-                .with("monitor", self.alert.monitor.as_ref().or(self.alert.service.as_ref()))
-                .with("backup", backup)
-                .await?;
+        // Queued first: a failure from here on must not cost the email its further attempts.
+        if channel.kind == ChannelKind::Email
+            && let Some(delivery_id) = self.delivery_id
+            && let Verdict::Temporary { wait_seconds } = verdict
+        {
+            RetryAlertMail {
+                channel_id: channel.id,
+                alert: self.alert.clone(),
+                delivery_id,
+            }
+            .dispatch()
+            .delay(wait_seconds.unwrap_or_default().max(FIRST_RETRY_SECONDS).seconds())
+            .await?;
         }
 
-        notices::channel_failed(channel, &error.to_string(), fallback).await;
-
-        Ok(())
-    }
-
-    /// Sends the alert to the channel's backup as a delivery of its own, under the same limits as
-    /// any other alert. An alert that was already a backup's goes no further, so a chain of
-    /// backups never passes one alert along it.
-    async fn fall_back(&self, channel: &NotificationChannel) -> laravel::Result<Fallback> {
-        let failed = match self.delivery_id {
-            Some(id) => AlertDelivery::find(id).await?,
-            None => None,
-        };
-        let Some(failed) = failed else {
-            return Ok(Fallback::Missing);
-        };
-
-        if failed.backup_for_id.is_some() {
-            return Ok(Fallback::AlreadyBackup);
-        }
-
-        let backup = match channel.backup_channel_id {
-            Some(id) => NotificationChannel::find(id).await?,
-            None => None,
-        };
-        let Some(backup) = backup.filter(|backup| backup.enabled) else {
-            return Ok(Fallback::Missing);
-        };
-
-        // No limit holds a summary back, wherever it ends up...
-        let mut limits = Limits::outside_a_run().await?;
-        let reason = match failed.kind {
-            DeliveryKind::Summary => None,
-            _ => limits.check(&backup).await?,
-        };
-
-        let delivery = create!(AlertDelivery {
-            team_id: failed.team_id,
-            flow_run_id: failed.flow_run_id,
-            node_id: failed.node_id.clone(),
-            notification_channel_id: Some(backup.id),
-            channel_name: backup.name.clone(),
-            channel_kind: backup.kind,
-            incident_id: failed.incident_id,
-            event: failed.event.clone(),
-            kind: failed.kind,
-            status: if reason.is_some() {
-                DeliveryStatus::Held
-            } else {
-                DeliveryStatus::Queued
-            },
-            held_by: reason,
-            backup_for_id: Some(failed.id),
-            created_at: laravel::now(),
-        })
-        .await?;
-
-        if reason.is_some() {
-            limits.held(&delivery, &backup).await?;
-
-            return Ok(Fallback::HeldAt(backup.name));
-        }
-
-        SendAlert {
-            channel_id: backup.id,
-            alert: self.alert.clone(),
-            delivery_id: Some(delivery.id),
-        }
-        .dispatch()
-        .await?;
-
-        Ok(Fallback::SentTo(backup.name))
+        deliveries::give_up(channel, &self.alert, self.delivery_id, error).await
     }
 
     /// A reminder still waiting for its turn (or a retry) when the outage ended; sent now, it would
@@ -218,34 +173,18 @@ impl SendAlert {
 
     async fn forget(&self) -> laravel::Result<()> {
         if let Some(id) = self.delivery_id {
+            mail_log::give_up(id, "The outage was over before this could be sent.").await?;
             AlertDelivery::query().filter(AlertDelivery::id.eq(id)).delete().await?;
         }
 
         Ok(())
     }
 
-    /// Logs how the alert ended, and keeps that on its record.
     async fn finish(&self, channel: &NotificationChannel, error: Option<&laravel::Error>) -> laravel::Result<()> {
-        let error = deliveries::record(channel, &self.alert, error).await?;
-        let status = match error {
-            Some(_) => DeliveryStatus::Failed,
-            None => DeliveryStatus::Sent,
-        };
-
-        self.mark(status, error).await
+        deliveries::finish(channel, &self.alert, self.delivery_id, error).await
     }
 
     async fn mark(&self, status: DeliveryStatus, error: Option<String>) -> laravel::Result<()> {
-        let Some(id) = self.delivery_id else {
-            return Ok(());
-        };
-
-        update!(AlertDelivery::query().filter(AlertDelivery::id.eq(id)) {
-            status,
-            error,
-        })
-        .await?;
-
-        Ok(())
+        deliveries::mark(self.delivery_id, status, error).await
     }
 }

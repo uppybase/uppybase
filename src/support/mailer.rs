@@ -4,9 +4,12 @@ use laravel::config::Config;
 use laravel::config::mail::{MailerConfig, Resend};
 use laravel::mail::{Address, Email, MailerDefinition, SentMessage, Transport};
 
+use crate::actions::mail_log::Attempt;
 use crate::config::mail::Smtp;
-use crate::models::{MailConfig, MailSettings};
-use crate::support::mail_providers::{MailerSendTransport, MailgunTransport, PostmarkTransport, ResendTransport};
+use crate::models::{MailConfig, MailProvider, MailSettings};
+use crate::support::mail_providers::{
+    MailerSendTransport, MailgunTransport, PostmarkTransport, ResendTransport, ShipmailTransport,
+};
 use crate::support::smtp::SmtpTransport;
 
 /// Sends through the provider in the stored mail settings, and through the mailer `.env` describes when there are
@@ -75,16 +78,33 @@ impl ConfigurableTransport {
 
 impl Transport for ConfigurableTransport {
     async fn send(&self, email: &Email) -> laravel::Result<SentMessage> {
-        let Some(settings) = MailSettings::current().await? else {
-            return match &self.env {
-                EnvTransport::Log => log(email),
-                EnvTransport::Smtp(smtp) => smtp.send(email).await,
-                EnvTransport::Resend(resend) => resend.send(email).await,
-            };
+        let settings = MailSettings::current().await?;
+        let provider = match &settings {
+            Some(settings) => settings.config.provider(),
+            None => self.env.provider(),
         };
+        let attempt = Attempt::at(email, provider)?;
 
-        match &*settings.config {
-            config @ MailConfig::Smtp { .. } => self.stored_smtp(config)?.send(email).await,
+        // The email matters more than its row: a log that cannot be written never keeps one from leaving.
+        if let Err(error) = attempt.begin(email).await {
+            laravel::report(error);
+        }
+        let result = match &settings {
+            Some(settings) => self.send_through(&settings.config, email).await,
+            None => self.env.send(email).await,
+        };
+        if let Err(error) = attempt.finish(&result).await {
+            laravel::report(error);
+        }
+
+        result
+    }
+}
+
+impl ConfigurableTransport {
+    async fn send_through(&self, config: &MailConfig, email: &Email) -> laravel::Result<SentMessage> {
+        match config {
+            MailConfig::Smtp { .. } => self.stored_smtp(config)?.send(email).await,
             MailConfig::Resend { key } => ResendTransport::new(Resend::new(key)).send(email).await,
             MailConfig::Postmark { token } => PostmarkTransport { token: token.clone() }.send(email).await,
             MailConfig::MailerSend { key } => MailerSendTransport { key: key.clone() }.send(email).await,
@@ -97,6 +117,25 @@ impl Transport for ConfigurableTransport {
                 .send(email)
                 .await
             }
+            MailConfig::Shipmail { key } => ShipmailTransport { key: key.clone() }.send(email).await,
+        }
+    }
+}
+
+impl EnvTransport {
+    fn provider(&self) -> MailProvider {
+        match self {
+            EnvTransport::Log => MailProvider::Log,
+            EnvTransport::Smtp(_) => MailProvider::Smtp,
+            EnvTransport::Resend(_) => MailProvider::Resend,
+        }
+    }
+
+    async fn send(&self, email: &Email) -> laravel::Result<SentMessage> {
+        match self {
+            EnvTransport::Log => log(email),
+            EnvTransport::Smtp(smtp) => smtp.send(email).await,
+            EnvTransport::Resend(resend) => resend.send(email).await,
         }
     }
 }

@@ -1,7 +1,7 @@
 import { Time } from '@/components/time';
 import { EmptyState } from '@/components/empty-state';
 import { Head, Link } from '@inertiajs/react';
-import { ArrowRight, CircleCheck, Plus, Wrench } from 'lucide-react';
+import { ArrowRight, CircleCheck, MailWarning, Plus, Wrench } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { EngineWarning, type Engine } from '@/components/engine-warning';
@@ -58,6 +58,8 @@ interface Props {
     avgResponseMs: number | null;
     events: Event[];
     maintenance: MaintenanceAhead[];
+    /** Email channels whose alerts have nowhere else to go when mail fails. Admins only. */
+    channelsWithoutBackup: { id: string; name: string }[];
     /** The services that are not simply up, most alarming first. */
     services: { id: string; name: string; status: ServiceStatus; cause: { id: string; name: string } | null }[];
 }
@@ -74,6 +76,7 @@ export default function Show({
     avgResponseMs,
     events,
     maintenance,
+    channelsWithoutBackup,
     services,
 }: Props) {
     useLive([
@@ -86,6 +89,7 @@ export default function Show({
         'avgResponseMs',
         'events',
         'maintenance',
+        'channelsWithoutBackup',
         'services',
     ]);
     const isAdmin = useIsAdmin();
@@ -106,6 +110,8 @@ export default function Show({
             </div>
 
             {!(engine.scheduler && engine.worker) && <EngineWarning engine={engine} />}
+
+            {channelsWithoutBackup.length > 0 && <BackupHint channels={channelsWithoutBackup} />}
 
             {onboarding && <GettingStarted onboarding={onboarding} />}
 
@@ -198,6 +204,30 @@ export default function Show({
 }
 
 Show.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
+
+/** Says which email channels leave an alert with nowhere to go when mail itself does not work. */
+function BackupHint({ channels }: { channels: Props['channelsWithoutBackup'] }) {
+    return (
+        <div
+            role="status"
+            className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-card px-5 py-3 text-sm"
+        >
+            <MailWarning className="size-4 shrink-0 text-status-degraded" />
+            <p className="min-w-0 flex-1 text-muted-foreground">
+                {t(channels.length === 1 ? 'dashboard.backupHint.one' : 'dashboard.backupHint.other', {
+                    name: channels[0].name,
+                    count: channels.length,
+                })}
+            </p>
+            <Link
+                href={channels.length === 1 ? `/notifications/${channels[0].id}/edit` : '/notifications'}
+                className="text-xs font-medium text-brand hover:underline"
+            >
+                {t('dashboard.backupHint.action')}
+            </Link>
+        </div>
+    );
+}
 
 function Stat({
     label,
