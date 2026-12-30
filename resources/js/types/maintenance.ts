@@ -48,8 +48,8 @@ export interface MaintenanceWindowSummary {
     /** The occurrence in progress, or else the next one; null once the window is over. */
     next: Occurrence | null;
     all_monitors: boolean;
-    /** Names of the chosen monitors; empty when the window covers all of them. */
-    monitors: string[];
+    /** The monitors chosen one by one. They are only named while there are few of them. */
+    chosen: { monitors: number; groups: number; names: string[] };
     selector: MaintenanceSelector | null;
     /** How many monitors it covers now; null for all of them, and once the window is over. */
     covered: number | null;

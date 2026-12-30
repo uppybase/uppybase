@@ -10,16 +10,17 @@ use crate::http::handlers::{
     backup_settings, backups, command_palette, command_palette_services, dashboard, display_preferences, environments,
     group_pauses, groups, heartbeat_schedules, incident_exports, incident_resolutions, incident_updates, incidents,
     invitation_resends, invitations, log_exports, logs, mail_messages, mail_settings, mail_settings_tests,
-    mail_webhook_receipts, mail_webhooks, maintenance_completions, maintenance_extensions, maintenance_previews,
-    maintenance_windows, monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
-    monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors,
-    notification_channel_tests, notification_channels, onboarding_dismissals, page_subscribers, password_reset_links,
-    password_resets, passwords, profile, public_page_subscribers, public_status_pages, recovery_codes, security,
-    server_move_arrivals, server_move_closures, server_move_copies, server_move_rehearsals, server_move_takeovers,
-    server_moves, service_checks, service_incidents, service_mutes, service_pauses, services, sessions, settings,
-    setup, setup_backups, setup_mail, setup_moves, status_page_badges, status_page_feeds, status_page_monitor_badges,
-    status_pages, subscription_cancellations, subscription_confirmations, subscriptions, tags, two_factor,
-    two_factor_challenges, two_factor_confirmations, user_two_factor, users,
+    mail_webhook_receipts, mail_webhooks, maintenance_completions, maintenance_extensions, maintenance_monitors,
+    maintenance_previews, maintenance_windows, monitor_checks, monitor_exports, monitor_import_previews,
+    monitor_imports, monitor_pauses, monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags,
+    monitor_selections, monitors, notification_channel_tests, notification_channels, onboarding_dismissals,
+    page_subscribers, password_reset_links, password_resets, passwords, profile, public_page_subscribers,
+    public_status_pages, recovery_codes, security, server_move_arrivals, server_move_closures, server_move_copies,
+    server_move_rehearsals, server_move_takeovers, server_moves, service_checks, service_incidents, service_mutes,
+    service_pauses, services, sessions, settings, setup, setup_backups, setup_mail, setup_moves, status_page_badges,
+    status_page_feeds, status_page_monitor_badges, status_pages, subscription_cancellations,
+    subscription_confirmations, subscriptions, tags, two_factor, two_factor_challenges, two_factor_confirmations,
+    user_two_factor, users,
 };
 use crate::http::middleware::{identify_user, require_admin};
 
@@ -55,6 +56,10 @@ pub fn routes(route: &mut Router) {
         route.get("/incidents/export", incident_exports::show);
         route.get("/incidents/{incident}", incidents::show);
         route.get("/maintenance", maintenance_windows::index);
+        route.get(
+            "/maintenance/{maintenance_window}/monitors",
+            maintenance_monitors::index,
+        );
         route.get("/settings", settings::show);
         route.get("/settings/profile", profile::edit);
         route.put("/settings/profile", profile::update);

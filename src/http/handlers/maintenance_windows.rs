@@ -1,8 +1,12 @@
+use std::collections::HashMap;
+
+use laravel::db::{self, col};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::{Timestamp, civil};
 use laravel::validation::{Sometimes, invalid};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::actions::coverage::{self, Choices, Coverage, Described, Selection};
@@ -74,24 +78,70 @@ pub struct RecurrenceForm {
     until: Option<civil::Date>,
 }
 
-pub async fn index() -> laravel::Result<Page> {
-    let windows = MaintenanceWindow::query()
-        .with(MaintenanceWindow::monitors)
-        .order_by(MaintenanceWindow::starts_at.desc())
-        .order_by(MaintenanceWindow::id.desc())
+/// Past windows are read a page at a time: with a deploy every hour there are thousands.
+const PAST_PER_PAGE: u64 = 25;
+
+/// The most monitors the list names; of more it says how many there are.
+const NAMED: i64 = 5;
+
+#[laravel::query]
+#[derive(Serialize)]
+pub struct IndexQuery {
+    /// Part of a title, or of the name of a label or monitor a window covers.
+    #[validate(max_length(100))]
+    search: Option<String>,
+    /// Whether past windows are unfolded.
+    #[serde(default)]
+    past: bool,
+}
+
+pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
+    let term = query.search.as_deref().map(str::trim).filter(|term| !term.is_empty());
+    let found = match term {
+        Some(term) => Some(coverage::search(term).await?),
+        None => None,
+    };
+    let listed = || {
+        MaintenanceWindow::query()
+            .filter(found.clone().map(|ids| MaintenanceWindow::id.is_in(ids)))
+            .order_by(MaintenanceWindow::starts_at.desc())
+            .order_by(MaintenanceWindow::id.desc())
+    };
+
+    let now = laravel::now().timestamp();
+    // When a repeating window is over is up to its recurrence, so those are read either way. There are never many.
+    let (over, live): (Vec<MaintenanceWindow>, Vec<MaintenanceWindow>) = listed()
+        .filter(MaintenanceWindow::ends_at.gt(now) | MaintenanceWindow::recurrence.is_not_null())
         .get()
-        .await?;
-    // Of a window that is over nobody knows what its selector matched back then, so no number is shown.
-    let live: Vec<MaintenanceWindow> = windows.iter().filter(|window| !window.is_past()).cloned().collect();
-    let covered = coverage::of(&live, None).await?;
-    let selectors = coverage::describe(&windows).await?;
+        .await?
+        .into_iter()
+        .partition(MaintenanceWindow::is_past);
+    let over: Vec<Uuid> = over.iter().map(|window| window.id).collect();
+    let past = || {
+        listed().filter(
+            (MaintenanceWindow::ends_at.le(now) & MaintenanceWindow::recurrence.is_null())
+                | MaintenanceWindow::id.is_in(over.clone()),
+        )
+    };
+    let past_count = past().count().await?;
+    let past_windows = if query.past {
+        let page = past().cursor_paginate(PAST_PER_PAGE).await?.appends(&query);
+        let mut rows = summaries(page.items()).await?.into_iter();
 
-    let windows: Vec<Value> = windows
-        .iter()
-        .map(|window| summarize(window, selectors.get(&window.id), covered.get(&window.id)))
-        .collect();
+        Some(page.map(|_| rows.next()))
+    } else {
+        None
+    };
 
-    Ok(inertia::render("maintenance/Index", props! { windows }))
+    Ok(inertia::render(
+        "maintenance/Index",
+        props! {
+            windows => summaries(&live).await?,
+            past => past_windows,
+            past_count,
+            search => query.search,
+        },
+    ))
 }
 
 #[laravel::query]
@@ -102,13 +152,20 @@ pub struct CreateQuery {
     from: Option<Uuid>,
 }
 
-pub async fn create(Query(query): Query<CreateQuery>) -> laravel::Result<Page> {
+pub async fn create(Query(query): Query<CreateQuery>, request: Request) -> laravel::Result<Page> {
     let monitor_ids: Vec<Uuid> = query
         .monitors
         .iter()
         .flat_map(|ids| ids.split(','))
         .filter_map(|id| id.trim().parse().ok())
         .collect();
+    let labelled = request.uri().query().unwrap_or_default();
+    let selector = coverage::selecting(
+        ids_in(labelled, "tag"),
+        ids_in(labelled, "group"),
+        ids_in(labelled, "environment"),
+    )
+    .await?;
     let earlier = match query.from {
         Some(id) => {
             MaintenanceWindow::query()
@@ -137,7 +194,10 @@ pub async fn create(Query(query): Query<CreateQuery>) -> laravel::Result<Page> {
             "recurrence": null,
             "all_monitors": false,
             "monitor_ids": monitor_ids,
-            "selector": null,
+            "selector": match &selector {
+                Some(selector) => Some(coverage::describe_selector(selector).await?),
+                None => None,
+            },
         }),
     };
 
@@ -209,6 +269,16 @@ pub async fn destroy(maintenance_window: MaintenanceWindow) -> laravel::Result<R
     entry.await?;
 
     Ok(redirect!(index))
+}
+
+/// The ids given to a field that may be repeated, like `tag=1&tag=2`. A typed query keeps only the last of those.
+fn ids_in(query: &str, field: &str) -> Vec<Uuid> {
+    query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .filter(|(name, _)| *name == field)
+        .filter_map(|(_, id)| id.parse().ok())
+        .collect()
 }
 
 /// What a selector can go by. Services go by their id, as they have no name that is unique regardless of case.
@@ -339,32 +409,102 @@ impl RecurrenceForm {
     }
 }
 
-fn summarize(window: &MaintenanceWindow, selector: Option<&Described>, coverage: Option<&Coverage>) -> Value {
-    let now = laravel::now().timestamp();
-    let next = window.next_occurrence(now);
-    let state = match next {
-        Some(next) if next.starts_at <= now => "active",
-        Some(_) => "upcoming",
-        None => "past",
-    };
-    let covered = match coverage {
-        Some(Coverage::Only(ids)) => Some(ids.len()),
-        _ => None,
-    };
-    let monitors: Vec<&str> = window.monitors.iter().map(|monitor| monitor.name.as_str()).collect();
+/// The monitors of a window that were chosen one by one.
+#[derive(Default, Serialize)]
+struct Chosen {
+    monitors: i64,
+    groups: i64,
+    /// Empty when there are too many to name.
+    names: Vec<String>,
+}
 
-    json!({
-        "id": window.id,
-        "title": window.title,
-        "description": window.description,
-        "starts_at": window.starts_at,
-        "ends_at": window.ends_at,
-        "recurrence": window.recurrence,
-        "next": next,
-        "all_monitors": window.all_monitors,
-        "monitors": monitors,
-        "selector": selector,
-        "covered": covered,
-        "state": state,
-    })
+async fn chosen(windows: &[MaintenanceWindow]) -> laravel::Result<HashMap<Uuid, Chosen>> {
+    let ids: Vec<Uuid> = windows.iter().map(|window| window.id).collect();
+    let listed = || {
+        db::table("maintenance_window_monitor as listed")
+            .join("monitors as monitor", col("monitor.id").eq(col("listed.monitor_id")))
+    };
+
+    let mut chosen: HashMap<Uuid, Chosen> = listed()
+        .filter(col("listed.maintenance_window_id").is_in(&ids))
+        .group_by(["listed.maintenance_window_id"])
+        .select((
+            "listed.maintenance_window_id",
+            col("monitor.id").count(),
+            col("monitor.group_id").count_distinct(),
+        ))
+        .get::<(Uuid, i64, i64)>()
+        .await?
+        .into_iter()
+        .map(|(id, monitors, groups)| {
+            let names = Vec::new();
+
+            (
+                id,
+                Chosen {
+                    monitors,
+                    groups,
+                    names,
+                },
+            )
+        })
+        .collect();
+    let few: Vec<Uuid> = chosen
+        .iter()
+        .filter(|(_, chosen)| chosen.monitors <= NAMED)
+        .map(|(id, _)| *id)
+        .collect();
+    let names = listed()
+        .filter(col("listed.maintenance_window_id").is_in(&few))
+        .order_by(col("monitor.name").asc())
+        .select(["listed.maintenance_window_id", "monitor.name"])
+        .get::<(Uuid, String)>()
+        .await?;
+
+    for (id, name) in names {
+        chosen.entry(id).or_default().names.push(name);
+    }
+
+    Ok(chosen)
+}
+
+/// What the list shows of these windows, in their order.
+async fn summaries(windows: &[MaintenanceWindow]) -> laravel::Result<Vec<Value>> {
+    // Of a window that is over nobody knows what its selector matched back then, so no number is shown.
+    let live: Vec<MaintenanceWindow> = windows.iter().filter(|window| !window.is_past()).cloned().collect();
+    let covered = coverage::of(&live, None).await?;
+    let selectors = coverage::describe(windows).await?;
+    let mut chosen = chosen(windows).await?;
+    let now = laravel::now().timestamp();
+
+    Ok(windows
+        .iter()
+        .map(|window| {
+            let next = window.next_occurrence(now);
+            let state = match next {
+                Some(next) if next.starts_at <= now => "active",
+                Some(_) => "upcoming",
+                None => "past",
+            };
+            let covered = match covered.get(&window.id) {
+                Some(Coverage::Only(ids)) => Some(ids.len()),
+                _ => None,
+            };
+
+            json!({
+                "id": window.id,
+                "title": window.title,
+                "description": window.description,
+                "starts_at": window.starts_at,
+                "ends_at": window.ends_at,
+                "recurrence": window.recurrence,
+                "next": next,
+                "all_monitors": window.all_monitors,
+                "chosen": chosen.remove(&window.id).unwrap_or_default(),
+                "selector": selectors.get(&window.id),
+                "covered": covered,
+                "state": state,
+            })
+        })
+        .collect())
 }

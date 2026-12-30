@@ -41,7 +41,7 @@ async fn an_admin_can_plan_a_window_for_chosen_monitors(app: Application) -> lar
         .component("maintenance/Index")
         .equals("windows.0.title", "Database upgrade")
         .equals("windows.0.state", "upcoming")
-        .equals("windows.0.monitors.0", monitor.name.as_str());
+        .equals("windows.0.chosen.names.0", monitor.name.as_str());
 
     Ok(())
 }
@@ -108,12 +108,13 @@ async fn an_admin_can_plan_a_recurring_window(app: Application) -> laravel::Resu
 
     app.travel_to("2027-07-01T12:00:00Z".parse::<Timestamp>()?);
 
-    app.get("/maintenance")
+    app.get("/maintenance?past=true")
         .acting_as(&admin)
         .await
         .assert_inertia()
-        .equals("windows.0.state", "past")
-        .equals("windows.0.next", json!(null));
+        .has_count("windows", 0)
+        .equals("past.data.0.state", "past")
+        .equals("past.data.0.next", json!(null));
 
     Ok(())
 }

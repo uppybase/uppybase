@@ -352,12 +352,12 @@ async fn every_screen_shows_what_a_selector_covers(app: Application) -> laravel:
 
     // Of work that is over nobody knows what it covered, so no number is made up. The log still has it.
     app.travel(16.minutes());
-    app.get("/maintenance")
+    app.get("/maintenance?past=true")
         .acting_as(&admin)
         .await
         .assert_inertia()
-        .equals("windows.0.state", "past")
-        .equals("windows.0.covered", json!(null));
+        .equals("past.data.0.state", "past")
+        .equals("past.data.0.covered", json!(null));
     app.assert_database_has(
         "log_entries",
         json!({ "event": "maintenance.started", "context": { "monitors": 1 } }),
