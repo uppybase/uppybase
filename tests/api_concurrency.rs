@@ -298,10 +298,14 @@ async fn a_new_tag_does_not_get_in_the_way_of_a_name_being_changed(_app: Applica
         let rename = db::transaction(async |_| {
             names::lock().await?;
 
+            // The locks of every database on the server are listed, those of the tests beside this one too...
             loop {
-                let waiting = db::query!("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
-                    .select()
-                    .await?;
+                let waiting = db::query!(
+                    "SELECT 1 FROM pg_locks JOIN pg_database ON pg_database.oid = pg_locks.database
+                     WHERE locktype = 'advisory' AND NOT granted AND datname = current_database()"
+                )
+                .select()
+                .await?;
                 if !waiting.is_empty() {
                     break;
                 }
