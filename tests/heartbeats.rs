@@ -169,7 +169,7 @@ async fn a_missed_deadline_is_handed_out_once_and_again_when_the_job_got_lost(ap
     monitors::dispatch_due().await?;
     queue.assert_pushed_times::<CheckMonitor>(1);
 
-    app.travel(6.minutes());
+    app.travel(16.minutes());
     monitors::dispatch_due().await?;
     queue.assert_pushed_times::<CheckMonitor>(2);
 

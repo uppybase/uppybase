@@ -41,9 +41,98 @@ async fn a_dispatched_monitor_waits_for_its_next_interval(app: Application) -> l
     monitors::dispatch_due().await?;
     queue.assert_pushed_times::<CheckMonitor>(1);
 
+    drop(queue);
+    let queue = queue::fake();
     app.travel(61.seconds());
     monitors::dispatch_due().await?;
+    queue.assert_pushed_times::<CheckMonitor>(1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_monitor_whose_check_still_waits_is_not_queued_again(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let web = create!(Monitor::factory() { interval_seconds: 60 }).await?;
+    let push = Monitor::factory().push().create().await?;
+
+    for _ in 0..10 {
+        monitors::dispatch_due().await?;
+        app.travel(61.seconds());
+    }
     queue.assert_pushed_times::<CheckMonitor>(2);
+    // It stays due, so its next check is queued as soon as the last one is out of the way.
+    assert!(Monitor::find_or_fail(web.id).await?.next_check_at <= laravel::now().timestamp());
+
+    // Nothing took these off the queue, as when it was cleared.
+    app.travel(6.minutes());
+    monitors::dispatch_due().await?;
+    for monitor in [web, push] {
+        let count = queue
+            .pushed::<CheckMonitor>()
+            .iter()
+            .filter(|job| job.monitor_id == monitor.id)
+            .count();
+        assert_eq!(count, 2, "{}", monitor.name);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn monitors_that_became_due_together_are_spread_out_after_their_first_check(
+    app: Application,
+) -> laravel::Result<()> {
+    let queue = queue::fake();
+    app.freeze_time();
+    let start = laravel::now().timestamp();
+    for _ in 0..120 {
+        create!(Monitor::factory() { interval_seconds: 60, next_check_at: start }).await?;
+    }
+    // On its own among them, so it keeps its rhythm.
+    let hourly = create!(Monitor::factory() { interval_seconds: 3600, next_check_at: start }).await?;
+
+    monitors::dispatch_due().await?;
+    queue.assert_pushed_times::<CheckMonitor>(121);
+
+    let next = Monitor::query()
+        .filter(Monitor::interval_seconds.eq(60))
+        .pluck(Monitor::next_check_at)
+        .await?;
+    let ticks: std::collections::HashSet<i64> =
+        next.iter().map(|at| (at.as_second() - start.as_second()) / 5).collect();
+    assert!(ticks.len() >= 5, "{ticks:?}");
+    assert!(
+        next.iter()
+            .all(|at| *at >= start.plus(30.seconds()) && *at <= start.plus(60.seconds())),
+        "never later than their interval, and not right away again"
+    );
+    assert_eq!(
+        Monitor::find_or_fail(hourly.id).await?.next_check_at,
+        start.plus(3600.seconds())
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_check_that_changes_the_next_deadline_itself_keeps_it(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let _http = laravel::http::client::fake().with("*", 503);
+    let monitor = create!(Monitor::factory() {
+        interval_seconds: 600,
+        retries: 2,
+        retry_interval_seconds: Some(20),
+    })
+    .await?;
+
+    // The queue runs the job on the spot here, so it is done before the scheduler looks at the next deadline.
+    monitors::dispatch_due().await?;
+
+    assert_eq!(
+        Monitor::find_or_fail(monitor.id).await?.next_check_at,
+        laravel::now().plus(20.seconds()).timestamp()
+    );
 
     Ok(())
 }
@@ -51,7 +140,7 @@ async fn a_dispatched_monitor_waits_for_its_next_interval(app: Application) -> l
 #[laravel::test]
 async fn a_monitor_keeps_its_rhythm_when_the_scheduler_is_late(app: Application) -> laravel::Result<()> {
     app.freeze_time();
-    let _queue = queue::fake();
+    let queue = queue::fake();
     let monitor = create!(Monitor::factory() { interval_seconds: 60 }).await?;
     let due = monitor.next_check_at;
 
@@ -63,6 +152,8 @@ async fn a_monitor_keeps_its_rhythm_when_the_scheduler_is_late(app: Application)
     );
 
     // After a long outage the monitor is checked once and starts a fresh rhythm, without a backlog.
+    drop(queue);
+    let _queue = queue::fake();
     app.travel(10.minutes());
     monitors::dispatch_due().await?;
     assert_eq!(
