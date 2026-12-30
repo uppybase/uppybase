@@ -4,6 +4,9 @@
 #   .github/scripts/try-install.sh <image>            a new installation
 #   .github/scripts/try-install.sh <image> v1.2.3     an upgrade of that release, with data in it
 #
+# compose.yaml comes from the commit the image was built from. For an image without that label, set
+# UPPYBASE_REPOSITORY_RAW_URL, such as to file://$PWD for the one in this checkout.
+#
 # It runs in a temporary directory under a Compose project of its own and removes both afterwards.
 set -euo pipefail
 
@@ -86,12 +89,12 @@ if [ -n "$from" ]; then
 
     say "Upgrading to $image"
     sed -i.bak "s|^UPPYBASE_IMAGE=.*|UPPYBASE_IMAGE=$image|" "$UPPYBASE_DIR/.env"
-    UPPYBASE_REPOSITORY_RAW_URL="file://$checkout" sh "$checkout/install.sh"
+    sh "$checkout/install.sh"
     after="$(sql "$counts")"
     [ "$before" = "$after" ] || fail "The upgrade changed the data: users, monitors, days of history and pages were $before and are $after."
 else
     say "Installing $image"
-    UPPYBASE_REPOSITORY_RAW_URL="file://$checkout" UPPYBASE_IMAGE="$image" sh "$checkout/install.sh"
+    UPPYBASE_IMAGE="$image" sh "$checkout/install.sh"
     check_page /setup auth/Setup
     add_data
 fi
