@@ -30,7 +30,7 @@ async fn a_published_page_is_public_and_hides_internals(app: Application) -> lar
         .has_count("status.monitors", 2)
         .equals("status.monitors.0.name", "API")
         .equals("status.monitors.0.uptime", 1.0)
-        .has_count("status.monitors.0.buckets", 90)
+        .has_count("status.monitors.0.days", 90)
         .equals("status.monitors.1.status", "down")
         .missing("status.monitors.0.target")
         .missing("status.monitors.0.id")

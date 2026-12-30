@@ -366,7 +366,7 @@ async fn guests_cannot_see_windows(app: Application) -> laravel::Result<()> {
 async fn the_dashboard_shows_monitors_under_maintenance(app: Application) -> laravel::Result<()> {
     let viewer = User::factory().viewer().create().await?;
     let covered = create!(Monitor::factory() { name: "A", status: MonitorStatus::Down }).await?;
-    create!(Monitor::factory() { name: "B" }).await?;
+    let other = create!(Monitor::factory() { name: "B" }).await?;
     let window = create!(MaintenanceWindow::factory() { title: "Switch swap" }).await?;
     window.monitors().attach(&covered).await?;
 
@@ -374,8 +374,8 @@ async fn the_dashboard_shows_monitors_under_maintenance(app: Application) -> lar
         .acting_as(&viewer)
         .await
         .assert_inertia()
-        .equals("monitors.0.maintenance", true)
-        .equals("monitors.1.maintenance", false);
+        .equals(&format!("statuses.{}.0", covered.id), "maintenance")
+        .equals(&format!("statuses.{}.0", other.id), "pending");
 
     app.get(format!("/monitors/{}", covered.id))
         .acting_as(&viewer)

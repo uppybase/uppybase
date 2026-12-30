@@ -15,7 +15,7 @@ use crate::actions::mail_settings;
 use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::names;
 use crate::actions::page_services::{self, PageServices, Placement, PublicReport, PublicService};
-use crate::actions::uptime::{self, Bucket};
+use crate::actions::uptime::{self, Slice};
 use crate::http::middleware::host_of;
 use laravel::model::joined;
 
@@ -37,6 +37,8 @@ pub struct PublicStatus {
     pub reports: Vec<PublicReport>,
     pub services: Vec<PublicService>,
     pub monitors: Vec<PublicMonitor>,
+    /// Unix seconds at which the first day of the monitors' history starts.
+    pub history_starts_at: i64,
     pub incidents: Vec<PublicIncident>,
     pub maintenance: Vec<PublicMaintenance>,
     pub generated_at: Timestamp,
@@ -70,7 +72,8 @@ pub struct PublicMonitor {
     pub paused: bool,
     pub maintenance: bool,
     pub uptime: Option<f64>,
-    pub buckets: Vec<Bucket>,
+    /// One for each day since `history_starts_at`, oldest first.
+    pub days: Vec<Slice>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -124,7 +127,8 @@ async fn summarize(page: &StatusPage) -> laravel::Result<PublicStatus> {
     let ids: Vec<Uuid> = monitors.iter().map(|monitor| monitor.id).collect();
 
     let mut history = uptime::daily_history(&ids, HISTORY_DAYS).await?;
-    let downtime = uptime::downtime(&ids, uptime::starts_at(&history)).await?;
+    let history_starts_at = uptime::starts_at(&history);
+    let downtime = uptime::downtime(&ids, history_starts_at).await?;
     let page_services = PageServices::of(page).await?;
     let incidents = recent_incidents(&monitors, &ids, &page_services).await?;
     let current = maintenance::current().await?;
@@ -160,7 +164,7 @@ async fn summarize(page: &StatusPage) -> laravel::Result<PublicStatus> {
                 status: monitor.status,
                 paused: monitor.paused,
                 maintenance: current.covers(monitor.id),
-                buckets,
+                days: buckets.iter().map(Slice::from).collect(),
             }
         })
         .collect();
@@ -171,6 +175,7 @@ async fn summarize(page: &StatusPage) -> laravel::Result<PublicStatus> {
         reports: page_services.reports(&current).await?,
         services,
         monitors,
+        history_starts_at,
         incidents,
         maintenance,
         generated_at: laravel::now().timestamp(),

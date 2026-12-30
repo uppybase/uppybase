@@ -1,11 +1,16 @@
 import { useEffect, useState } from 'react';
 
-import { displayStatus, type DisplayStatus } from '@/components/status-dot';
-import type { MonitorSummary } from '@/types';
+import type { DisplayStatus } from '@/components/status-dot';
 
 export const monitorSorts = ['name', 'status', 'response', 'uptime'] as const;
 
 export type MonitorSort = (typeof monitorSorts)[number];
+
+interface Sortable {
+    status: DisplayStatus;
+    avg_response_ms: number | null;
+    uptime: number | null;
+}
 
 const storageKey = 'overview.sort';
 
@@ -28,10 +33,10 @@ function byNumber(a: number | null, b: number | null, direction: 1 | -1): number
     return (a - b) * direction;
 }
 
-const comparers: Record<MonitorSort, (a: MonitorSummary, b: MonitorSummary) => number> = {
+const comparers: Record<MonitorSort, (a: Sortable, b: Sortable) => number> = {
     // The server already sends the monitors by name.
     name: () => 0,
-    status: (a, b) => urgency[displayStatus(a)] - urgency[displayStatus(b)],
+    status: (a, b) => urgency[a.status] - urgency[b.status],
     response: (a, b) => byNumber(a.avg_response_ms, b.avg_response_ms, -1),
     uptime: (a, b) => byNumber(a.uptime, b.uptime, 1),
 };
@@ -66,6 +71,6 @@ export function useMonitorSort() {
     return {
         sort,
         choose,
-        sorted: (monitors: MonitorSummary[]) => monitors.toSorted(comparers[sort]),
+        sorted: <Monitor extends Sortable>(monitors: Monitor[]) => monitors.toSorted(comparers[sort]),
     };
 }

@@ -10,8 +10,10 @@ import { ServiceStatusDot } from '@/components/service-status';
 import { StatusDot, displayStatus, type DisplayStatus } from '@/components/status-dot';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { UptimeBar } from '@/components/uptime-bar';
+import { WindowedList } from '@/components/windowed-list';
 import { useLive } from '@/hooks/use-live';
 import { useForcedTheme } from '@/hooks/use-theme';
+import { toBuckets } from '@/lib/buckets';
 import { formatDateMinute, formatRelative, formatSpan, formatUptime } from '@/lib/format';
 import { useIsPhone } from '@/hooks/use-is-phone';
 import { t } from '@/lib/i18n';
@@ -202,11 +204,22 @@ export default function Show({ page, status }: Props) {
                             {heading && (
                                 <h2 className="mb-2 px-1 text-sm font-medium text-muted-foreground">{heading}</h2>
                             )}
-                            <ul className="divide-y rounded-xl border bg-card">
-                                {monitors.map((monitor) => (
-                                    <PublicMonitorRow key={monitor.name} monitor={monitor} />
-                                ))}
-                            </ul>
+                            <WindowedList
+                                items={monitors}
+                                total={status.monitors.length}
+                                startsBelow={index > 0}
+                                rowHeight={PUBLIC_ROW_HEIGHT}
+                                className="rounded-xl border bg-card"
+                                rowsClassName="divide-y"
+                            >
+                                {(monitor) => (
+                                    <PublicMonitorRow
+                                        key={monitor.name}
+                                        monitor={monitor}
+                                        historyStartsAt={status.history_starts_at}
+                                    />
+                                )}
+                            </WindowedList>
                         </section>
                     );
                 })
@@ -296,14 +309,19 @@ function sinceFirst<Day>(days: Day[], hasData: (day: Day) => boolean): Day[] {
     return days.slice(Math.max(0, from));
 }
 
-function PublicMonitorRow({ monitor }: { monitor: PublicMonitor }) {
+const DAY = 24 * 60 * 60;
+/** What a monitor measures on the page, until it has been drawn. */
+const PUBLIC_ROW_HEIGHT = 121;
+
+function PublicMonitorRow({ monitor, historyStartsAt }: { monitor: PublicMonitor; historyStartsAt: number }) {
     const state = displayStatus(monitor) as PublicState;
     const uptime = formatUptime(monitor.uptime);
     const isPhone = useIsPhone();
-    const buckets = isPhone ? sinceFirst(monitor.buckets, (bucket) => bucket.checks > 0) : monitor.buckets;
+    const days = toBuckets(monitor.days, historyStartsAt, DAY);
+    const buckets = isPhone ? sinceFirst(days, (day) => day.checks > 0) : days;
 
     return (
-        <li className="px-5 py-4">
+        <div role="listitem" className="px-5 py-4">
             <div className="flex items-center gap-3">
                 <StatusDot status={state} />
                 <span className="truncate font-medium">{monitor.name}</span>
@@ -317,7 +335,7 @@ function PublicMonitorRow({ monitor }: { monitor: PublicMonitor }) {
                 <span className="text-muted-foreground">{t('status.uptime', { uptime })}</span>
                 <span>{t('status.today')}</span>
             </div>
-        </li>
+        </div>
     );
 }
 

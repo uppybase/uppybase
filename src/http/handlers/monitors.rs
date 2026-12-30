@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -15,9 +17,10 @@ use crate::actions::identity::Identity;
 use crate::actions::logs::{self, Event, Subject};
 use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
+use crate::actions::recent_history;
 use crate::actions::services::{self, ServiceRef};
 use crate::actions::tags::TagChoice;
-use crate::actions::uptime::{self, Bucket, Measure};
+use crate::actions::uptime::{self, Bucket, Measure, Slice};
 use crate::automations::effects;
 use crate::automations::events::EventType;
 use crate::automations::matching;
@@ -30,8 +33,6 @@ use crate::models::{
     Tag, User,
 };
 
-const BUCKET_SECONDS: i64 = 30 * 60;
-const BUCKETS: i64 = 48;
 const RECENT_RESULTS: u64 = 50;
 const SELECTED_RESULTS: u64 = 200;
 const ACTIVITY_LIMIT: u64 = 8;
@@ -116,12 +117,44 @@ struct MonitorSummary {
     service: Option<ServiceRef>,
 }
 
+/// What the overview shows of a monitor that only changes when someone edits it.
+#[derive(Serialize)]
+struct MonitorRow {
+    id: Uuid,
+    name: String,
+    kind: ProbeKind,
+    target: Option<String>,
+    tags: Vec<Tag>,
+    group: Option<MonitorGroup>,
+    environment: Option<MonitorEnvironment>,
+    service: Option<ServiceRef>,
+}
+
+/// How a monitor stands and the Unix time of its latest check. The overview asks for every monitor's each few
+/// seconds, so it travels as a pair.
+#[derive(Serialize)]
+struct Standing(DisplayStatus, Option<i64>);
+
+/// The last day of the listed monitors, in slices of `bucket_seconds` from `starts_at` on.
+#[derive(Serialize)]
+struct RecentDay {
+    starts_at: i64,
+    bucket_seconds: i64,
+    monitors: HashMap<Uuid, MonitorDay>,
+}
+
+#[derive(Serialize)]
+struct MonitorDay {
+    uptime: Option<f64>,
+    avg_response_ms: Option<i64>,
+    buckets: Vec<Slice>,
+}
+
 /// A run of monitors the overview shows together: one group, or the monitors in none.
 #[derive(Serialize)]
 struct Section {
     group: Option<MonitorGroup>,
     status: DisplayStatus,
-    monitor_ids: Vec<Uuid>,
 }
 
 pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
@@ -149,7 +182,7 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
 
     let status = query.status.filter(|status| STATUSES.contains(&status.as_str()));
 
-    let mut monitors = Monitor::query().with((Monitor::tags, Monitor::group, Monitor::environment));
+    let mut monitors = Monitor::query().with(Monitor::group);
 
     if let Some(name) = &tag {
         monitors = monitors.has_where(Monitor::tags, Tag::name.eq(name));
@@ -168,39 +201,34 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
         .order_by(Monitor::id.asc())
         .get()
         .await?;
-    let ids: Vec<Uuid> = monitors.iter().map(|monitor| monitor.id).collect();
-    let mut history = uptime::history(&ids, BUCKET_SECONDS, BUCKETS).await?;
-    let downtime = uptime::downtime(&ids, uptime::starts_at(&history)).await?;
     let maintenance = maintenance::current().await?;
     let sections = sections(&monitors, &maintenance);
-    let mut services = services::by_monitor().await?;
-    let group = group.map(|group| group.name.clone());
-    let environment = environment.map(|environment| environment.name.clone());
-
-    let has_services = !services.is_empty() || Service::query().count().await? > 0;
-
-    let monitors: Vec<MonitorSummary> = monitors
-        .into_iter()
+    let statuses: HashMap<Uuid, Standing> = monitors
+        .iter()
         .map(|monitor| {
-            let buckets = history.remove(&monitor.id).unwrap_or_default();
-            let down_seconds = downtime.get(&monitor.id).copied().unwrap_or(0);
+            let status = monitor.display_status(maintenance.covers(monitor.id));
 
-            summarize(
-                &monitor,
-                buckets,
-                down_seconds,
-                maintenance.covers(monitor.id),
-                services.remove(&monitor.id),
+            (
+                monitor.id,
+                Standing(status, monitor.last_checked_at.map(|at| at.as_second())),
             )
         })
         .collect();
+    let created: Vec<(Uuid, Timestamp)> = monitors
+        .iter()
+        .map(|monitor| (monitor.id, monitor.created_at))
+        .collect();
+    let group = group.map(|group| group.name.clone());
+    let environment = environment.map(|environment| environment.name.clone());
 
     Ok(inertia::render(
         "monitors/Index",
         props! {
             engine => engine::health().await?,
-            monitors,
+            monitors => inertia::lazy(async move || rows(monitors).await),
+            statuses,
             sections,
+            history => inertia::defer(async move || recent_day(created).await),
             tags,
             tag,
             groups,
@@ -208,9 +236,60 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             environments,
             environment,
             status,
-            hasServices => has_services,
+            hasServices => Service::query().exists().await?,
         },
     ))
+}
+
+async fn rows(mut monitors: Vec<Monitor>) -> laravel::Result<Vec<MonitorRow>> {
+    monitors.load((Monitor::tags, Monitor::environment)).await?;
+    let mut services = services::by_monitor().await?;
+
+    Ok(monitors
+        .into_iter()
+        .map(|monitor| MonitorRow {
+            id: monitor.id,
+            kind: monitor.probe.kind(),
+            target: monitor.probe.target(),
+            tags: Tag::sorted(&monitor.tags),
+            group: (*monitor.group).clone(),
+            environment: (*monitor.environment).clone(),
+            service: services.remove(&monitor.id),
+            name: monitor.name,
+        })
+        .collect())
+}
+
+/// The last day of these monitors, each given with when it was created.
+async fn recent_day(monitors: Vec<(Uuid, Timestamp)>) -> laravel::Result<RecentDay> {
+    let history = recent_history::all().await?;
+    let starts_at = uptime::starts_at(&history);
+    let ids: Vec<Uuid> = monitors.iter().map(|(id, _)| *id).collect();
+    let downtime = uptime::downtime(&ids, starts_at).await?;
+
+    let monitors = monitors
+        .into_iter()
+        .filter_map(|(id, created_at)| {
+            let buckets = history.get(&id)?;
+            let totals = uptime::totals(buckets);
+            let down_seconds = downtime.get(&id).copied().unwrap_or(0);
+
+            Some((
+                id,
+                MonitorDay {
+                    uptime: (totals.checks > 0).then(|| uptime::share_since(created_at, starts_at, down_seconds)),
+                    avg_response_ms: totals.avg_response_ms,
+                    buckets: buckets.iter().map(Slice::from).collect(),
+                },
+            ))
+        })
+        .collect();
+
+    Ok(RecentDay {
+        starts_at,
+        bucket_seconds: recent_history::BUCKET_SECONDS,
+        monitors,
+    })
 }
 
 pub async fn show(
@@ -1012,7 +1091,6 @@ fn sections(monitors: &[Monitor], maintenance: &Maintenance) -> Vec<Section> {
                     .iter()
                     .map(|monitor| monitor.display_status(maintenance.covers(monitor.id))),
             ),
-            monitor_ids: members.iter().map(|monitor| monitor.id).collect(),
         })
         .collect()
 }

@@ -35,6 +35,7 @@ pub mod page_outages;
 pub mod page_services;
 pub mod page_subscribers;
 pub mod probes;
+pub mod recent_history;
 pub mod relay;
 pub mod retention;
 pub mod rollups;

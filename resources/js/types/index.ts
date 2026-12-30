@@ -73,6 +73,15 @@ export interface Bucket {
     max_response_ms: number | null;
 }
 
+/** Checks, failures and average response time of one stretch of a history, for lists that hold thousands of them. */
+export type Slice = [checks: number, failures: number, avg_response_ms: number | null];
+
+/** What the overview shows of a monitor that only changes when someone edits it. */
+export type MonitorListing = Pick<
+    MonitorSummary,
+    'id' | 'name' | 'kind' | 'target' | 'tags' | 'group' | 'environment' | 'service'
+>;
+
 export interface MonitorSummary {
     id: string;
     name: string;
@@ -467,6 +476,7 @@ export interface MonitorOption {
     name: string;
     kind: MonitorKind;
     group: string | null;
+    tags: string[];
 }
 
 export type OverallStatus = 'operational' | 'partial_outage' | 'major_outage' | 'maintenance' | 'unknown';
@@ -504,8 +514,11 @@ export interface PublicStatus {
         paused: boolean;
         maintenance: boolean;
         uptime: number | null;
-        buckets: Bucket[];
+        /** One for each day since `history_starts_at`, oldest first. */
+        days: Slice[];
     }[];
+    /** Unix seconds at which the first day of the history starts. */
+    history_starts_at: number;
     incidents: { name: string; started_at: string; resolved_at: string | null }[];
     maintenance: PublicMaintenance[];
     generated_at: string;
