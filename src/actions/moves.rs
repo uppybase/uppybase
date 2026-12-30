@@ -15,8 +15,8 @@ use crate::actions::backups::DUMP_OPTIONS;
 use crate::actions::installation;
 use crate::actions::logs::{self, Event};
 use crate::models::{
-    BackupSettings, InstallationRole, MailSettings, Monitor, MoveStatus, NotificationChannel, ServerMove, StatusPage,
-    User,
+    BackupSettings, InstallationRole, MailSettings, MailWebhook, Monitor, MoveStatus, NotificationChannel, ServerMove,
+    StatusPage, User,
 };
 use crate::support::move_channel::{self, CHUNK, Keys};
 use crate::support::postgres::{self, Postgres};
@@ -267,6 +267,12 @@ pub async fn secrets() -> laravel::Result<Value> {
         .iter()
         .map(|settings| json!({ "id": settings.id, "config": &*settings.config }))
         .collect();
+    let webhooks: Vec<Value> = MailWebhook::query()
+        .get()
+        .await?
+        .iter()
+        .map(|webhook| json!({ "id": webhook.id, "secret": &*webhook.secret }))
+        .collect();
     let backups: Vec<Value> = BackupSettings::query()
         .get()
         .await?
@@ -293,6 +299,7 @@ pub async fn secrets() -> laravel::Result<Value> {
         "monitors": monitors,
         "notification_channels": channels,
         "mail_settings": mail,
+        "mail_webhooks": webhooks,
         "backup_settings": backups,
         "users": users,
     }))
@@ -300,9 +307,10 @@ pub async fn secrets() -> laravel::Result<Value> {
 
 /// Every column that is encrypted with `APP_KEY`, as `table.column`. [`secrets`] sends these and
 /// `tests/moves.rs` fails when a model gains an encrypted field that is not listed here.
-pub const SECRET_COLUMNS: [&str; 6] = [
+pub const SECRET_COLUMNS: [&str; 7] = [
     "backup_settings.s3",
     "mail_settings.config",
+    "mail_webhooks.secret",
     "monitors.probe",
     "notification_channels.config",
     "users.two_factor_recovery_codes",

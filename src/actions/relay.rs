@@ -7,7 +7,7 @@ use std::time::Instant;
 use hickory_resolver::Resolver;
 use laravel::axum::http::Uri;
 use laravel::cache;
-use laravel::http::client;
+use laravel::http::{StatusCode, client};
 use laravel::model::update;
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -22,6 +22,7 @@ use crate::actions::takeover::{self, Link};
 use crate::actions::{installation, moves};
 use crate::http::middleware::host_of;
 use crate::models::{InstallationRole, Monitor, MoveStatus, ServerMove, StatusPage};
+use crate::support::mail_webhooks::SIGNATURE_HEADERS;
 use crate::support::move_channel::Keys;
 
 /// How long the servers keep passing things on when nobody closes the move.
@@ -140,6 +141,26 @@ pub async fn pass_on_heartbeat(destination: &Destination, token: &str, report: R
         Ok(answer) if answer["found"] == true => Passed::Recorded,
         Ok(_) => Passed::Unknown,
         Err(_) => Passed::Lost,
+    }
+}
+
+/// Sends a mail provider's webhook on as it came, for the new server to check the signature itself. Anything but the
+/// new server's own answer has the provider try again.
+pub async fn pass_on_mail_webhook(destination: &Destination, request: &Request, body: &[u8]) -> StatusCode {
+    let address = destination.address.trim_end_matches('/');
+    let mut passing = client::post(format!("{address}{}", request.path()))
+        .header(PASSED_ON, "1")
+        .timeout(10.seconds())
+        .body(body.to_vec(), "application/json");
+    for name in SIGNATURE_HEADERS {
+        if let Some(value) = request.header(name) {
+            passing = passing.header(name, value);
+        }
+    }
+
+    match passing.await {
+        Ok(response) => StatusCode::from_u16(response.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY),
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
 
