@@ -57,7 +57,7 @@ This part is for maintainers. [ADR 0029](docs/adr/0029-releases-come-from-main-a
 
 **Pick the number.** Until 1.0, the middle number goes up for new features, a change to the database or anything people have to do by hand. The last number goes up for fixes and updated libraries.
 
-**Start with a release candidate**, such as `1.3.0-rc.1`, when the release changes the database, `compose.yaml` or `install.sh`, or brings a large feature. Let it run on a real server for at least a day, and a week for a large feature. From then on only fixes go in. Other releases can go out directly.
+**Start with a release candidate**, such as `1.3.0-rc.1`, when the release changes the database, `compose.yaml` or `install.sh`, or brings a large feature. Try it with a copy of real data first, with [`try.sh`](README.md#trying-a-version-first). Then let it run on a real server for at least a day, and a week for a large feature. From then on only fixes go in. Other releases can go out directly.
 
 1. Open a pull request that sets the version in `Cargo.toml`, with `cargo check` so that `Cargo.lock` follows, and adds the notes as `docs/releases/1.3.0.md`. [The template](docs/releases/README.md) says what belongs in them. A candidate can do without notes.
 2. Merge it, then tag that commit on `main`:
