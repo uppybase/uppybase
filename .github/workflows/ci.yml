@@ -198,7 +198,9 @@ jobs:
               run: .github/scripts/try-install.sh "$IMAGE"
 
             - name: Try an upgrade of the last release
-              run: .github/scripts/try-install.sh "$IMAGE" "$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*')"
+              run: |
+                  last="$(.github/scripts/last-release.sh)"
+                  .github/scripts/try-install.sh "$IMAGE" "$last"
 
             - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:

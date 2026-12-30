@@ -10,8 +10,7 @@ tag="${1:-}"
 refuse() { echo "::error::$*" >&2; exit 1; }
 
 crate="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
-# The stable release this commit builds on, which is the one people upgrade from.
-previous="$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*' HEAD^)"
+previous="$(.github/scripts/last-release.sh)"
 latest=false
 notes=
 
