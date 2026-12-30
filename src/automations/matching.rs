@@ -1,16 +1,19 @@
 use laravel::db::{self, values};
+use laravel::model::create;
 use laravel::str::Uuid;
 use laravel::workflow;
 
 use crate::actions::{page_outages, services};
 use crate::automations::catalog::NodeKind;
-use crate::automations::events::{EventType, Payload};
+use crate::automations::events::{self, EventType, Payload};
 use crate::automations::graph::Graph;
+use crate::automations::limits::Limits;
 use crate::automations::runtime::{self, Signal};
 use crate::automations::subject::Subject;
-use crate::automations::{limits, notices, scope};
+use crate::automations::{limits, notices, reach, scope};
 use crate::models::{
-    Flow, FlowRun, FlowTrigger, FlowVersion, Monitor, RecordedEvent, RunMode, RunStatus, Service, Tag,
+    AlertDelivery, DeliveryKind, DeliveryStatus, Flow, FlowRun, FlowTrigger, FlowVersion, HoldReason, Incident,
+    Monitor, RecordedEvent, RunMode, RunStatus, Service, Tag,
 };
 use crate::workflows::RunFlow;
 
@@ -68,7 +71,7 @@ pub async fn match_flows(event: &RecordedEvent) -> laravel::Result<()> {
         }
         seen.push(trigger.flow_id);
 
-        match start(event, trigger).await? {
+        match start(event, trigger, &subject).await? {
             _ if !alerts_team(trigger) => {}
             Some(run) => turned_away.push(run),
             None => started += 1,
@@ -198,7 +201,7 @@ pub async fn silent_monitors() -> laravel::Result<Vec<Monitor>> {
 
 /// Starts the trigger's flow on the event. Returns the run that was recorded instead when the flow
 /// has started as many runs as it may within an hour.
-async fn start(event: &RecordedEvent, trigger: &FlowTrigger) -> laravel::Result<Option<FlowRun>> {
+async fn start(event: &RecordedEvent, trigger: &FlowTrigger, subject: &Subject) -> laravel::Result<Option<FlowRun>> {
     let dedupe_key = dedupe_key(event, trigger.flow_id);
     let known = scope::runs()
         .filter(FlowRun::dedupe_key.eq(dedupe_key.as_str()))
@@ -210,7 +213,7 @@ async fn start(event: &RecordedEvent, trigger: &FlowTrigger) -> laravel::Result<
         && let Some(flow) = Flow::find(trigger.flow_id).await?
         && limits::is_out_of_runs(&flow).await?
     {
-        return turn_away(event, trigger, &dedupe_key).await;
+        return turn_away(event, trigger, subject, &dedupe_key).await;
     }
 
     let Some(run) = open_run(event, trigger.flow_id, trigger.flow_version_id).await? else {
@@ -233,11 +236,40 @@ async fn start(event: &RecordedEvent, trigger: &FlowTrigger) -> laravel::Result<
     Ok(None)
 }
 
-/// Records that the event matched the flow and was not run, so the run shows up as what it is.
-async fn turn_away(event: &RecordedEvent, trigger: &FlowTrigger, dedupe_key: &str) -> laravel::Result<Option<FlowRun>> {
+/// Records that the event matched the flow and was not run, so the run shows up as what it is. The alerts it would have
+/// sent are held like those over any other limit, so its channels hear of them in their summary.
+async fn turn_away(
+    event: &RecordedEvent,
+    trigger: &FlowTrigger,
+    subject: &Subject,
+    dedupe_key: &str,
+) -> laravel::Result<Option<FlowRun>> {
+    // Together, as a retry of the job finds the run and leaves it at that...
+    db::transaction(async |_| {
+        let run = record_turned_away(event, trigger, dedupe_key).await?;
+
+        if let Some(run) = &run {
+            hold_alerts(event, run, subject).await?;
+        }
+
+        Ok(())
+    })
+    .await?;
+
+    let run = scope::runs().filter(FlowRun::dedupe_key.eq(dedupe_key)).first().await?;
+
+    Ok(run.filter(|run| run.event_id == event.id && run.reason.as_deref() == Some(limits::FLOW_LIMIT)))
+}
+
+/// The run, if this is the first time it is recorded.
+async fn record_turned_away(
+    event: &RecordedEvent,
+    trigger: &FlowTrigger,
+    dedupe_key: &str,
+) -> laravel::Result<Option<FlowRun>> {
     let now = laravel::now();
 
-    db::table("flow_runs")
+    let inserted = db::table("flow_runs")
         .insert_or_ignore(values! {
             id: laravel::str::uuid7(),
             team_id: event.team_id,
@@ -256,9 +288,62 @@ async fn turn_away(event: &RecordedEvent, trigger: &FlowTrigger, dedupe_key: &st
         })
         .await?;
 
-    let run = scope::runs().filter(FlowRun::dedupe_key.eq(dedupe_key)).first().await?;
+    if inserted == 0 {
+        return Ok(None);
+    }
 
-    Ok(run.filter(|run| run.event_id == event.id && run.reason.as_deref() == Some(limits::FLOW_LIMIT)))
+    scope::runs().filter(FlowRun::dedupe_key.eq(dedupe_key)).first().await
+}
+
+async fn hold_alerts(event: &RecordedEvent, run: &FlowRun, subject: &Subject) -> laravel::Result<()> {
+    let is_muted = matches!(subject, Subject::Service(service) if service.muted_at.is_some());
+    if is_muted || is_over(event).await? {
+        return Ok(());
+    }
+    let Some(version) = FlowVersion::find(run.flow_version_id).await? else {
+        return Ok(());
+    };
+    let kind = match EventType::named(&event.kind) {
+        Some(EventType::MonitorUp | EventType::ServiceUp | EventType::CertificateRenewed) => DeliveryKind::Recovery,
+        _ => DeliveryKind::Alert,
+    };
+    let mut limits = Limits::outside_a_run().await?;
+
+    for (node_id, channel) in reach::channels(&version.graph, subject).await? {
+        let delivery = create!(AlertDelivery {
+            team_id: run.team_id,
+            flow_run_id: Some(run.id),
+            node_id: Some(node_id),
+            notification_channel_id: Some(channel.id),
+            channel_name: channel.name.clone(),
+            channel_kind: channel.kind,
+            incident_id: run.incident_id,
+            event: event.kind.clone(),
+            kind,
+            status: DeliveryStatus::Held,
+            held_by: Some(HoldReason::FlowLimit),
+            created_at: laravel::now(),
+        })
+        .await?;
+
+        limits.held(&delivery, &channel).await?;
+    }
+
+    Ok(())
+}
+
+/// Whether the trouble the event is the start of ended before anyone could be told, which a run would not alert about.
+async fn is_over(event: &RecordedEvent) -> laravel::Result<bool> {
+    match EventType::named(&event.kind) {
+        Some(kind) if kind.is_about_service() && kind.opens_trouble() => Ok(events::ended_at(event).await?.is_some()),
+        Some(EventType::MonitorDown) => match event.incident_id {
+            Some(id) => Ok(Incident::find(id)
+                .await?
+                .is_none_or(|incident| incident.resolved_at.is_some())),
+            None => Ok(false),
+        },
+        _ => Ok(false),
+    }
 }
 
 fn dedupe_key(event: &RecordedEvent, flow_id: Uuid) -> String {

@@ -2916,7 +2916,7 @@
             "alertsPerRunBefore": "At most",
             "alertsPerRunAfter": "alerts per run",
             "runsPerHour": "Limit runs per hour",
-            "runsPerHourHint": "Events past the limit don't start a run and are listed as cancelled.",
+            "runsPerHourHint": "Events past the limit don't start a run and are listed as cancelled. Their alerts are held for the summary of each channel.",
             "runsPerHourBefore": "At most",
             "runsPerHourAfter": "runs per hour",
             "noLimit": "No limit"
