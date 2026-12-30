@@ -206,7 +206,15 @@ These emails go through a queue of their own, `subscribers`, so a long list neve
 
 ### Upgrading
 
-Re-run the install command. It pulls the image and brings `compose.yaml` to the same version, or keeps both at the version you set in `.env`. When the release notes do not ask for a new `compose.yaml`, this from the install directory is enough:
+Re-run the install command. It pulls the image and brings `compose.yaml` to the same version, or keeps both at the version you set in `.env`. Before anything changes it saves the database in `backups/` in the install directory, where the last three stay. Afterwards it checks that the web interface, the worker and the scheduler run, and if not it shows how to go back to the version you had.
+
+To go to one version and stay there, name it. `--version latest` follows the newest release again, and `--no-backup` skips the backup:
+
+```shell
+curl -fsSL https://raw.githubusercontent.com/uppybase/uppybase/main/install.sh | sh -s -- --version 1.2.3
+```
+
+By hand, when the release notes do not ask for a new `compose.yaml`, this from the install directory is enough. It makes no backup:
 
 ```shell
 docker compose pull
@@ -221,7 +229,21 @@ Every release is published as `ghcr.io/uppybase/uppybase:<version>`, such as `:1
 UPPYBASE_IMAGE=ghcr.io/uppybase/uppybase:1.2.3
 ```
 
+`:edge` is the newest commit on `main` that passed the tests. Use it to try what is coming, not for a server you depend on.
+
 Going back to an older version works the same way, as long as the newer one didn't change the database: migrations only run forward, so restore a [backup](#backups) from before the upgrade otherwise.
+
+### Trying a version first
+
+With Docker on your own computer you can look at any version before you upgrade, release candidates included, without touching a server:
+
+```shell
+curl -fsSL https://raw.githubusercontent.com/uppybase/uppybase/main/try.sh | sh -s -- 1.3.0-rc.1
+```
+
+It runs with example data at `http://localhost:8787`, which only your own computer can open. To see whether a version can handle your own data, download a [backup](#backups) and add `--backup uppybase.dump`. The script asks for your recovery key and shows a copy that checks nothing and sends nothing. The copy and the key stay on your computer until you run the script with `--remove`.
+
+What you find is welcome as an [issue](https://github.com/uppybase/uppybase/issues). Leave out addresses, keys and names from your own installation.
 
 ### Running without Docker
 

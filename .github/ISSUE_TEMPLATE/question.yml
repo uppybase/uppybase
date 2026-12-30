@@ -1,0 +1,16 @@
+name: Question
+description: You want to know how something works, or are not sure whether it is a bug.
+labels: [question]
+body:
+    - type: textarea
+      id: question
+      attributes:
+          label: What do you want to know?
+          description: What you are trying to do and what you already tried. Leave out secrets, addresses and names from your own installation.
+      validations:
+          required: true
+    - type: input
+      id: version
+      attributes:
+          label: uppybase version
+          description: The image tag or release you run, if you have one running.

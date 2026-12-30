@@ -6,7 +6,7 @@ body:
       id: what
       attributes:
           label: What happened?
-          description: What you did, what you expected and what you got instead.
+          description: What you did, what you expected and what you got instead. Leave out secrets, addresses and names from your own installation.
       validations:
           required: true
     - type: textarea

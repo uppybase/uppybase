@@ -1,4 +1,4 @@
-# 0029. Alerts have a worker of their own, which the worker for checks starts
+# 0031. Alerts have a worker of their own, which the worker for checks starts
 
 - Status: Accepted
 - Date: 2026-12-30

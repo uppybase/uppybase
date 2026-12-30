@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use app::actions::installation;
 use app::actions::takeover::{self, Failure, Kind, Link, Progress, Step};
 use app::models::{InstallationRole, LogEntry, MailProvider, MailWebhook, Monitor, Probe, User};
@@ -328,6 +330,18 @@ async fn progress_is_readable_without_signing_in(app: Application) -> laravel::R
     Ok(())
 }
 
+/// The copy that setup starts runs beside the test, and until it ends every page answers 503.
+async fn wait_for_the_copy() -> laravel::Result<()> {
+    for _ in 0..500 {
+        if !Progress::current().await?.is_some_and(|progress| progress.is_running()) {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    panic!("the copy did not end within ten seconds")
+}
+
 #[laravel::test]
 async fn setup_offers_a_move_only_while_the_installation_is_empty(app: Application) -> laravel::Result<()> {
     let _disk = storage::fake("local")?;
@@ -352,6 +366,7 @@ async fn setup_offers_a_move_only_while_the_installation_is_empty(app: Applicati
         .assert_json_path("started", true);
     let link = Link::current().await?.expect("the pairing is remembered");
     assert!(link.keeps_own_key);
+    wait_for_the_copy().await?;
 
     User::factory().create().await?;
     installation::activate().await?;

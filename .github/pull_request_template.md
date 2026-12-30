@@ -1,3 +1,5 @@
+<!-- The title becomes a line in the release notes: say what changes for someone who runs uppybase. -->
+
 ## What changes
 
 <!-- What this does and why. Link the issue it belongs to, such as "Closes #12". -->

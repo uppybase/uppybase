@@ -48,10 +48,12 @@ A line marked **To confirm** holds a reason that was reconstructed from the code
 | [0026](0026-common-services-get-a-channel-the-rest-goes-through-apprise.md) | Common services get a channel of their own, the rest goes through Apprise | Accepted |
 | [0027](0027-every-email-is-in-one-log-with-optional-webhooks.md) | Every email is in one log, and a provider may report what became of it | Accepted |
 | [0028](0028-alert-email-keeps-trying-beside-the-backup-channel.md) | Alert email keeps trying beside the backup channel | Accepted |
-| [0029](0029-alerts-have-a-worker-of-their-own.md) | Alerts have a worker of their own, which the worker for checks starts | Accepted |
+| [0029](0029-releases-come-from-main-and-are-tried-first.md) | Releases come from `main` and are tried before they are published | Accepted |
 | [0030](0030-a-monitor-is-queued-once-and-crowds-are-spread.md) | A monitor is on the queue once, and monitors that line up are spread out | Accepted |
+| [0031](0031-alerts-have-a-worker-of-their-own.md) | Alerts have a worker of their own, which the worker for checks starts | Accepted |
 | [0032](0032-scripts-name-records-by-a-key-of-their-own.md) | Scripts name records by a key of their own | Accepted |
 | [0033](0033-managed-by-is-a-note-not-a-lock.md) | `managed_by` is a note, not a lock | Accepted |
+| [0034](0034-main-is-published-as-edge-and-a-branch-can-have-a-preview.md) | `main` is published as `edge`, and a branch can have a preview | Accepted |
 | [0035](0035-maintenance-follows-labels-and-starts-with-a-duration.md) | Maintenance follows labels, and a deploy starts it with a duration | Accepted |
 | [0036](0036-a-key-for-deploys-does-maintenance-and-nothing-else.md) | A key for deploys does maintenance and nothing else | Accepted |
 | [0037](0037-stored-secrets-stay-with-their-server.md) | Stored secrets stay with their server | Accepted |
