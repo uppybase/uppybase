@@ -1,6 +1,6 @@
 import { timeOptions } from '@/lib/format';
 import { t } from '@/lib/i18n';
-import type { DayOfWeek, Recurrence } from '@/types/maintenance';
+import type { DayOfWeek, LabelKind, MaintenanceSelector, Recurrence } from '@/types/maintenance';
 
 const locale = () => (typeof document === 'undefined' ? 'en' : document.documentElement.lang || 'en');
 
@@ -72,6 +72,23 @@ export function formatMoment(timestamp: string): string {
     return new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short', ...timeOptions() }).format(
         new Date(timestamp),
     );
+}
+
+export const labelKinds: LabelKind[] = ['tags', 'groups', 'environments', 'services'];
+
+/** The labels a window follows in words, such as "Tag: acme · Environment: Production". */
+export function formatSelector(selector: MaintenanceSelector): string {
+    const names = new Intl.ListFormat(locale(), { type: 'disjunction' });
+
+    return labelKinds
+        .flatMap((kind) => {
+            const labels = (selector[kind] ?? []).map((label) =>
+                label.is_deleted ? t('maintenance.deletedLabel', { name: label.name }) : label.name,
+            );
+
+            return labels.length > 0 ? [t(`maintenance.selector.${kind}`, { names: names.format(labels) })] : [];
+        })
+        .join(' · ');
 }
 
 export const daysOfWeek: DayOfWeek[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];

@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/hooks/use-is-admin';
 import { AppLayout } from '@/layouts/app-layout';
 import { t } from '@/lib/i18n';
-import { formatSchedule, formatWindow } from '@/lib/maintenance';
+import { formatSchedule, formatSelector, formatWindow } from '@/lib/maintenance';
 import { cn } from '@/lib/utils';
 import type { MaintenanceState, MaintenanceWindowSummary } from '@/types/maintenance';
 
@@ -126,9 +126,7 @@ function WindowRow({ window, isAdmin }: { window: MaintenanceWindowSummary; isAd
                         {formatWindow(window.starts_at, window.ends_at)}
                     </time>
                 )}
-                <span className="text-xs text-subtle">
-                    {window.all_monitors ? t('maintenance.allMonitors') : window.monitors.join(', ')}
-                </span>
+                <span className="text-xs text-subtle">{describeCoverage(window)}</span>
                 {window.description && <p className="text-sm text-muted-foreground">{window.description}</p>}
             </div>
             {isAdmin && (
@@ -162,6 +160,28 @@ function WindowRow({ window, isAdmin }: { window: MaintenanceWindowSummary; isAd
             )}
         </li>
     );
+}
+
+/** Which monitors, such as "Tag: acme · 37 monitors". */
+function describeCoverage(window: MaintenanceWindowSummary): string {
+    if (window.all_monitors) {
+        return t('maintenance.allMonitors');
+    }
+
+    const chosen = window.monitors.join(', ');
+
+    if (window.selector === null) {
+        return chosen;
+    }
+
+    const count =
+        window.covered === 1
+            ? t('maintenance.monitors.one')
+            : window.covered !== null && t('maintenance.monitors.other', { count: window.covered });
+
+    return [formatSelector(window.selector), chosen && t('maintenance.alsoCovers', { monitors: chosen }), count]
+        .filter(Boolean)
+        .join(' · ');
 }
 
 /** The work is done before the window is over: end it now, so its monitors are watched again. */
