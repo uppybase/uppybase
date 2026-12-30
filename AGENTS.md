@@ -16,6 +16,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `resources/js/pages/` — Inertia React page components.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 - `docs/adr/` — Architecture decision records: what was decided, why, and what follows from it.
+- `docs/releases/` — Release notes per version, written before the release (see `CONTRIBUTING.md`, "Releasing").
 
 ## Commands
 
