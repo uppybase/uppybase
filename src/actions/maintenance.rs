@@ -1,3 +1,6 @@
+use std::collections::{HashMap, HashSet};
+
+use laravel::db;
 use laravel::model::{create, update};
 use laravel::str::Uuid;
 use laravel::time::{Span, Timestamp, ToSpan};
@@ -42,12 +45,24 @@ impl Schedule {
 
 /// The windows in effect right now, read once and asked about many monitors.
 pub struct Maintenance {
-    windows: Vec<MaintenanceWindow>,
+    windows: Vec<Active>,
+}
+
+struct Active {
+    window: MaintenanceWindow,
+    /// Empty for a window that covers every monitor.
+    monitor_ids: HashSet<Uuid>,
+}
+
+impl Active {
+    fn covers(&self, monitor_id: Uuid) -> bool {
+        self.window.all_monitors || self.monitor_ids.contains(&monitor_id)
+    }
 }
 
 impl Maintenance {
     pub fn covers(&self, monitor_id: Uuid) -> bool {
-        self.windows.iter().any(|window| window.covers(monitor_id))
+        self.windows.iter().any(|active| active.covers(monitor_id))
     }
 
     /// When the last of the windows over a monitor ends, if any is.
@@ -56,8 +71,8 @@ impl Maintenance {
 
         self.windows
             .iter()
-            .filter(|window| window.covers(monitor_id))
-            .filter_map(|window| window.next_occurrence(now))
+            .filter(|active| active.covers(monitor_id))
+            .filter_map(|active| active.window.next_occurrence(now))
             .map(|occurrence| occurrence.ends_at)
             .max()
     }
@@ -67,17 +82,18 @@ impl Maintenance {
     }
 
     /// The covered monitors, or `None` when a window covers all of them.
-    fn monitor_ids(&self) -> Option<Vec<Uuid>> {
-        if self.windows.iter().any(|window| window.all_monitors) {
+    pub fn monitor_ids(&self) -> Option<Vec<Uuid>> {
+        if self.windows.iter().any(|active| active.window.all_monitors) {
             return None;
         }
 
-        Some(
-            self.windows
-                .iter()
-                .flat_map(|window| window.monitors.iter().map(|monitor| monitor.id))
-                .collect(),
-        )
+        let ids: HashSet<Uuid> = self
+            .windows
+            .iter()
+            .flat_map(|active| active.monitor_ids.iter().copied())
+            .collect();
+
+        Some(ids.into_iter().collect())
     }
 }
 
@@ -185,12 +201,50 @@ pub async fn current() -> laravel::Result<Maintenance> {
             MaintenanceWindow::starts_at.le(now)
                 & (MaintenanceWindow::ends_at.gt(now) | MaintenanceWindow::recurrence.is_not_null()),
         )
-        .with(MaintenanceWindow::monitors)
         .get()
         .await?;
     windows.retain(|window| window.is_active_at(now));
 
+    let mut covered = covered_by(&windows).await?;
+    let windows = windows
+        .into_iter()
+        .map(|window| Active {
+            monitor_ids: covered.remove(&window.id).unwrap_or_default(),
+            window,
+        })
+        .collect();
+
     Ok(Maintenance { windows })
+}
+
+/// The monitors on the list of each of these windows. This runs with every check, so it reads no more than the ids.
+async fn covered_by(windows: &[MaintenanceWindow]) -> laravel::Result<HashMap<Uuid, HashSet<Uuid>>> {
+    let mut covered: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
+    let ids: Vec<Uuid> = windows
+        .iter()
+        .filter(|window| !window.all_monitors)
+        .map(|window| window.id)
+        .collect();
+
+    if ids.is_empty() {
+        return Ok(covered);
+    }
+
+    let rows = db::query!(
+        "SELECT maintenance_window_id, monitor_id FROM maintenance_window_monitor
+         WHERE maintenance_window_id IN ({...ids})"
+    )
+    .select()
+    .await?;
+
+    for row in rows {
+        covered
+            .entry(row.try_get("maintenance_window_id")?)
+            .or_default()
+            .insert(row.try_get("monitor_id")?);
+    }
+
+    Ok(covered)
 }
 
 /// Windows that are in progress or still to come, each with its current or next occurrence, soonest first.
@@ -240,19 +294,20 @@ pub async fn ended_within(monitor_id: Uuid, within: Span) -> laravel::Result<Opt
     let now = laravel::now().timestamp();
     let since = laravel::now().checked_sub(within)?.timestamp();
 
-    let windows = MaintenanceWindow::query()
+    let mut windows = MaintenanceWindow::query()
         .filter(
             MaintenanceWindow::starts_at.lt(now)
                 & (MaintenanceWindow::ends_at.gt(since) | MaintenanceWindow::recurrence.is_not_null()),
         )
-        .with(MaintenanceWindow::monitors)
         .get()
         .await?;
+    windows.retain(|window| window.last_ended(now).is_some_and(|ended_at| ended_at > since));
+
+    let covered = covered_by(&windows).await?;
 
     Ok(windows
         .iter()
-        .filter(|window| window.covers(monitor_id))
+        .filter(|window| window.all_monitors || covered.get(&window.id).is_some_and(|ids| ids.contains(&monitor_id)))
         .filter_map(|window| window.last_ended(now))
-        .filter(|ended_at| *ended_at > since)
         .max())
 }
