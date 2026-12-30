@@ -52,7 +52,7 @@ pub use monitor::{
     JsonOperator, Monitor, MonitorFactory, MonitorStatus, Probe, ProbeKind, PushProbe, StatusRange,
 };
 pub use monitor_environment::{MonitorEnvironment, MonitorEnvironmentFactory};
-pub use monitor_group::{MonitorGroup, MonitorGroupFactory};
+pub use monitor_group::{GroupOffboarding, MonitorGroup, MonitorGroupFactory};
 pub use notification_channel::{
     ChannelConfig, ChannelKind, NotificationChannel, NotificationChannelFactory, RateLimit,
 };

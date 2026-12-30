@@ -109,7 +109,12 @@ function GroupRow({ group }: { group: GroupSummary }) {
         <div role="listitem" className="flex items-center gap-4 px-5 py-3">
             <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 <FolderClosed className="size-4 shrink-0 text-muted-foreground" />
-                <span className="truncate text-sm font-medium">{group.name}</span>
+                <Link
+                    href={`/groups/${group.id}`}
+                    className="truncate rounded-sm text-sm font-medium outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                    {group.name}
+                </Link>
             </div>
             <MonitorCount group={group} />
             <RowActions label={t('groups.actions', { name: group.name })}>

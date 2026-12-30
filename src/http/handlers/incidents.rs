@@ -152,6 +152,17 @@ impl IndexQuery {
 }
 
 impl Filters {
+    pub fn of_group(group: MonitorGroup, open: bool) -> Self {
+        Self {
+            open,
+            monitor: None,
+            group: Some(group),
+            tag: None,
+            environment: None,
+            period: None,
+        }
+    }
+
     /// The incidents these filters leave, newest first.
     pub fn incidents(&self) -> Builder<Incident> {
         Incident::query()
@@ -206,7 +217,7 @@ impl Filters {
 
     /// The same incidents without those that are listed under the service incident they are part of. Looking for one
     /// monitor still finds them, and so does looking for open ones when the service itself recovered.
-    async fn listed(&self) -> laravel::Result<Builder<Incident>> {
+    pub async fn listed(&self) -> laravel::Result<Builder<Incident>> {
         let incidents = self.incidents();
 
         if self.monitor.is_some() {
@@ -359,6 +370,7 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut incident: Incide
         props! {
             incident => summary(&incident),
             service,
+            group => group_of(&incident).await?,
             parent => parent(&incident).await?,
             affected => affected(&incident).await?,
             timeline => timeline(&incident, user.is_admin()).await?,
@@ -369,6 +381,17 @@ pub async fn show(Authenticated(user): Authenticated<User>, mut incident: Incide
             },
         },
     ))
+}
+
+/// The group of the monitor or the service.
+async fn group_of(incident: &Incident) -> laravel::Result<Option<MonitorGroup>> {
+    let monitor = incident.monitor.as_ref().and_then(|monitor| monitor.group_id);
+    let service = incident.service.as_ref().and_then(|service| service.group_id);
+
+    match monitor.or(service) {
+        Some(id) => MonitorGroup::find(id).await,
+        None => Ok(None),
+    }
 }
 
 /// The incidents of monitors that are part of these service incidents, oldest first.
@@ -596,7 +619,7 @@ async fn leading_failures(incident: &Incident) -> laravel::Result<Vec<CheckResul
     Ok(failures)
 }
 
-fn summary(incident: &Incident) -> Value {
+pub fn summary(incident: &Incident) -> Value {
     json!({
         "id": incident.id,
         "cause": incident.cause,

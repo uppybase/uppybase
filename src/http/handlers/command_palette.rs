@@ -28,7 +28,7 @@ pub struct Results {
     services: Vec<PaletteService>,
     /// Only admins can open these.
     status_pages: Vec<PaletteStatusPage>,
-    groups: Vec<String>,
+    groups: Vec<MonitorGroup>,
     environments: Vec<String>,
     tags: Vec<String>,
 }
@@ -82,10 +82,7 @@ pub async fn show(
         }));
     }
 
-    let groups = MonitorGroup::query()
-        .has(MonitorGroup::monitors)
-        .pluck(MonitorGroup::name)
-        .await?;
+    let groups = MonitorGroup::query().has(MonitorGroup::monitors).get().await?;
     let environments = MonitorEnvironment::query()
         .has(MonitorEnvironment::monitors)
         .pluck(MonitorEnvironment::name)
@@ -100,9 +97,9 @@ pub async fn show(
             true => status_pages(&term).await?,
             false => Vec::new(),
         },
-        groups: term.best(groups),
-        environments: term.best(environments),
-        tags: term.best(tags),
+        groups: term.best(groups, |group| &group.name),
+        environments: term.best(environments, |name| name),
+        tags: term.best(tags, |name| name),
     }))
 }
 
@@ -138,12 +135,15 @@ impl Term {
         (rank, name)
     }
 
-    fn best(&self, names: Vec<String>) -> Vec<String> {
-        let mut names: Vec<String> = names.into_iter().filter(|name| self.matches([name.as_str()])).collect();
-        names.sort_by_cached_key(|name| self.rank(name));
-        names.truncate(OTHERS);
+    fn best<T>(&self, items: Vec<T>, name_of: impl Fn(&T) -> &String) -> Vec<T> {
+        let mut items: Vec<T> = items
+            .into_iter()
+            .filter(|item| self.matches([name_of(item).as_str()]))
+            .collect();
+        items.sort_by_cached_key(|item| self.rank(name_of(item)));
+        items.truncate(OTHERS);
 
-        names
+        items
     }
 }
 

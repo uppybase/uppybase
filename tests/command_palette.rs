@@ -55,7 +55,8 @@ async fn the_palette_finds_monitors_by_every_word_wherever_it_is(app: Applicatio
         .acting_as(&viewer)
         .await
         .assert_json_path("monitors_total", 2)
-        .assert_json_path("groups", json!(["Acme"]))
+        .assert_json_path("groups.0.name", "Acme")
+        .assert_json_path("groups.0.id", acme.id)
         .assert_json_path("tags", json!([]));
 
     Ok(())

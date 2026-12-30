@@ -136,6 +136,15 @@ export function CommandPalette() {
         },
         ...(isSearching ? [ofCurrent] : []),
         {
+            heading: t('palette.groups'),
+            items: found.groups.map(({ id, name }) => ({
+                value: `group ${id}`,
+                label: name,
+                mark: <Mark icon={FolderClosed} />,
+                onSelect: visit(`/groups/${id}`),
+            })),
+        },
+        {
             heading: t('palette.services'),
             items: found.services.map((service) => ({
                 value: `service ${service.id}`,
@@ -160,12 +169,6 @@ export function CommandPalette() {
         {
             heading: t('palette.filters'),
             items: [
-                ...found.groups.map((name) => ({
-                    value: `group ${name}`,
-                    label: t('palette.group', { name }),
-                    mark: <Mark icon={FolderClosed} />,
-                    onSelect: visit(filterHref({ group: name })),
-                })),
                 ...found.environments.map((name) => ({
                     value: `environment ${name}`,
                     label: t('palette.environment', { name }),

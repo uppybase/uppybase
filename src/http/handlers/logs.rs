@@ -1,4 +1,4 @@
-use laravel::db::Builder;
+use laravel::db::{Builder, Condition};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use crate::actions::logs::Subject;
 use crate::config::retention::Retention;
 use crate::models::{
-    ActorKind, LogCategory, LogEntry, LogLevel, MaintenanceWindow, Monitor, NotificationChannel, StatusPage,
+    ActorKind, LogCategory, LogEntry, LogLevel, MaintenanceWindow, Monitor, MonitorGroup, NotificationChannel, Service,
+    StatusPage,
 };
 
 const PER_PAGE: u64 = 50;
@@ -25,6 +26,8 @@ pub struct IndexQuery {
     search: Option<String>,
     /// Only what happened to this one monitor, channel or other subject.
     subject: Option<Uuid>,
+    /// Only what happened to this group and to all that has to do with it.
+    group: Option<Uuid>,
 }
 
 impl IndexQuery {
@@ -46,10 +49,29 @@ impl IndexQuery {
                     .map(|period| LogEntry::created_at.ge(laravel::now().minus(period.days().days()).timestamp())),
             )
             .filter(self.subject.map(|id| LogEntry::subject_id.eq(id)))
+            .filter(self.group.map(is_about_group))
             .filter(search.map(|term| LogEntry::actor_name.contains(term) | LogEntry::subject_name.contains(term)))
             .order_by(LogEntry::created_at.desc())
             .order_by(LogEntry::id.desc())
     }
+}
+
+/// Whether an entry is about the group, a monitor or service in it, or a status page that shows one of its monitors.
+pub fn is_about_group(id: Uuid) -> Condition {
+    let monitors = Monitor::query()
+        .filter(Monitor::group_id.eq(id))
+        .select_column(Monitor::id);
+    let services = Service::query()
+        .filter(Service::group_id.eq(id))
+        .select_column(Service::id);
+    let pages = StatusPage::query()
+        .filter(StatusPage::monitors.exists_where(Monitor::group_id.eq(id)))
+        .select_column(StatusPage::id);
+
+    LogEntry::subject_id.eq(id)
+        | LogEntry::subject_id.is_in(monitors)
+        | LogEntry::subject_id.is_in(services)
+        | LogEntry::subject_id.is_in(pages)
 }
 
 /// The categories of the log, and next to them everything that came in through an API key.
@@ -120,6 +142,10 @@ pub async fn index(Query(query): Query<IndexQuery>) -> laravel::Result<Page> {
             period => query.period,
             search => query.search,
             subject,
+            group => match query.group {
+                Some(id) => MonitorGroup::find(id).await?,
+                None => None,
+            },
             retention => serde_json::json!({
                 "operational_days": retention.log_days.max(1),
                 "audit_days": retention.audit_log_days.max(1),
@@ -167,6 +193,12 @@ async fn existing_subjects(entries: &[LogEntry]) -> laravel::Result<Vec<Uuid>> {
     );
     existing.extend(
         MaintenanceWindow::find_many(ids(MaintenanceWindow::KIND))
+            .await?
+            .iter()
+            .map(|it| it.id),
+    );
+    existing.extend(
+        MonitorGroup::find_many(ids(MonitorGroup::KIND))
             .await?
             .iter()
             .map(|it| it.id),

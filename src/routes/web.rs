@@ -7,21 +7,21 @@ use crate::http::handlers::{
     accepted_invitations, alerting_settings, announcements, api_key_rotations, api_keys, api_reference,
     automation_activations, automation_publications, automation_rules, automation_runs, automation_test_runs,
     automation_version_restorations, automations, backup_bucket_tests, backup_downloads, backup_recovery_keys,
-    backup_settings, backups, command_palette, dashboard, display_preferences, environments, group_pauses, groups,
-    heartbeat_schedules, incident_exports, incident_resolutions, incident_updates, incidents, invitation_resends,
-    invitations, log_exports, logs, mail_messages, mail_settings, mail_settings_tests, mail_webhook_receipts,
-    mail_webhooks, maintenance_completions, maintenance_extensions, maintenance_monitors, maintenance_previews,
-    maintenance_windows, monitor_checks, monitor_exports, monitor_import_previews, monitor_imports,
-    monitor_list_preferences, monitor_pauses, monitor_selection_channels, monitor_selection_environments,
-    monitor_selection_groups, monitor_selection_intervals, monitor_selection_pauses, monitor_selection_tags,
-    monitor_selections, monitors, notification_channel_tests, notification_channels, onboarding_dismissals,
-    page_subscribers, password_reset_links, password_resets, passwords, profile, public_page_subscribers,
-    public_status_pages, recovery_codes, security, server_move_arrivals, server_move_closures, server_move_copies,
-    server_move_rehearsals, server_move_takeovers, server_moves, service_checks, service_incidents, service_mutes,
-    service_pauses, services, sessions, settings, setup, setup_backups, setup_mail, setup_moves, status_page_badges,
-    status_page_feeds, status_page_monitor_badges, status_pages, subscription_cancellations,
-    subscription_confirmations, subscriptions, tags, two_factor, two_factor_challenges, two_factor_confirmations,
-    user_two_factor, users,
+    backup_settings, backups, command_palette, dashboard, display_preferences, environments,
+    group_offboarding_completions, group_offboardings, group_pauses, groups, heartbeat_schedules, incident_exports,
+    incident_resolutions, incident_updates, incidents, invitation_resends, invitations, log_exports, logs,
+    mail_messages, mail_settings, mail_settings_tests, mail_webhook_receipts, mail_webhooks, maintenance_completions,
+    maintenance_extensions, maintenance_monitors, maintenance_previews, maintenance_windows, monitor_checks,
+    monitor_exports, monitor_import_previews, monitor_imports, monitor_list_preferences, monitor_pauses,
+    monitor_selection_channels, monitor_selection_environments, monitor_selection_groups, monitor_selection_intervals,
+    monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors, notification_channel_tests,
+    notification_channels, onboarding_dismissals, page_subscribers, password_reset_links, password_resets, passwords,
+    profile, public_page_subscribers, public_status_pages, recovery_codes, security, server_move_arrivals,
+    server_move_closures, server_move_copies, server_move_rehearsals, server_move_takeovers, server_moves,
+    service_checks, service_incidents, service_mutes, service_pauses, services, sessions, settings, setup,
+    setup_backups, setup_mail, setup_moves, status_page_badges, status_page_feeds, status_page_monitor_badges,
+    status_pages, subscription_cancellations, subscription_confirmations, subscriptions, tags, two_factor,
+    two_factor_challenges, two_factor_confirmations, user_two_factor, users,
 };
 use crate::http::middleware::{identify_user, require_admin};
 
@@ -54,6 +54,7 @@ pub fn routes(route: &mut Router) {
         route.get("/services", services::index);
         route.get("/services/{service}", services::show);
         route.get("/incidents", incidents::index);
+        route.get("/groups/{monitor_group}", groups::show);
         route.get("/incidents/export", incident_exports::show);
         route.get("/incidents/{incident}", incidents::show);
         route.get("/maintenance", maintenance_windows::index);
@@ -163,6 +164,13 @@ fn admin_routes(route: &mut Router) {
     route.delete("/monitors/{monitor}/pause", monitor_pauses::destroy);
     route.post("/groups/{monitor_group}/pause", group_pauses::store);
     route.delete("/groups/{monitor_group}/pause", group_pauses::destroy);
+    route.get("/groups/{monitor_group}/offboarding", group_offboardings::show);
+    route.post("/groups/{monitor_group}/offboarding", group_offboardings::store);
+    route.delete("/groups/{monitor_group}/offboarding", group_offboardings::destroy);
+    route.post(
+        "/groups/{monitor_group}/offboarding/completion",
+        group_offboarding_completions::store,
+    );
     route.get("/services/create", services::create);
     route.post("/services", services::store);
     route.get("/services/{service}/edit", services::edit);

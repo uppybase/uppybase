@@ -25,7 +25,7 @@ export interface Found {
     monitors_total: number;
     services: { id: string; name: string; status: ServiceStatus; group: string | null }[];
     status_pages: { id: string; name: string; slug: string; custom_domain: string | null; published: boolean }[];
-    groups: string[];
+    groups: { id: string; name: string }[];
     environments: string[];
     tags: string[];
 }
@@ -105,7 +105,7 @@ function narrowed(found: Found, term: string): Found {
         status_pages: found.status_pages.filter(({ name, slug, custom_domain }) =>
             matchesWords(term, [name, slug, custom_domain]),
         ),
-        groups: named(found.groups),
+        groups: found.groups.filter(({ name }) => matchesWords(term, [name])),
         environments: named(found.environments),
         tags: named(found.tags),
     };

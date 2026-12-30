@@ -6,6 +6,7 @@ import {
     Check,
     ChevronRight,
     Filter,
+    FolderClosed,
     MoreHorizontal,
     Pause,
     Play,
@@ -527,6 +528,9 @@ function GroupActions({
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => router.visit(`/groups/${group.id}`)}>
+                    <FolderClosed /> {t('monitors.group.open')}
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => router.visit(filterHref({ group: group.name }), inPlace)}>
                     <Filter /> {t('monitors.group.only')}
                 </DropdownMenuItem>

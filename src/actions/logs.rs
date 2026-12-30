@@ -109,6 +109,9 @@ events! {
     GroupDeleted => "group.deleted", Change, Warning;
     GroupPaused => "group.paused", Change, Info;
     GroupResumed => "group.resumed", Change, Info;
+    GroupOffboardingStarted => "group.offboarding_started", Change, Warning;
+    GroupOffboardingTakenBack => "group.offboarding_taken_back", Change, Info;
+    GroupOffboarded => "group.offboarded", Change, Warning;
     ServiceDown => "service.down", Check, Error;
     ServiceRecovered => "service.recovered", Check, Info;
     ServiceCreated => "service.created", Change, Info;

@@ -101,7 +101,14 @@ export function OutageSummary({ outage }: { outage: Outage }) {
 }
 
 function hrefOf({ kind, id, name }: SharedTrait): string {
-    return kind === 'service' ? `/services/${id}` : filterHref({ [kind]: name, status: 'down' });
+    switch (kind) {
+        case 'service':
+            return `/services/${id}`;
+        case 'group':
+            return `/groups/${id}`;
+        default:
+            return filterHref({ [kind]: name, status: 'down' });
+    }
 }
 
 function Quiet({ href, children }: { href: string; children: ReactNode }) {

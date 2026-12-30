@@ -21,6 +21,8 @@ pub mod command_palette;
 pub mod dashboard;
 pub mod display_preferences;
 pub mod environments;
+pub mod group_offboarding_completions;
+pub mod group_offboardings;
 pub mod group_pauses;
 pub mod groups;
 pub mod heartbeat_exits;

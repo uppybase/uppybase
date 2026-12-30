@@ -493,8 +493,9 @@
             "pause": "Pause all",
             "resume": "Resume all",
             "only": "Show only this group",
-            "show": "Show every monitor in {name}",
-            "planMaintenance": "Plan maintenance"
+            "planMaintenance": "Plan maintenance",
+            "open": "Open group page",
+            "openNamed": "Open the page of {name}"
         },
         "selection": {
             "label": "Actions for the selected monitors",
@@ -753,7 +754,6 @@
         "more": "{count} more. Keep typing to find them.",
         "monitors": "Monitors",
         "filters": "Filters",
-        "group": "Show group {name}",
         "environment": "Show environment {name}",
         "tag": "Show tag {name}",
         "actions": "Actions",
@@ -766,7 +766,8 @@
         "logout": "Log out",
         "services": "Services",
         "statusPages": "Status pages",
-        "pages": "Go to"
+        "pages": "Go to",
+        "groups": "Groups"
     },
     "toasts": {
         "monitor_created": "{name} created",
@@ -865,7 +866,11 @@
         "monitors_environment_changed": "Environment changed on monitors: {name}",
         "monitors_channels_changed": "Alerts changed on monitors: {name}",
         "unchanged": "{count} already were as asked.",
-        "silenced": "{count} of them now alert nobody."
+        "silenced": "{count} of them now alert nobody.",
+        "group_offboarding_started": "The monitors of {name} are paused and its own status pages are offline",
+        "group_offboarding_taken_back": "The monitors of {name} are checked again and its own status pages are back",
+        "group_offboarded": "{name} and everything only it had is deleted",
+        "group_offboarding_deleting": "{name} is deleted. Its monitors are paused and are being deleted in the background."
     },
     "notifications": {
         "title": "Channels",
@@ -2649,7 +2654,8 @@
             "about": "About {name}",
             "removeSubject": "Show every subject again",
             "actor": "By",
-            "allActors": "Everyone"
+            "allActors": "Everyone",
+            "removeGroup": "Show every group again"
         },
         "levels": {
             "info": "Info",
@@ -2720,7 +2726,11 @@
             "interval_seconds": "Interval in seconds",
             "change": "How",
             "channels": "Channels",
-            "more": "{names} and {count} more"
+            "more": "{names} and {count} more",
+            "services": "Services",
+            "status_pages": "Status pages",
+            "shared_pages": "Taken off status pages",
+            "maintenance": "Maintenance windows"
         },
         "deleted": "deleted",
         "events": {
@@ -2764,7 +2774,10 @@
                 "updated": "Changed group {subject}",
                 "deleted": "Deleted group {subject}",
                 "paused": "Paused group {subject}",
-                "resumed": "Resumed group {subject}"
+                "resumed": "Resumed group {subject}",
+                "offboarding_started": "Started offboarding {subject}: paused {count} monitors and unpublished its status pages",
+                "offboarding_taken_back": "Took back the offboarding of {subject} and resumed {count} monitors",
+                "offboarded": "Deleted {subject} with its {count} monitors and everything only it had"
             },
             "service": {
                 "down": "{subject} went down",
@@ -3777,5 +3790,118 @@
         "hint": "The next run may undo changes made here.",
         "notice": "Managed by {name}. The next run may undo this.",
         "noticeHint": "Make lasting changes in its configuration."
+    },
+    "groupPage": {
+        "open": "{count} open",
+        "viewAll": "View all",
+        "viewAllOf": "View all: {title}",
+        "showAll": "Show all {count}",
+        "covered": "{count} of {total} monitors",
+        "shared": "Also shows others",
+        "openPage": "Open {name}",
+        "disabled": "Disabled",
+        "channels": "Notification channels",
+        "alertAll": "{count} of {total} monitors alert every channel",
+        "down": {
+            "one": "1 monitor is down",
+            "other": "{count} monitors are down",
+            "since": "since {time}, {duration}"
+        },
+        "none": {
+            "incidents": "No incidents recorded.",
+            "maintenance": "No maintenance planned.",
+            "services": "No monitor of this group is part of a service.",
+            "statusPages": "No status page shows a monitor of this group.",
+            "channels": "No channel is chosen for these monitors.",
+            "chosen": "No channel is chosen beside that.",
+            "activity": "Nothing in the log yet."
+        }
+    },
+    "offboarding": {
+        "open": "Offboard",
+        "continue": "Continue offboarding",
+        "title": "Offboard {name}",
+        "description": "Parting with a customer takes two steps. The first can be taken back; the second deletes everything for good.",
+        "started": "Offboarding started on {time}.",
+        "startedBy": "{name} started offboarding on {time}.",
+        "seeMonitors": "See the monitors",
+        "maintenance": "Planned maintenance",
+        "automations": "Automations",
+        "monitors": {
+            "one": "1 monitor",
+            "other": "{count} monitors"
+        },
+        "pages": {
+            "one": "1 status page",
+            "other": "{count} status pages"
+        },
+        "services": {
+            "one": "1 service",
+            "other": "{count} services"
+        },
+        "windows": {
+            "one": "1 maintenance window",
+            "other": "{count} maintenance windows"
+        },
+        "channels": {
+            "one": "1 channel",
+            "other": "{count} channels"
+        },
+        "subscribers": {
+            "one": "1 subscriber",
+            "other": "{count} subscribers"
+        },
+        "monitorsHere": {
+            "one": "1 monitor of this group",
+            "other": "{count} monitors of this group"
+        },
+        "own": {
+            "title": "Only of this group",
+            "description": "Nothing else uses these. The second step deletes them."
+        },
+        "shared": {
+            "title": "Shared with others",
+            "description": "These stay. They only lose the monitors of this group once those are deleted."
+        },
+        "kept": {
+            "title": "Remove this from your code too",
+            "description": "Otherwise the next run makes it again, or switches it back on.",
+            "count": {
+                "one": "1 item",
+                "other": "{count} items"
+            }
+        },
+        "first": {
+            "title": "Step 1: pause and unpublish",
+            "description": "Monitors are no longer checked, and status pages that show only this group go offline. Shared status pages stay online.",
+            "will": "This pauses {monitors} and unpublishes {pages}.",
+            "incidents": "Open incidents stay open, as they do for any paused monitor.",
+            "changed": "It paused {monitors} and unpublished {pages}.",
+            "runningAgain": "Something of this group was switched on or added since.",
+            "leaveShared": {
+                "one": "Also take this group off the status page it shares",
+                "other": "Also take this group off the {count} status pages it shares"
+            },
+            "leaveSharedHint": "Taking back does not put it back on those pages.",
+            "submit": "Pause and unpublish",
+            "again": "Pause and unpublish again",
+            "leaveOnly": "Take off shared pages",
+            "takeBack": "Take back"
+        },
+        "second": {
+            "title": "Step 2: delete",
+            "description": "Deletes the group and everything listed as only of this group.",
+            "notYet": "Available once the monitors are paused and the status pages are offline.",
+            "will": "This deletes the group with {things}.",
+            "subscribers": {
+                "one": "1 subscriber stops hearing from you. Nobody is emailed about it.",
+                "other": "{count} subscribers stop hearing from you. Nobody is emailed about it."
+            },
+            "lost": "All checks, incidents and uptime history are lost, and this cannot be undone. Keep a copy first:",
+            "backup": "Make a backup",
+            "export": "Export the monitors",
+            "confirm": "Type {name} to confirm",
+            "submit": "Delete for good"
+        }
     }
 }

@@ -116,9 +116,9 @@ struct MonitorSummary {
     service: Option<ServiceRef>,
 }
 
-/// What the overview shows of a monitor that only changes when someone edits it.
+/// What the overview and the page of a group show of a monitor that only changes when someone edits it.
 #[derive(Serialize)]
-struct MonitorRow {
+pub struct MonitorRow {
     id: Uuid,
     name: String,
     kind: ProbeKind,
@@ -133,11 +133,11 @@ struct MonitorRow {
 /// How a monitor stands and the Unix time of its latest check. The overview asks for every monitor's each few
 /// seconds, so it travels as a pair.
 #[derive(Serialize)]
-struct Standing(DisplayStatus, Option<i64>);
+pub struct Standing(DisplayStatus, Option<i64>);
 
 /// The last day of the listed monitors, in slices of `bucket_seconds` from `starts_at` on.
 #[derive(Serialize)]
-struct RecentDay {
+pub struct RecentDay {
     starts_at: i64,
     bucket_seconds: i64,
     monitors: HashMap<Uuid, MonitorDay>,
@@ -192,17 +192,7 @@ pub async fn index(Authenticated(user): Authenticated<User>, Query(query): Query
     let monitors = shown.query().with(Monitor::group).get().await?;
     let maintenance = maintenance::current().await?;
     let sections = sections(&monitors, &maintenance);
-    let statuses: HashMap<Uuid, Standing> = monitors
-        .iter()
-        .map(|monitor| {
-            let status = monitor.display_status(maintenance.covers(monitor.id));
-
-            (
-                monitor.id,
-                Standing(status, monitor.last_checked_at.map(|at| at.as_second())),
-            )
-        })
-        .collect();
+    let statuses = statuses(&monitors, &maintenance);
     let created: Vec<(Uuid, Timestamp)> = monitors
         .iter()
         .map(|monitor| (monitor.id, monitor.created_at))
@@ -235,6 +225,20 @@ pub async fn index(Authenticated(user): Authenticated<User>, Query(query): Query
     ))
 }
 
+pub fn statuses(monitors: &[Monitor], maintenance: &Maintenance) -> HashMap<Uuid, Standing> {
+    monitors
+        .iter()
+        .map(|monitor| {
+            let status = monitor.display_status(maintenance.covers(monitor.id));
+
+            (
+                monitor.id,
+                Standing(status, monitor.last_checked_at.map(|at| at.as_second())),
+            )
+        })
+        .collect()
+}
+
 /// The tools that keep monitors, each configuration of one by itself.
 async fn managers() -> laravel::Result<Vec<ManagedBy>> {
     let mut managers: Vec<ManagedBy> = Vec::new();
@@ -254,7 +258,7 @@ async fn managers() -> laravel::Result<Vec<ManagedBy>> {
     Ok(managers)
 }
 
-async fn rows(mut monitors: Vec<Monitor>) -> laravel::Result<Vec<MonitorRow>> {
+pub async fn rows(mut monitors: Vec<Monitor>) -> laravel::Result<Vec<MonitorRow>> {
     monitors.load((Monitor::tags, Monitor::environment)).await?;
     let mut services = services::by_monitor().await?;
 
@@ -275,7 +279,7 @@ async fn rows(mut monitors: Vec<Monitor>) -> laravel::Result<Vec<MonitorRow>> {
 }
 
 /// The last day of these monitors, each given with when it was created.
-async fn recent_day(monitors: Vec<(Uuid, Timestamp)>) -> laravel::Result<RecentDay> {
+pub async fn recent_day(monitors: Vec<(Uuid, Timestamp)>) -> laravel::Result<RecentDay> {
     let history = recent_history::all().await?;
     let starts_at = uptime::starts_at(&history);
     let ids: Vec<Uuid> = monitors.iter().map(|(id, _)| *id).collect();

@@ -27,7 +27,6 @@ import { CheckList, PhaseBar, phases } from '@/components/check-list';
 import { EnvironmentLabel } from '@/components/environment-label';
 import { ManagedByBadge } from '@/components/managed-by';
 import { DeleteMonitorDialog, checkNow, duplicateHref, togglePause, visitUrl } from '@/components/monitor-actions';
-import { filterHref } from '@/components/monitor-filters';
 import { ResponseChart } from '@/components/response-chart';
 import { logActor, LogSentence } from '@/components/log-entry';
 import { Segmented } from '@/components/segmented';
@@ -209,8 +208,8 @@ export default function Show({
                         {monitor.group && (
                             <>
                                 <Link
-                                    href={filterHref({ group: monitor.group.name })}
-                                    aria-label={t('monitors.group.show', { name: monitor.group.name })}
+                                    href={`/groups/${monitor.group.id}`}
+                                    aria-label={t('monitors.group.openNamed', { name: monitor.group.name })}
                                     className="flex max-w-[45%] min-w-0 shrink-0 items-center gap-1 rounded-sm font-sans text-foreground outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
                                 >
                                     <FolderClosed className="size-3.5 shrink-0 text-muted-foreground" />
@@ -864,7 +863,13 @@ function Details({ monitor, settings }: { monitor: MonitorSummary; settings: Mon
                         </Link>
                     </Detail>
                 )}
-                {monitor.group && <Detail label={t('monitors.show.details.group')}>{monitor.group.name}</Detail>}
+                {monitor.group && (
+                    <Detail label={t('monitors.show.details.group')}>
+                        <Link href={`/groups/${monitor.group.id}`} className="hover:underline">
+                            {monitor.group.name}
+                        </Link>
+                    </Detail>
+                )}
                 {monitor.environment && (
                     <Detail label={t('monitors.show.details.environment')}>{monitor.environment.name}</Detail>
                 )}

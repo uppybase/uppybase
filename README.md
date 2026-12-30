@@ -35,7 +35,7 @@ The script asks for a port and your public URL, starts uppybase and waits until 
 - **Retries before an alert**: a monitor is down only after its retries are used up, so one slow response doesn't wake anyone.
 - **Uptime counted from outages**: uptime is the time outside incidents, and a failed check that recovers on a retry doesn't lower it.
 - **Inverted monitors** for something that should stay unreachable, such as a closed port or a retired URL.
-- **Groups, environments and tags** to keep many monitors in order.
+- **Groups, environments and tags** to keep many monitors in order. A group has a page with everything of one customer or project, and offboarding from there pauses it first, which you can take back, before anything is deleted.
 
 ### Services
 
