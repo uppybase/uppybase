@@ -124,6 +124,15 @@ pub async fn hold<M: Model<Key = Uuid>>(id: Uuid) -> laravel::Result<()> {
 
 /// The same for many rows, always in the same order, so two who hold some of the same never wait for each other.
 pub async fn hold_all<M: Model<Key = Uuid>>(ids: &[Uuid]) -> laravel::Result<()> {
+    hold_rows::<M>(ids, "FOR NO KEY UPDATE").await
+}
+
+/// Also keeps others from adding rows that refer to these, for rows that are about to be deleted because nobody uses them.
+pub async fn hold_all_alone<M: Model<Key = Uuid>>(ids: &[Uuid]) -> laravel::Result<()> {
+    hold_rows::<M>(ids, "FOR UPDATE").await
+}
+
+async fn hold_rows<M: Model<Key = Uuid>>(ids: &[Uuid], strength: &str) -> laravel::Result<()> {
     if ids.is_empty() {
         return Ok(());
     }
@@ -131,7 +140,7 @@ pub async fn hold_all<M: Model<Key = Uuid>>(ids: &[Uuid]) -> laravel::Result<()>
     let table = M::META.table;
     let ids: Vec<String> = ids.iter().map(|id| format!("'{id}'")).collect();
     let sql = format!(
-        "SELECT id::text FROM {table} WHERE id IN ({}) ORDER BY id FOR NO KEY UPDATE",
+        "SELECT id::text FROM {table} WHERE id IN ({}) ORDER BY id {strength}",
         ids.join(",")
     );
     db::default_connection()?.query(AssertSqlSafe(sql)).select().await?;

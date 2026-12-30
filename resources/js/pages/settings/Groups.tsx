@@ -1,5 +1,5 @@
 import { EmptyState } from '@/components/empty-state';
-import { Link, router, useForm } from '@inertiajs/react';
+import { Link, router, useForm, usePage } from '@inertiajs/react';
 import { FolderClosed, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 
@@ -41,6 +41,8 @@ import type { MonitorGroup } from '@/types';
 interface GroupSummary extends MonitorGroup {
     monitors_count: number;
     paused_count: number;
+    /** Paused and waiting to be deleted with all it has, so it cannot be deleted on its own. */
+    is_offboarding: boolean;
 }
 
 const MAX_LENGTH = 64;
@@ -52,6 +54,7 @@ const ROW_HEIGHT = 57;
 
 export default function Groups({ groups }: { groups: GroupSummary[] }) {
     const { filters, set, clear } = useUrlFilters(['search']);
+    const refused = usePage().props.errors?.group;
     const shown = groups.filter(({ name }) => matchesWords(filters.search, [name]));
 
     return (
@@ -66,6 +69,11 @@ export default function Groups({ groups }: { groups: GroupSummary[] }) {
                 </GroupDialog>
             }
         >
+            {refused && (
+                <p role="alert" className="rounded-xl border border-status-down/40 bg-status-down/10 px-4 py-3 text-sm">
+                    {refused}
+                </p>
+            )}
             {groups.length > SEARCH_FROM && (
                 <div role="search">
                     <SearchInput
@@ -246,12 +254,13 @@ function GroupDialog({
 
 function DeleteGroup({ group, open, onOpenChange }: { group: GroupSummary } & DialogControl) {
     const count = group.monitors_count;
-    const description =
-        count === 0
-            ? t('groups.confirm.none')
-            : count === 1
-              ? t('groups.confirm.one')
-              : t('groups.confirm.other', { count });
+    const description = group.is_offboarding
+        ? t('groups.confirm.offboarding')
+        : count === 0
+          ? t('groups.confirm.none')
+          : count === 1
+            ? t('groups.confirm.one')
+            : t('groups.confirm.other', { count });
 
     return (
         <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -262,11 +271,17 @@ function DeleteGroup({ group, open, onOpenChange }: { group: GroupSummary } & Di
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                     <AlertDialogCancel>{t('groups.cancel')}</AlertDialogCancel>
-                    <AlertDialogAction
-                        onClick={() => router.delete(`/settings/groups/${group.id}`, { preserveScroll: true })}
-                    >
-                        {t('groups.confirm.submit')}
-                    </AlertDialogAction>
+                    {group.is_offboarding ? (
+                        <AlertDialogAction onClick={() => router.visit(`/groups/${group.id}/offboarding`)}>
+                            {t('offboarding.continue')}
+                        </AlertDialogAction>
+                    ) : (
+                        <AlertDialogAction
+                            onClick={() => router.delete(`/settings/groups/${group.id}`, { preserveScroll: true })}
+                        >
+                            {t('groups.confirm.submit')}
+                        </AlertDialogAction>
+                    )}
                 </AlertDialogFooter>
             </AlertDialogContent>
         </AlertDialog>

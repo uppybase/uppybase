@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::actions::group_holdings::{self, Holdings, Split};
 use crate::actions::logs::{self, Event};
 use crate::actions::monitor_selections;
-use crate::actions::offboarding;
+use crate::actions::offboarding::{self, SwitchedOff};
 use crate::http::toast;
 use crate::models::{MaintenanceWindow, MonitorGroup, NotificationChannel, Service, StatusPage};
 
@@ -51,6 +51,26 @@ pub async fn show(monitor_group: MonitorGroup) -> laravel::Result<Page> {
         |window: &MaintenanceWindow| json!({ "id": window.id, "name": window.title, "managed_by": window.managed_by });
     let channel = |channel: &NotificationChannel| json!({ "id": channel.id, "name": channel.name, "managed_by": channel.managed_by, "kind": channel.kind });
 
+    let begun = match offboarding::of(&group).await? {
+        Some(offboarding) => {
+            let off = SwitchedOff::by(&offboarding).await?;
+            let (monitors, pages) = (off.monitors.len(), off.pages.len());
+            let outside = off.outside(&holdings);
+
+            Some(json!({
+                "started_by": offboarding.started_by,
+                "created_at": offboarding.created_at,
+                "monitors": monitors,
+                "status_pages": pages,
+                "outside": {
+                    "monitors": outside.monitors.iter().map(|it| json!({ "id": it.id, "name": it.name })).collect::<Vec<_>>(),
+                    "status_pages": outside.pages.iter().map(|it| json!({ "id": it.id, "name": it.name })).collect::<Vec<_>>(),
+                },
+            }))
+        }
+        None => None,
+    };
+
     Ok(inertia::render(
         "groups/Offboarding",
         props! {
@@ -69,12 +89,7 @@ pub async fn show(monitor_group: MonitorGroup) -> laravel::Result<Page> {
                 .map(|flow| json!({ "id": flow.id, "name": flow.name }))
                 .collect::<Vec<_>>(),
             kept => holdings.kept(),
-            offboarding => offboarding::of(&group).await?.map(|offboarding| json!({
-                "started_by": offboarding.started_by,
-                "created_at": offboarding.created_at,
-                "monitors": offboarding.monitor_ids.len(),
-                "status_pages": offboarding.status_page_ids.len(),
-            })),
+            offboarding => begun,
             group,
         },
     ))

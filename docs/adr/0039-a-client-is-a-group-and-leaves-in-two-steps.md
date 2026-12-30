@@ -13,7 +13,9 @@ There is no record for a client. The group is it, and has a page with everything
 
 What belongs to a group is not stored but worked out each time. Something is only of the group when nobody else has a part in it: a service whose monitors are all in the group and that no other service depends on, a status page that shows nothing else, planned maintenance that covers nothing else, a channel that no other monitor, automation or channel uses. When in doubt it is shared, and shared things are named and stay.
 
-Offboarding is two steps. The first pauses the monitors and takes the group's own pages offline, and `group_offboardings` keeps which ones it changed, so taking it back restores those and nothing that was already off. The second deletes, only after the first and with the name typed. Both carry a fingerprint of what the person saw, and refuse when that is no longer what there is.
+Offboarding is two steps. The first pauses the monitors and takes the group's own pages offline, and `group_offboardings` keeps which ones it changed, so taking it back restores those and nothing that was already off. Whatever someone switches on again themselves leaves that record, so what they choose next stays; with nothing left in it the offboarding is over. The second deletes, only after the first and with the name typed. Both carry a fingerprint of what the person saw, and refuse when that is no longer what there is.
+
+What the first step switched off and is no longer only of the group by the second, such as a monitor that moved, is switched on again, and the page names it first. While a group is being offboarded it cannot be deleted in another way, as the record would go with it.
 
 ## Consequences
 
