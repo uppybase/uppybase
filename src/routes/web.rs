@@ -10,8 +10,8 @@ use crate::http::handlers::{
     backup_settings, backups, command_palette, command_palette_services, dashboard, display_preferences, environments,
     group_pauses, groups, heartbeat_schedules, incident_exports, incident_resolutions, incident_updates, incidents,
     invitation_resends, invitations, log_exports, logs, mail_messages, mail_settings, mail_settings_tests,
-    mail_webhook_receipts, mail_webhooks, maintenance_completions, maintenance_extensions, maintenance_windows,
-    monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
+    mail_webhook_receipts, mail_webhooks, maintenance_completions, maintenance_extensions, maintenance_previews,
+    maintenance_windows, monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
     monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors,
     notification_channel_tests, notification_channels, onboarding_dismissals, page_subscribers, password_reset_links,
     password_resets, passwords, profile, public_page_subscribers, public_status_pages, recovery_codes, security,
@@ -240,6 +240,7 @@ fn admin_routes(route: &mut Router) {
 
     route.get("/maintenance/create", maintenance_windows::create);
     route.post("/maintenance", maintenance_windows::store);
+    route.post("/maintenance/preview", maintenance_previews::store);
     route.get("/maintenance/{maintenance_window}/edit", maintenance_windows::edit);
     route.put("/maintenance/{maintenance_window}", maintenance_windows::update);
     route.delete("/maintenance/{maintenance_window}", maintenance_windows::destroy);

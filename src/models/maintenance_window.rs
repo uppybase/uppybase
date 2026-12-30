@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use laravel::db;
 use laravel::model::{BelongsToMany, Faker, IntoCreate, create, factory, model};
 use laravel::prelude::*;
@@ -24,6 +26,9 @@ pub struct MaintenanceWindow {
     /// Covers every monitor, including ones added after the window was planned.
     #[default]
     pub all_monitors: bool,
+    /// Covers whatever it matches at the moment, beside the monitors chosen one by one.
+    #[serde(skip)]
+    pub selector: Option<Selector>,
     /// When someone said the work was done while a repeating window was in progress; that occurrence ended then.
     /// One-off work that is finished early simply gets an earlier end.
     pub finished_at: Option<Timestamp>,
@@ -35,11 +40,54 @@ pub struct MaintenanceWindow {
     pub key: Option<String>,
     #[serde(skip)]
     pub managed_by: Option<ManagedBy>,
+    /// The API key that made it, which decides whether a key that may only do maintenance can touch it.
+    #[serde(skip)]
+    pub api_key_id: Option<Uuid>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
+    /// The monitors chosen one by one. What the window covers is up to `actions::coverage`.
     #[belongs_to_many]
     pub monitors: BelongsToMany<Monitor>,
+}
+
+/// Picks monitors by what they are labelled with. A monitor has to match every field that is set, and matches a field
+/// with any of its labels. A label that was deleted stays in it and matches nothing.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, db::Json)]
+pub struct Selector {
+    pub tags: Option<Vec<Label>>,
+    pub groups: Option<Vec<Label>>,
+    pub environments: Option<Vec<Label>>,
+    pub services: Option<Vec<Label>>,
+}
+
+/// A tag, group, environment or service, with the name it had when it was chosen.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Label {
+    pub id: Uuid,
+    pub name: String,
+}
+
+impl Selector {
+    fn fields(&self) -> [&Option<Vec<Label>>; 4] {
+        [&self.tags, &self.groups, &self.environments, &self.services]
+    }
+
+    /// Whether it says nothing, which matches nothing.
+    pub fn is_blank(&self) -> bool {
+        self.fields().iter().all(|field| field.is_none())
+    }
+
+    /// Whether it picks by the same labels, whatever they were called at the time.
+    pub fn picks_like(&self, other: &Selector) -> bool {
+        let ids = |field: &Option<Vec<Label>>| {
+            field
+                .as_ref()
+                .map(|labels| labels.iter().map(|label| label.id).collect::<BTreeSet<Uuid>>())
+        };
+
+        self.fields().map(ids) == other.fields().map(ids)
+    }
 }
 
 /// One stretch of time during which a window is in effect.
@@ -47,6 +95,14 @@ pub struct MaintenanceWindow {
 pub struct Occurrence {
     pub starts_at: Timestamp,
     pub ends_at: Timestamp,
+}
+
+impl Occurrence {
+    pub fn is_in_progress(&self) -> bool {
+        let now = laravel::now().timestamp();
+
+        self.starts_at <= now && self.ends_at > now
+    }
 }
 
 /// A window that comes back, defined by its local wall-clock start so it keeps its time of day across DST changes.
@@ -156,11 +212,6 @@ impl MaintenanceWindow {
 
     pub fn is_past(&self) -> bool {
         self.next_occurrence(laravel::now().timestamp()).is_none()
-    }
-
-    /// Whether the window applies to the monitor. Expects `monitors` to be loaded unless it covers all of them.
-    pub fn covers(&self, monitor_id: Uuid) -> bool {
-        self.all_monitors || self.monitors.iter().any(|monitor| monitor.id == monitor_id)
     }
 
     fn first_occurrence(&self) -> Occurrence {

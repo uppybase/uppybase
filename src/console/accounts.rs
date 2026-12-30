@@ -108,7 +108,7 @@ async fn create_admin(
 async fn create_api_key(
     /// What the key is for, such as Terraform.
     name: String,
-    /// Whether the key may only read or also change things.
+    /// What the key may do: read, also change things, or only its own maintenance around a deploy.
     #[arg(long, value_enum)]
     access: ApiAccess,
     /// How long the key works.

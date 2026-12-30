@@ -8,8 +8,9 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::actions::coverage::Coverage;
 use crate::actions::engine;
-use crate::actions::maintenance::{self, Maintenance};
+use crate::actions::maintenance::{self, Ahead, Maintenance};
 use crate::actions::notification_channels;
 use crate::actions::onboarding;
 use crate::actions::recent_history;
@@ -223,11 +224,16 @@ async fn recent_events(monitors: &[Monitor]) -> laravel::Result<Vec<Event>> {
 async fn maintenance_ahead() -> laravel::Result<Vec<Value>> {
     let now = laravel::now().timestamp();
 
-    Ok(maintenance::ahead()
+    Ok(maintenance::ahead(None)
         .await?
         .into_iter()
         .take(MAINTENANCE_AHEAD)
-        .map(|(window, next)| {
+        .map(|Ahead { window, next, coverage }| {
+            let monitors = match coverage {
+                Coverage::All => 0,
+                Coverage::Only(ids) => ids.len(),
+            };
+
             json!({
                 "id": window.id,
                 "title": window.title,
@@ -235,7 +241,7 @@ async fn maintenance_ahead() -> laravel::Result<Vec<Value>> {
                 "ends_at": next.ends_at,
                 "active": next.starts_at <= now,
                 "all_monitors": window.all_monitors,
-                "monitors": window.monitors.len(),
+                "monitors": monitors,
             })
         })
         .collect())

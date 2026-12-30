@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use app::models::{ApiKey, LogEntry, Monitor, MonitorEnvironment, MonitorGroup, Tag, User};
+use app::models::{ApiKey, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, Tag, User};
 use laravel::config::database::Source;
 use laravel::db::{self, AssertSqlSafe};
 use laravel::model::create;
@@ -149,6 +149,46 @@ async fn the_same_request_sent_at_once_makes_one_record(_app: Application) -> la
 
         assert_eq!(LogEntry::query().filter(LogEntry::event.eq("monitor.created")).count().await?, 1);
         assert_eq!(LogEntry::query().filter(LogEntry::event.eq("monitor.updated")).count().await?, 0);
+
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn deploys_that_start_at_once_share_one_window(_app: Application) -> laravel::Result<()> {
+    on_a_database_of_its_own("same_deploy", async |app| {
+        let token = token().await?;
+        let monitor = Monitor::factory().create().await?;
+        let url = "/api/v1/maintenance-windows/by-key/deploy";
+        let start = json!({ "title": "Deploy", "duration_minutes": 15, "monitor_ids": [monitor.id] });
+        let start_at_once = async || {
+            let mut statuses = task::map(0..AT_ONCE, AT_ONCE, async |_| {
+                let response = app.put(url).token(&token).json(&start).await;
+
+                Ok::<_, laravel::Error>(response.status().as_u16())
+            })
+            .await?;
+            statuses.sort();
+
+            Ok::<_, laravel::Error>(statuses)
+        };
+
+        let mut expected = vec![200; AT_ONCE - 1];
+        expected.push(201);
+        assert_eq!(start_at_once().await?, expected);
+
+        // Over, and started again by all of them at once.
+        app.post(format!("{url}/completion")).token(&token).await.assert_ok();
+        assert_eq!(start_at_once().await?, [200; AT_ONCE]);
+        assert_eq!(MaintenanceWindow::query().count().await?, 1);
+        assert_eq!(
+            LogEntry::query()
+                .filter(LogEntry::event.eq("maintenance.started"))
+                .count()
+                .await?,
+            2
+        );
 
         Ok(())
     })

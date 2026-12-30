@@ -286,8 +286,13 @@ async fn work_in_progress_is_extended_and_finished_through_the_api(app: Applicat
         .await;
     }
 
-    // Over now, so there is nothing left to end or stretch.
-    app.post(&completion).token(&token).await.assert_status(409);
+    // Over now: ending it again does no harm, and there is nothing left to stretch.
+    app.travel(1.minute());
+    app.post(&completion)
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("ends_at", json!(at("2027-01-05T12:00:00Z")));
     app.post(&extension)
         .token(&token)
         .json(json!({ "minutes": 30 }))

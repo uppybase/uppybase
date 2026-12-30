@@ -6,14 +6,16 @@ use serde_json::json;
 use crate::http::guards::ApiKeys;
 use crate::http::handlers::api::{
     announcements, backups, by_key, check_results, environments, groups, incident_resolutions, incident_updates,
-    incidents, maintenance_completions, maintenance_extensions, maintenance_windows, monitor_incidents, monitor_pauses,
-    monitor_uptime, monitors, notification_channel_tests, notification_channels, openapi, service_incidents,
-    service_mutes, service_pauses, services, status_pages, tags,
+    incidents, maintenance_completions, maintenance_extensions, maintenance_previews, maintenance_renewals,
+    maintenance_windows, monitor_incidents, monitor_pauses, monitor_uptime, monitors, notification_channel_tests,
+    notification_channels, openapi, service_incidents, service_mutes, service_pauses, services, status_pages, tags,
 };
 use crate::http::handlers::{
     heartbeat_exits, heartbeat_failures, heartbeat_starts, heartbeats, move_link, takeover_progress,
 };
-use crate::http::middleware::{identify_api_key, require_write_access, throttle_api_key};
+use crate::http::middleware::{
+    identify_api_key, refuse_maintenance_keys, require_maintenance_access, require_write_access, throttle_api_key,
+};
 
 pub fn routes(route: &mut Router) {
     route.get("/version", async || {
@@ -58,6 +60,7 @@ pub fn routes(route: &mut Router) {
         .middleware(Authenticate::via::<ApiKeys>())
         .middleware(identify_api_key)
         .middleware(throttle_api_key)
+        .middleware(refuse_maintenance_keys)
         .group(|route| {
             route.get("/monitors", monitors::index);
             route.get("/monitors/by-key/{key}", by_key::monitors::show);
@@ -95,8 +98,34 @@ pub fn routes(route: &mut Router) {
                 notification_channels::show,
             );
             route.get("/maintenance-windows", maintenance_windows::index);
-            route.get("/maintenance-windows/by-key/{key}", by_key::maintenance_windows::show);
-            route.get("/maintenance-windows/{maintenance_window}", maintenance_windows::show);
+
+            // All that a key that may only do maintenance can reach. Of the windows it sees only those it made...
+            route.without_middleware::<refuse_maintenance_keys>().group(|route| {
+                route.get("/maintenance-windows/by-key/{key}", by_key::maintenance_windows::show);
+                route.get("/maintenance-windows/{maintenance_window}", maintenance_windows::show);
+
+                route.middleware(require_maintenance_access).group(|route| {
+                    route.post("/maintenance-windows", maintenance_windows::store);
+                    route.post("/maintenance-windows/preview", maintenance_previews::store);
+                    route.put("/maintenance-windows/by-key/{key}", by_key::maintenance_windows::update);
+                    route.post(
+                        "/maintenance-windows/by-key/{key}/completion",
+                        by_key::maintenance_completions::store,
+                    );
+                    route.post(
+                        "/maintenance-windows/by-key/{key}/renewal",
+                        by_key::maintenance_renewals::store,
+                    );
+                    route.post(
+                        "/maintenance-windows/{maintenance_window}/completion",
+                        maintenance_completions::store,
+                    );
+                    route.post(
+                        "/maintenance-windows/{maintenance_window}/renewal",
+                        maintenance_renewals::store,
+                    );
+                });
+            });
 
             // Backups hold every secret in the database, so listing them needs write access too...
             route.middleware(require_write_access).group(|route| {
@@ -163,16 +192,10 @@ pub fn routes(route: &mut Router) {
                     "/notification-channels/{notification_channel}/test",
                     notification_channel_tests::store,
                 );
-                route.post("/maintenance-windows", maintenance_windows::store);
-                route.put("/maintenance-windows/by-key/{key}", by_key::maintenance_windows::update);
                 route.put("/maintenance-windows/{maintenance_window}", maintenance_windows::update);
                 route.delete(
                     "/maintenance-windows/{maintenance_window}",
                     maintenance_windows::destroy,
-                );
-                route.post(
-                    "/maintenance-windows/{maintenance_window}/completion",
-                    maintenance_completions::store,
                 );
                 route.post(
                     "/maintenance-windows/{maintenance_window}/extension",

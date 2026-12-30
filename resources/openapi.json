@@ -4,7 +4,7 @@
         "title": "uppybase API",
         "version": "1",
         "summary": "Script everything an admin can set up in uppybase: monitors, status pages, notification channels, maintenance windows, and read back results, incidents and uptime.",
-        "description": "## Authentication\n\nCreate a key under **Settings → API keys** and send it as a bearer token: `Authorization: Bearer uppy_…`.\n\nA **team key** belongs to the team rather than to a person, so automations keep working when the person who made it leaves. Only admins create and revoke team keys. A **personal key** belongs to the person who made it, is deleted with their account, and never does more than their role allows: once its owner becomes a viewer it may only read.\n\nEvery key has an access level. A **read** key reads everything and gets `403` on every write. A **read & write** key may also change everything an admin can, and is the only kind that may list and make backups. A key may expire after 30 days, 90 days or a year; an expired key gets `401`.\n\n## Requests and responses\n\nSend and receive JSON. Ids are UUIDs (version 7) and times are RFC 3339 timestamps in UTC. `PUT` replaces the fields a resource's form has: a required field must be sent again, and an optional field you leave out is cleared unless its description says it is kept. `PATCH`, which monitors have, changes only the fields you send.\n\n## Repeating requests\n\nGive a monitor, service, status page, notification channel or maintenance window a `key` of your own, such as `shop.production`, and a script never has to remember ids. `PUT /api/v1/monitors/by-key/{key}` creates the monitor when nothing has that key yet (`201`) and updates it when something does (`200`); the other resources have the same. The same request sent twice, even at the same moment, makes one record. A key is unique per kind of resource and case-sensitive. A `POST`, or an update that sets `key`, answers `409` when the key belongs to something else, with the `id` of what has it.\n\nAn update that changes nothing does nothing: `updated_at` stays, nothing is logged, and checks are not rescheduled. A monitor is checked again right away only when what it checks, its interval or its timeout changes. Each update is saved as a whole or not at all.\n\n`managed_by` says which tool keeps a record, so it can find its own again with `?managed_by=ansible` or `?managed_by=ansible/production`. It is a note: anyone can still change the record.\n\nIds of monitors, services and roles that do not exist are refused with `422`, which names them.\n\n## Errors\n\nEvery error is JSON with a `message`: `400` for a body that is not JSON, `401` for a missing, unknown or expired key, `403` when a read key tries to change something, `404` for an unknown id or path, `405` for a method a path does not support, `409` when the request does not fit the state things are in or a name is taken (then with the `id` of what has it), `422` with an `errors` object holding each invalid field's messages, `429` when the rate limit is exhausted, `502` when a test message could not be delivered, and `503` with `Retry-After` while the installation moves to another server.\n\n## Rate limit\n\nEach key may make 600 reads (`GET`) and 300 writes (everything else) per minute, counted apart. Whoever runs the server can change both with `API_READS_PER_MINUTE` and `API_WRITES_PER_MINUTE`. Every response to a valid key carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`; a `429` also carries `Retry-After` in seconds. The limit refills steadily rather than all at once, so a script that waits as long as `Retry-After` says gets through.\n\nRequests without a valid key are counted by address: after 60 in a minute they get `429` instead of `401`. A valid key keeps working from that address.\n\n## Pagination\n\nLists that grow without bound (check results and incidents) are paginated with opaque cursors, newest first. A page holds `data` and the links to its neighbours: follow `next_page_url` until it is `null`. `per_page` sets the page size (1–200, 50 by default). New rows arriving while you page never shift or repeat rows. Lists that stay small (monitors, services, tags, groups, environments, status pages, announcements, notification channels, maintenance windows and backups) are plain arrays.\n\n## Query parameters\n\nAn invalid `per_page`, `open` or `range` falls back to its default instead of failing the request, so check the page's `per_page` if it matters. `since` and the filters of the lists are the exception: `since` is rejected with `422` when it is invalid, and a filter when it is empty, because silently ignoring them would return far more than asked for. Filters add up, and a list without any is complete.",
+        "description": "## Authentication\n\nCreate a key under **Settings → API keys** and send it as a bearer token: `Authorization: Bearer uppy_…`.\n\nA **team key** belongs to the team rather than to a person, so automations keep working when the person who made it leaves. Only admins create and revoke team keys. A **personal key** belongs to the person who made it, is deleted with their account, and never does more than their role allows: once its owner becomes a viewer it may only read.\n\nEvery key has an access level. A **read** key reads everything and gets `403` on every write. A **read & write** key may also change everything an admin can, and is the only kind that may list and make backups. A **maintenance** key is for the machines that deploy: it starts, renews and finishes maintenance, and gets `403` on everything else. It can only start work now, with `duration_minutes`, over monitors it names or a selector and never over all of them, and of all maintenance windows it sees only those it made itself. It may be used to silence any monitor it can name, so keep it as safe as other keys. A key may expire after 30 days, 90 days or a year; an expired key gets `401`.\n\n## Requests and responses\n\nSend and receive JSON. Ids are UUIDs (version 7) and times are RFC 3339 timestamps in UTC. `PUT` replaces the fields a resource's form has: a required field must be sent again, and an optional field you leave out is cleared unless its description says it is kept. `PATCH`, which monitors have, changes only the fields you send.\n\n## Repeating requests\n\nGive a monitor, service, status page, notification channel or maintenance window a `key` of your own, such as `shop.production`, and a script never has to remember ids. `PUT /api/v1/monitors/by-key/{key}` creates the monitor when nothing has that key yet (`201`) and updates it when something does (`200`); the other resources have the same. The same request sent twice, even at the same moment, makes one record. A key is unique per kind of resource and case-sensitive. A `POST`, or an update that sets `key`, answers `409` when the key belongs to something else, with the `id` of what has it.\n\nAn update that changes nothing does nothing: `updated_at` stays, nothing is logged, and checks are not rescheduled. A monitor is checked again right away only when what it checks, its interval or its timeout changes. Each update is saved as a whole or not at all.\n\n`managed_by` says which tool keeps a record, so it can find its own again with `?managed_by=ansible` or `?managed_by=ansible/production`. It is a note: anyone can still change the record.\n\nIds of monitors, services and roles that do not exist are refused with `422`, which names them.\n\n## Maintenance around a deploy\n\n`PUT /api/v1/maintenance-windows/by-key/{key}` with `duration_minutes` starts maintenance now, by the clock of the server, over the monitors a `selector` matches: by tag, group, environment or service. It ends by itself, so a deploy that breaks off leaves nothing silenced for longer than that. Use the same key for every deploy of the same thing: while the work is in progress the request goes on with that window and makes sure it lasts at least as long as asked, and once it is over the same request starts it again. Two deploys that can run at the same moment need a key each, or the first to finish ends the maintenance of both.\n\nA deploy that takes longer repeats `POST …/by-key/{key}/renewal`, and `POST …/by-key/{key}/completion` ends the work and has the monitors checked right away. Ending work that is over already is fine.\n\n`duration_minutes` is for scripts that run once per deploy. In a configuration that is applied every hour it would start maintenance every hour; plan the window with a start and an end or a `recurrence` there.\n\n## Errors\n\nEvery error is JSON with a `message`: `400` for a body that is not JSON, `401` for a missing, unknown or expired key, `403` when the access of the key does not allow it, `404` for an unknown id or path, `405` for a method a path does not support, `409` when the request does not fit the state things are in or a name is taken (then with the `id` of what has it), `422` with an `errors` object holding each invalid field's messages, `429` when the rate limit is exhausted, `502` when a test message could not be delivered, and `503` with `Retry-After` while the installation moves to another server.\n\n## Rate limit\n\nEach key may make 600 reads (`GET`) and 300 writes (everything else) per minute, counted apart. Whoever runs the server can change both with `API_READS_PER_MINUTE` and `API_WRITES_PER_MINUTE`. Every response to a valid key carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`; a `429` also carries `Retry-After` in seconds. The limit refills steadily rather than all at once, so a script that waits as long as `Retry-After` says gets through.\n\nRequests without a valid key are counted by address: after 60 in a minute they get `429` instead of `401`. A valid key keeps working from that address.\n\n## Pagination\n\nLists that grow without bound (check results and incidents) are paginated with opaque cursors, newest first. A page holds `data` and the links to its neighbours: follow `next_page_url` until it is `null`. `per_page` sets the page size (1–200, 50 by default). New rows arriving while you page never shift or repeat rows. Lists that stay small (monitors, services, tags, groups, environments, status pages, announcements, notification channels, maintenance windows and backups) are plain arrays.\n\n## Query parameters\n\nAn invalid `per_page`, `open` or `range` falls back to its default instead of failing the request, so check the page's `per_page` if it matters. `since` and the filters of the lists are the exception: `since` is rejected with `422` when it is invalid, and a filter when it is empty, because silently ignoring them would return far more than asked for. Filters add up, and a list without any is complete.",
         "license": {
             "name": "MIT",
             "identifier": "MIT"
@@ -56,7 +56,7 @@
         },
         {
             "name": "Maintenance windows",
-            "description": "Planned work. While a window is in progress its monitors are not checked, raise no incidents or alerts, and show as under maintenance. A window happens once, or repeats daily, weekly or monthly."
+            "description": "Planned work, or work that starts now such as a deploy. While a window is in progress its monitors are not checked, raise no incidents or alerts, and show as under maintenance. A window happens once, or repeats daily, weekly or monthly."
         },
         {
             "name": "Backups",
@@ -2828,12 +2828,22 @@
             "post": {
                 "tags": ["Maintenance windows"],
                 "operationId": "createMaintenanceWindow",
-                "summary": "Create a maintenance window",
-                "description": "Admins only.",
+                "summary": "Create or start a maintenance window",
+                "description": "Plans a window, or starts it now with `duration_minutes`. Starting with a `key` that has a window already is no conflict: work in progress goes on for at least `duration_minutes` from now, and work that is over starts again, both with `200`. A window that repeats or is still to come is never replaced by a start; that is a `409`, as is any other key that is taken. Needs a read & write key, or a maintenance key to start work.",
                 "requestBody": {
                     "$ref": "#/components/requestBodies/MaintenanceWindowInput"
                 },
                 "responses": {
+                    "200": {
+                        "description": "The window that had the key, in progress now.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MaintenanceWindow"
+                                }
+                            }
+                        }
+                    },
                     "201": {
                         "description": "The new maintenance window.",
                         "content": {
@@ -2855,6 +2865,103 @@
                     },
                     "409": {
                         "$ref": "#/components/responses/KeyTaken"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/maintenance-windows/preview": {
+            "post": {
+                "tags": ["Maintenance windows"],
+                "operationId": "previewMaintenanceWindow",
+                "summary": "Count what a window would cover",
+                "description": "Says how many monitors these fields cover now, without saving anything. They mean the same as for the window itself. Needs a read & write key or a maintenance key.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "all_monitors": {
+                                        "type": "boolean",
+                                        "default": false,
+                                        "description": "Cover every monitor, including ones added later. Not together with a `selector`."
+                                    },
+                                    "monitor_ids": {
+                                        "type": "array",
+                                        "items": {
+                                            "$ref": "#/components/schemas/Id"
+                                        },
+                                        "description": "The monitors to cover one by one, replacing the current ones. Every id must be an existing monitor. Without `all_monitors`, a `selector` or `monitor_keys` at least one is required."
+                                    },
+                                    "monitor_keys": {
+                                        "type": "array",
+                                        "items": {
+                                            "$ref": "#/components/schemas/Key"
+                                        },
+                                        "description": "The same, by the `key` of the monitors. They are looked up once and kept in `monitor_ids`."
+                                    },
+                                    "selector": {
+                                        "oneOf": [
+                                            {
+                                                "$ref": "#/components/schemas/MaintenanceSelectorInput"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ],
+                                        "description": "Cover what matches at the moment, on top of the monitors named one by one. Work that starts now is refused with `422` when that is nothing at all; a window for later may still be waiting for its monitors, and says so in `monitor_count`."
+                                    }
+                                }
+                            },
+                            "examples": {
+                                "one": {
+                                    "summary": "One monitor",
+                                    "value": {
+                                        "monitor_ids": ["0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d"]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The number of monitors.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["monitor_count"],
+                                    "properties": {
+                                        "monitor_count": {
+                                            "type": "integer"
+                                        }
+                                    }
+                                },
+                                "example": {
+                                    "monitor_count": 37
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
@@ -2901,13 +3008,14 @@
                     "503": {
                         "$ref": "#/components/responses/ServerMoving"
                     }
-                }
+                },
+                "description": "A maintenance key gets `404` for a window it did not make."
             },
             "put": {
                 "tags": ["Maintenance windows"],
                 "operationId": "putMaintenanceWindowByKey",
-                "summary": "Create or update a maintenance window by key",
-                "description": "Admins only. Creates the maintenance window when nothing has this key yet, and otherwise updates it just as `PUT /api/v1/maintenance-windows/{maintenance_window}` does. Safe to repeat, also at the same moment. The body may leave out `key` or repeat it; another one is refused with `422`.",
+                "summary": "Create, start or update a maintenance window by key",
+                "description": "Creates the maintenance window when nothing has this key yet, and otherwise updates it just as `PUT /api/v1/maintenance-windows/{maintenance_window}` does. Safe to repeat, also at the same moment. The body may leave out `key` or repeat it; another one is refused with `422`.\n\nWith `duration_minutes` it starts the work now. Sent again during the work it goes on with the same window and makes it last at least `duration_minutes` from now; sent after the work was finished or ran out it starts again. A window that repeats or is still to come is not replaced, but refused with `409`.\n\nNeeds a read & write key, or a maintenance key to start work.",
                 "requestBody": {
                     "$ref": "#/components/requestBodies/MaintenanceWindowInput"
                 },
@@ -2940,6 +3048,155 @@
                     },
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
+                    },
+                    "409": {
+                        "description": "Work cannot be started at this key: it belongs to a window that repeats or is still to come or, for a maintenance key, to a window it did not make.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/KeyTaken"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/maintenance-windows/by-key/{key}/completion": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Key"
+                }
+            ],
+            "post": {
+                "tags": ["Maintenance windows"],
+                "operationId": "finishMaintenanceWindowByKey",
+                "summary": "Finish maintenance by key",
+                "description": "Ends the work in progress now, so its monitors are checked again right away. One-off work is over for good; a repeating window comes back at its next occurrence. Work that was over already is answered with `200` and stays as it is, so a script can always end what it started. Needs a read & write key, or the maintenance key that made the window.",
+                "responses": {
+                    "200": {
+                        "description": "The finished maintenance window.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MaintenanceWindow"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "The work has yet to begin.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "example": {
+                                    "message": "The maintenance window is not in progress."
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/maintenance-windows/by-key/{key}/renewal": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Key"
+                }
+            ],
+            "post": {
+                "tags": ["Maintenance windows"],
+                "operationId": "renewMaintenanceWindowByKey",
+                "summary": "Renew maintenance in progress by key",
+                "description": "Has one-off work go on for at least `minutes` from now. An end that is further away stays, so unlike an extension this can be repeated without adding up. Work that is over stays over and is a `409`, so a renewal that comes in late does not start it again. Needs a read & write key, or the maintenance key that made the window.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "required": ["minutes"],
+                                "properties": {
+                                    "minutes": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 1440,
+                                        "description": "How many minutes from now the work should at least go on."
+                                    }
+                                }
+                            },
+                            "examples": {
+                                "ten_minutes": {
+                                    "summary": "Ten more minutes from now",
+                                    "value": {
+                                        "minutes": 10
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The maintenance window, renewed or already lasting long enough.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MaintenanceWindow"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "The window repeats or is not in progress.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "example": {
+                                    "message": "The maintenance window is not in progress."
+                                }
+                            }
+                        }
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
@@ -2986,15 +3243,16 @@
                     "503": {
                         "$ref": "#/components/responses/ServerMoving"
                     }
-                }
+                },
+                "description": "A maintenance key gets `404` for a window it did not make."
             },
             "put": {
                 "tags": ["Maintenance windows"],
                 "operationId": "updateMaintenanceWindow",
                 "summary": "Update a maintenance window",
-                "description": "Admins only. Replaces the whole window: send `recurrence` again to keep it repeating, and `monitor_ids` again unless it covers all monitors. When the schedule changes, a repeating window starts over from its first occurrence after now, so an occurrence in progress stays in progress. With the schedule it already has, a window that was finished stays finished; for one-off work finished early that is also the end it had before. An end that was extended meanwhile goes back to the one you send.",
+                "description": "Admins only. Replaces the whole window: send `recurrence` again to keep it repeating, and `monitor_ids` and `selector` again unless it covers all monitors. When the schedule changes, a repeating window starts over from its first occurrence after now, so an occurrence in progress stays in progress. With the schedule it already has, a window that was finished stays finished; for one-off work finished early that is also the end it had before. An end that was extended meanwhile goes back to the one you send.",
                 "requestBody": {
-                    "$ref": "#/components/requestBodies/MaintenanceWindowInput"
+                    "$ref": "#/components/requestBodies/MaintenanceWindowUpdate"
                 },
                 "responses": {
                     "200": {
@@ -3069,8 +3327,8 @@
             "post": {
                 "tags": ["Maintenance windows"],
                 "operationId": "finishMaintenanceWindow",
-                "summary": "Finish maintenance early",
-                "description": "Admins only. Ends the work in progress now, so its monitors are checked again right away. One-off work is over for good; a repeating window comes back at its next occurrence.",
+                "summary": "Finish maintenance",
+                "description": "Ends the work in progress now, so its monitors are checked again right away. One-off work is over for good; a repeating window comes back at its next occurrence. Work that was over already is answered with `200` and stays as it is, so a script can always end what it started. Needs a read & write key, or the maintenance key that made the window.",
                 "responses": {
                     "200": {
                         "description": "The finished maintenance window.",
@@ -3092,7 +3350,7 @@
                         "$ref": "#/components/responses/NotFound"
                     },
                     "409": {
-                        "description": "The window is not in progress.",
+                        "description": "The work has yet to begin.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -3103,6 +3361,92 @@
                                 }
                             }
                         }
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/maintenance-windows/{maintenance_window}/renewal": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/MaintenanceWindow"
+                }
+            ],
+            "post": {
+                "tags": ["Maintenance windows"],
+                "operationId": "renewMaintenanceWindow",
+                "summary": "Renew maintenance in progress",
+                "description": "Has one-off work go on for at least `minutes` from now. An end that is further away stays, so unlike an extension this can be repeated without adding up. Work that is over stays over and is a `409`, so a renewal that comes in late does not start it again. Needs a read & write key, or the maintenance key that made the window.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "required": ["minutes"],
+                                "properties": {
+                                    "minutes": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 1440,
+                                        "description": "How many minutes from now the work should at least go on."
+                                    }
+                                }
+                            },
+                            "examples": {
+                                "ten_minutes": {
+                                    "summary": "Ten more minutes from now",
+                                    "value": {
+                                        "minutes": 10
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The maintenance window, renewed or already lasting long enough.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MaintenanceWindow"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "The window repeats or is not in progress.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "example": {
+                                    "message": "The maintenance window is not in progress."
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
@@ -3639,7 +3983,7 @@
                 "type": "http",
                 "scheme": "bearer",
                 "bearerFormat": "uppy_…",
-                "description": "An API key from Settings → API keys. It acts as the person who created it."
+                "description": "An API key from Settings → API keys. Its access is read, read & write, or maintenance only."
             }
         },
         "parameters": {
@@ -4170,6 +4514,63 @@
                                     },
                                     "all_monitors": true
                                 }
+                            },
+                            "deploy": {
+                                "summary": "A deploy that starts now",
+                                "value": {
+                                    "title": "Deploy",
+                                    "duration_minutes": 15,
+                                    "monitor_ids": ["0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d"]
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "MaintenanceWindowUpdate": {
+                "required": true,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/MaintenanceWindowInput"
+                        },
+                        "examples": {
+                            "once": {
+                                "summary": "One-off work on every monitor",
+                                "value": {
+                                    "title": "Database upgrade",
+                                    "description": "Read-only for a few minutes.",
+                                    "starts_at": "2030-01-31T22:00:00Z",
+                                    "ends_at": "2030-01-31T23:30:00Z",
+                                    "all_monitors": true
+                                }
+                            },
+                            "weekly": {
+                                "summary": "Every Tuesday and Thursday night",
+                                "value": {
+                                    "title": "Patch night",
+                                    "recurrence": {
+                                        "frequency": "weekly",
+                                        "weekdays": ["tuesday", "thursday"],
+                                        "start_time": "02:00",
+                                        "duration_minutes": 60,
+                                        "timezone": "Europe/Amsterdam"
+                                    },
+                                    "all_monitors": true
+                                }
+                            },
+                            "monthly": {
+                                "summary": "The last day of every month",
+                                "value": {
+                                    "title": "Month-end backups",
+                                    "recurrence": {
+                                        "frequency": "monthly",
+                                        "day_of_month": 31,
+                                        "start_time": "23:00",
+                                        "duration_minutes": 120
+                                    },
+                                    "all_monitors": true
+                                }
                             }
                         }
                     }
@@ -4327,7 +4728,7 @@
                 }
             },
             "Forbidden": {
-                "description": "The key may only read: it has read access, or it is the personal key of a viewer.",
+                "description": "The access of the key does not allow this: it may only read, may only do maintenance, or is the personal key of a viewer.",
                 "content": {
                     "application/json": {
                         "schema": {
@@ -6582,6 +6983,8 @@
                     "next_occurrence",
                     "all_monitors",
                     "monitor_ids",
+                    "selector",
+                    "monitor_count",
                     "key",
                     "managed_by",
                     "created_at",
@@ -6642,14 +7045,29 @@
                     },
                     "all_monitors": {
                         "type": "boolean",
-                        "description": "Covers every monitor, including ones added later. `monitor_ids` is empty then."
+                        "description": "Covers every monitor, including ones added later. `monitor_ids` is empty and `selector` is `null` then."
                     },
                     "monitor_ids": {
                         "type": "array",
-                        "description": "The covered monitors, ordered by name.",
+                        "description": "The monitors chosen one by one, ordered by name. What the selector matches is not listed here.",
                         "items": {
                             "$ref": "#/components/schemas/Id"
                         }
+                    },
+                    "selector": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/MaintenanceSelector"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The monitors it covers beside those in `monitor_ids`; `null` when it has no selector."
+                    },
+                    "monitor_count": {
+                        "type": ["integer", "null"],
+                        "description": "How many monitors it covers now. `null` once the window is over: what a selector matched back then is not kept."
                     },
                     "key": {
                         "oneOf": [
@@ -6701,10 +7119,96 @@
                     },
                     "all_monitors": false,
                     "monitor_ids": ["0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d"],
+                    "selector": {
+                        "tags": ["acme"],
+                        "groups": null,
+                        "environments": ["Production"],
+                        "services": null
+                    },
+                    "monitor_count": 37,
                     "key": null,
                     "managed_by": null,
                     "created_at": "2027-01-06T10:00:00.000000Z",
                     "updated_at": "2027-01-06T10:00:00.000000Z"
+                }
+            },
+            "MaintenanceSelector": {
+                "type": "object",
+                "description": "Picks monitors by what they are labelled with. A monitor has to match every field that is set, and matches a field with any of its names. Which monitors match is decided again every moment: one that gets the tag during the work is covered from then on, and one that loses it is checked again. Can be sent back as it is.",
+                "required": ["tags", "groups", "environments", "services"],
+                "properties": {
+                    "tags": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "The tags by their present name. One that was deleted stays, under its last name, and matches nothing. `null` when tags do not matter."
+                    },
+                    "groups": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "The groups, likewise."
+                    },
+                    "environments": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "The environments, likewise."
+                    },
+                    "services": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "The ids of the services whose monitors are meant, likewise."
+                    }
+                }
+            },
+            "MaintenanceSelectorInput": {
+                "type": "object",
+                "description": "Picks monitors by what they are labelled with. A monitor has to match every field that is sent, and matches a field with any of its names. Every name has to exist, or the request is refused with `422`; nothing is created for it. An empty list and an unknown field are refused too, as the selector would otherwise match more than was meant.",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                    "tags": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Tags by name, regardless of case.",
+                        "minItems": 1,
+                        "maxItems": 100
+                    },
+                    "groups": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Groups by name, regardless of case.",
+                        "minItems": 1,
+                        "maxItems": 100
+                    },
+                    "environments": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Environments by name, regardless of case.",
+                        "minItems": 1,
+                        "maxItems": 100
+                    },
+                    "services": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Services by id or by `key`, for the monitors that play a role in them.",
+                        "minItems": 1,
+                        "maxItems": 100
+                    }
                 }
             },
             "Occurrence": {
@@ -6841,7 +7345,7 @@
             },
             "MaintenanceWindowInput": {
                 "type": "object",
-                "description": "A window that happens once, with `starts_at` and `ends_at`, or repeats, with `recurrence`.",
+                "description": "A window that happens once, with `starts_at` and `ends_at`, that repeats, with `recurrence`, or that starts now, with `duration_minutes`. It covers `all_monitors`, or the monitors in `monitor_ids` and `monitor_keys` together with those the `selector` matches.",
                 "required": ["title"],
                 "properties": {
                     "title": {
@@ -6857,12 +7361,12 @@
                     "starts_at": {
                         "type": ["string", "null"],
                         "format": "date-time",
-                        "description": "Required without `recurrence`, and ignored with it."
+                        "description": "Required without `recurrence` or `duration_minutes`; ignored with `recurrence` and refused with `duration_minutes`."
                     },
                     "ends_at": {
                         "type": ["string", "null"],
                         "format": "date-time",
-                        "description": "After `starts_at`. Required without `recurrence`, and ignored with it."
+                        "description": "After `starts_at`. Required without `recurrence` or `duration_minutes`; ignored with `recurrence` and refused with `duration_minutes`."
                     },
                     "recurrence": {
                         "oneOf": [
@@ -6875,17 +7379,41 @@
                         ],
                         "description": "Makes the window repeat. Its first occurrence is the first one that has not ended yet."
                     },
+                    "duration_minutes": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "maximum": 1440,
+                        "description": "Starts the work now, by the clock of the server, for so many minutes. Only for a new window or at its key, not in an update by id. At most a day, so that a script that hangs never silences anything for longer; plan longer work with an end."
+                    },
                     "all_monitors": {
                         "type": "boolean",
                         "default": false,
-                        "description": "Cover every monitor, including ones added later."
+                        "description": "Cover every monitor, including ones added later. Not together with a `selector`."
                     },
                     "monitor_ids": {
                         "type": "array",
                         "items": {
                             "$ref": "#/components/schemas/Id"
                         },
-                        "description": "The covered monitors, replacing the current ones; required unless `all_monitors` is true. Every id must be an existing monitor."
+                        "description": "The monitors to cover one by one, replacing the current ones. Every id must be an existing monitor. Without `all_monitors`, a `selector` or `monitor_keys` at least one is required."
+                    },
+                    "monitor_keys": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Key"
+                        },
+                        "description": "The same, by the `key` of the monitors. They are looked up once and kept in `monitor_ids`."
+                    },
+                    "selector": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/MaintenanceSelectorInput"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Cover what matches at the moment, on top of the monitors named one by one. Work that starts now is refused with `422` when that is nothing at all; a window for later may still be waiting for its monitors, and says so in `monitor_count`."
                     },
                     "key": {
                         "oneOf": [

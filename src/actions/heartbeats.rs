@@ -102,6 +102,34 @@ impl Rhythm {
         }
     }
 
+    /// What to expect after maintenance that ended at this moment. A run that was not due until well after it is still
+    /// expected when it was, or a daily deploy would move the deadline of a daily job for ever.
+    fn after_maintenance(&self, monitor: &Monitor, ended_at: Timestamp) -> Expectation {
+        let is_ahead = |expected_at: &Timestamp| expected_at.minus(self.grace_seconds.seconds()) >= ended_at;
+
+        match monitor
+            .expected_at
+            .filter(|_| monitor.run_started_at.is_none())
+            .filter(is_ahead)
+        {
+            Some(expected_at) => Expectation {
+                expected_at,
+                deadline: expected_at.plus(self.grace_seconds.seconds()),
+            },
+            None => self.after(ended_at),
+        }
+    }
+
+    /// The deadline the monitor has when nothing gets in between, if its next run is known.
+    fn deadline_of(&self, monitor: &Monitor) -> Option<Timestamp> {
+        match monitor.run_started_at {
+            Some(started_at) => Some(self.run_deadline(started_at)),
+            None => monitor
+                .expected_at
+                .map(|expected_at| expected_at.plus(self.grace_seconds.seconds())),
+        }
+    }
+
     /// What to expect after a run that was heard of at this moment. A clock that runs a little ahead makes a job on a
     /// schedule report just before its time, and then it is not expected again a moment later.
     fn after_a_run(&self, expected_at: Option<Timestamp>, moment: Timestamp) -> Expectation {
@@ -229,7 +257,7 @@ pub async fn receive(monitor: Monitor, report: Report) -> laravel::Result<()> {
         return Ok(());
     };
 
-    if maintenance::current().await?.covers(monitor.id) {
+    if maintenance::is_over(monitor.id).await? {
         return Ok(());
     }
 
@@ -286,7 +314,7 @@ pub async fn check(mut monitor: Monitor) -> laravel::Result<()> {
     let Some(rhythm) = Rhythm::of(&monitor).filter(|_| monitor.next_check_at <= now) else {
         return Ok(());
     };
-    let maintained_until = maintenance::ended_within(monitor.id, 366.days()).await?;
+    let maintained_until = maintained_until(&monitor, &rhythm, now).await?;
     // Of a run that began before the maintenance was over, the end may have gone unheard.
     let run_started_at = monitor
         .run_started_at
@@ -294,7 +322,7 @@ pub async fn check(mut monitor: Monitor) -> laravel::Result<()> {
 
     // A job cannot be expected to report during maintenance either, so its silence only counts from the window's end.
     if let Some(ended_at) = maintained_until.filter(|_| run_started_at.is_none()) {
-        let next = rhythm.after(ended_at);
+        let next = rhythm.after_maintenance(&monitor, ended_at);
 
         if next.deadline > now {
             return expect(&mut monitor, next).await;
@@ -322,6 +350,18 @@ pub async fn check(mut monitor: Monitor) -> laravel::Result<()> {
     }
 
     Ok(())
+}
+
+/// When maintenance over the monitor ended last. One that left its window, by losing a tag or because the window was
+/// deleted, finds no window that says so. Its deadline does: the scheduler brings that forward during maintenance.
+async fn maintained_until(monitor: &Monitor, rhythm: &Rhythm, now: Timestamp) -> laravel::Result<Option<Timestamp>> {
+    let ended_at = maintenance::ended_within(monitor.id, 366.days()).await?;
+    let was_held = rhythm
+        .deadline_of(monitor)
+        .is_some_and(|deadline| monitor.next_check_at < deadline);
+    let has_left = was_held && ended_at.is_none_or(|ended_at| ended_at < monitor.next_check_at);
+
+    Ok(if has_left { Some(now) } else { ended_at })
 }
 
 /// Gives every push monitor among these its full time from now on, for after a stretch in which nobody listened.

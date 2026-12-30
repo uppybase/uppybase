@@ -43,7 +43,8 @@ pub use mail_message::{MailKind, MailMessage, MailStatus};
 pub use mail_settings::{MailConfig, MailProvider, MailSettings, MailSettingsFactory, MailgunRegion};
 pub use mail_webhook::MailWebhook;
 pub use maintenance_window::{
-    DayOfWeek, Frequency, FrequencyKind, MaintenanceWindow, MaintenanceWindowFactory, Occurrence, Recurrence,
+    DayOfWeek, Frequency, FrequencyKind, Label, MaintenanceWindow, MaintenanceWindowFactory, Occurrence, Recurrence,
+    Selector,
 };
 pub use managed_by::ManagedBy;
 pub use monitor::{

@@ -44,6 +44,7 @@ pub mod mail_webhook_receipts;
 pub mod mail_webhooks;
 pub mod maintenance_completions;
 pub mod maintenance_extensions;
+pub mod maintenance_previews;
 pub mod maintenance_windows;
 pub mod monitor_checks;
 pub mod monitor_exports;

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::actions::identity::{self, Identity, Saved};
 use crate::actions::logs::{self, Event};
 use crate::actions::mail_settings;
-use crate::actions::maintenance::{self, Maintenance};
+use crate::actions::maintenance::{self, Ahead, Maintenance};
 use crate::actions::names;
 use crate::actions::page_services::{self, PageServices, Placement, PublicReport, PublicService};
 use crate::actions::uptime::{self, Slice};
@@ -259,19 +259,19 @@ async fn recent_incidents(
 
 async fn planned_maintenance(monitors: &[Monitor], services: &PageServices) -> laravel::Result<Vec<PublicMaintenance>> {
     let now = laravel::now().timestamp();
-    let windows = maintenance::ahead().await?;
+    let windows = maintenance::ahead(None).await?;
 
     Ok(windows
         .iter()
-        .filter_map(|(window, next)| {
+        .filter_map(|Ahead { window, next, coverage }| {
             let covered: Vec<String> = monitors
                 .iter()
-                .filter(|monitor| window.covers(monitor.id))
+                .filter(|monitor| coverage.covers(monitor.id))
                 .map(|monitor| monitor.name.clone())
                 .collect();
 
             let is_public = !covered.is_empty();
-            let affects = [services.touched_by(window), covered].concat();
+            let affects = [services.touched_by(coverage), covered].concat();
 
             (!affects.is_empty()).then(|| PublicMaintenance {
                 title: is_public.then(|| window.title.clone()),
