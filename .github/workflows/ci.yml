@@ -124,7 +124,7 @@ jobs:
               run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
 
             - name: Lint the shell scripts
-              run: shellcheck install.sh .github/scripts/*.sh
+              run: shellcheck install.sh try.sh .github/scripts/*.sh
 
     migrations:
         name: Migrations

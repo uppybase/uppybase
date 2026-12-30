@@ -185,6 +185,18 @@ UPPYBASE_IMAGE=ghcr.io/uppybase/uppybase:1.2.3
 
 Going back to an older version works the same way, as long as the newer one didn't change the database: migrations only run forward, so restore a [backup](#backups) from before the upgrade otherwise.
 
+### Trying a version first
+
+With Docker on your own computer you can look at any version before you upgrade, release candidates included, without touching a server:
+
+```shell
+curl -fsSL https://raw.githubusercontent.com/uppybase/uppybase/main/try.sh | sh -s -- 1.3.0-rc.1
+```
+
+It runs with example data at `http://localhost:8787`, which only your own computer can open. To see whether a version can handle your own data, download a [backup](#backups) and add `--backup uppybase.dump`. The script asks for your recovery key and shows a copy that checks nothing and sends nothing. The copy and the key stay on your computer until you run the script with `--remove`.
+
+What you find is welcome as an [issue](https://github.com/uppybase/uppybase/issues). Leave out addresses, keys and names from your own installation.
+
 ### Running without Docker
 
 Each [release](https://github.com/uppybase/uppybase/releases) also has Linux builds for x86_64 and aarch64, with a `checksums.txt` to verify them. An archive holds the `uppybase` binary and the `public/`, `resources/views/` and `storage/` directories it reads, so start it from the extracted directory. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12) and the system's time zone data, the `tzdata` package, which minimal container images leave out. You bring PostgreSQL and its client tools for [backups](#without-docker), Redis if your `.env` uses it for the queue, cache or sessions, a `.env` based on the included `.env.example`, and a process manager such as systemd that keeps three processes running: `./uppybase`, `./uppybase queue:work --queue=default,subscribers` and `./uppybase schedule:work`. Run `./uppybase migrate --force` on every upgrade before starting them.
