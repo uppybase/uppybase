@@ -190,6 +190,9 @@ jobs:
             - name: Build the image
               run: docker build -t "$IMAGE" . && docker push "$IMAGE"
 
+            - name: Scan the image
+              run: .github/scripts/scan-image.sh "$IMAGE"
+
             - name: Try a new installation
               run: .github/scripts/try-install.sh "$IMAGE"
 
