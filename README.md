@@ -173,6 +173,8 @@ Every release is published as `ghcr.io/uppybase/uppybase:<version>`, such as `:1
 UPPYBASE_IMAGE=ghcr.io/uppybase/uppybase:1.2.3
 ```
 
+`:edge` is the newest commit on `main` that passed the tests. Use it to try what is coming, not for a server you depend on.
+
 Going back to an older version works the same way, as long as the newer one didn't change the database: migrations only run forward, so restore a [backup](#backups) from before the upgrade otherwise.
 
 ### Running without Docker

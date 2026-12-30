@@ -73,6 +73,8 @@ This part is for maintainers. [ADR 0029](docs/adr/0029-releases-come-from-main-a
 
 To try all this without publishing anything, start the workflow by hand from the Actions tab.
 
+**To try something without a release**, use the image `edge`, which follows `main`. For work that is not merged yet, start the [Edge workflow](.github/workflows/edge.yml) on its branch: `feature/mail-log` becomes the image `preview-feature-mail-log`. Its migrations can still change, so only run it on a server you can do without.
+
 **When a step fails**, nothing was published before "Image tags". Run the failed jobs again if the cause was outside uppybase, such as a download. Otherwise fix it on `main` and release the next number. Never move a tag or replace a published version.
 
 **An urgent fix while `main` already holds work for the next version** gets a branch from the last release:
