@@ -310,6 +310,16 @@ Everything an admin sets up can also be scripted through the REST API at `/api/v
 
 Each key is either read-only or read & write, and expires after 30 days, 90 days, a year, or never. A week before a key expires, the admins (for a team key) or its owner get an email; rotating the key gives it a new token and keeps its name and access. Admins can also revoke a teammate's personal key, for example when it leaked. The API reference is linked from that page; the OpenAPI 3.1 document is [`resources/openapi.json`](resources/openapi.json), also served at `/api/v1/openapi.json`.
 
+To keep many sites from a script, give each record a `key` of your own. This creates the monitor the first time and updates it after that, and does nothing when nothing changed, so it is safe to run again:
+
+```bash
+curl -X PUT https://uptime.example.com/api/v1/monitors/by-key/shop.production \
+  -H "Authorization: Bearer $UPPY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "Shop", "probe": {"type": "http", "url": "https://shop.example.com"}, "managed_by": {"tool": "deploy-script"}}'
+```
+
+Services, status pages, notification channels and maintenance windows work the same way. `GET /api/v1/monitors?managed_by=deploy-script` lists what a script keeps.
+
 ## Contributing
 
 Bug reports and feature requests are welcome in the [issues](https://github.com/uppybase/uppybase/issues). For a larger change, open an issue first so we can agree on the approach before you write the code. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run uppybase locally and how a release is made.
