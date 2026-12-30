@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use app::actions::services;
 use app::models::{
-    Announcement, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, IncidentMessage, Label,
+    Announcement, ApiAccess, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, IncidentMessage, Label,
     MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, PageService, PageServiceRole,
     Recurrence, Selector, Service, ServiceRole, ServiceRoleMember, StatusPage, Tag, User,
 };
@@ -189,9 +189,15 @@ async fn the_document_describes_every_api_route_and_nothing_else(app: Applicatio
         let operation = &documented[key];
         let responses = &operation["responses"];
         let needs_key = middleware.iter().any(|name| name.contains("AuthenticateVia"));
-        let needs_admin = middleware
+        let is_closed_to_some = middleware.iter().any(|name| {
+            [
+                "require_write_access",
+                "require_maintenance_access",
+                "refuse_maintenance_keys",
+            ]
             .iter()
-            .any(|name| name.ends_with("require_write_access") || name.ends_with("require_maintenance_access"));
+            .any(|guard| name.ends_with(guard))
+        });
 
         assert_eq!(
             !is_public(operation),
@@ -210,7 +216,7 @@ async fn the_document_describes_every_api_route_and_nothing_else(app: Applicatio
         );
         assert_eq!(
             responses.get("403").is_some(),
-            needs_admin,
+            is_closed_to_some,
             "{key:?}: 403 does not match the route"
         );
         assert_eq!(
@@ -344,6 +350,16 @@ async fn every_documented_guard_holds(app: Application) -> laravel::Result<()> {
     let document = document(&app).await;
     let viewer = User::factory().viewer().create().await?;
     let token = token_for(&viewer).await?;
+    let for_deploys = ApiKey::generate_token();
+    create!(ApiKey {
+        user_id: None::<laravel::str::Uuid>,
+        created_by_id: User::factory().create().await?.id,
+        name: "Deploys",
+        token_hash: ApiKey::hash(&for_deploys),
+        token_prefix: ApiKey::prefix(&for_deploys),
+        access: ApiAccess::Maintenance,
+    })
+    .await?;
     let ids = BTreeMap::from([
         ("monitor", UNKNOWN_ID.to_string()),
         ("status_page", UNKNOWN_ID.to_string()),
@@ -376,11 +392,15 @@ async fn every_documented_guard_holds(app: Application) -> laravel::Result<()> {
         }
 
         if operation["responses"].get("403").is_some() {
-            send(&app, &method, &url, Some(&token), body.as_ref())
+            // A viewer may read, so what is closed there is closed to a key for maintenance.
+            let refused = if method == "GET" { &for_deploys } else { &token };
+            send(&app, &method, &url, Some(refused), body.as_ref())
                 .await
                 .assert_forbidden()
                 .assert_json_path("message", "Forbidden");
-        } else if operation["responses"].get("404").is_some() && path.contains("{monitor}") {
+        }
+
+        if method == "GET" && operation["responses"].get("404").is_some() && path.contains("{monitor}") {
             send(&app, &method, &url, Some(&token), None)
                 .await
                 .assert_not_found()
