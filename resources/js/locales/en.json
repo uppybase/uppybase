@@ -2541,6 +2541,7 @@
                 "deleted": "Deleted tag {subject}"
             },
             "environment": {
+                "created": "Created environment {subject}",
                 "updated": "Changed environment {subject}",
                 "deleted": "Deleted environment {subject}"
             },
@@ -2591,6 +2592,7 @@
                 "accepted": "Accepted the invitation for {subject}"
             },
             "user": {
+                "admin_created": "Created admin {subject} on the command line",
                 "role_changed": "Changed the role of {subject}",
                 "removed": "Removed {subject} from the team"
             },

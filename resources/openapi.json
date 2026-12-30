@@ -4,7 +4,7 @@
         "title": "uppybase API",
         "version": "1",
         "summary": "Script everything an admin can set up in uppybase: monitors, status pages, notification channels, maintenance windows, and read back results, incidents and uptime.",
-        "description": "## Authentication\n\nCreate a key under **Settings → API keys** and send it as a bearer token: `Authorization: Bearer uppy_…`.\n\nA **team key** belongs to the team rather than to a person, so automations keep working when the person who made it leaves. Only admins create and revoke team keys. A **personal key** belongs to the person who made it, is deleted with their account, and never does more than their role allows: once its owner becomes a viewer it may only read.\n\nEvery key has an access level. A **read** key reads everything and gets `403` on every write. A **read & write** key may also change everything an admin can, and is the only kind that may list and make backups. A key may expire after 30 days, 90 days or a year; an expired key gets `401`.\n\n## Requests and responses\n\nSend and receive JSON. Ids are UUIDs (version 7) and times are RFC 3339 timestamps in UTC. `PUT` replaces the fields a resource's form has: a required field must be sent again, and an optional field you leave out is cleared unless its description says it is kept.\n\n## Errors\n\nEvery error is JSON with a `message`: `400` for a body that is not JSON, `401` for a missing, unknown or expired key, `403` when a read key tries to change something, `404` for an unknown id or path, `405` for a method a path does not support, `409` when the request does not fit the state things are in, `422` with an `errors` object holding each invalid field's messages, `429` when the rate limit is exhausted, and `502` when a test message could not be delivered.\n\n## Rate limit\n\nEach key may make 120 requests per minute. Every response to a valid key carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`; a `429` also carries `Retry-After` in seconds. The limit refills steadily rather than all at once.\n\n## Pagination\n\nLists that grow without bound (check results and incidents) are paginated with opaque cursors, newest first. A page holds `data` and the links to its neighbours: follow `next_page_url` until it is `null`. `per_page` sets the page size (1–200, 50 by default). New rows arriving while you page never shift or repeat rows. Lists that stay small (monitors, services, status pages, announcements, notification channels, maintenance windows and backups) are plain arrays.\n\n## Query parameters\n\nAn invalid `per_page`, `open` or `range` falls back to its default instead of failing the request, so check the page's `per_page` if it matters. `since` is the exception: it is rejected with `422`, because silently ignoring it would return far more than asked for.",
+        "description": "## Authentication\n\nCreate a key under **Settings → API keys** and send it as a bearer token: `Authorization: Bearer uppy_…`.\n\nA **team key** belongs to the team rather than to a person, so automations keep working when the person who made it leaves. Only admins create and revoke team keys. A **personal key** belongs to the person who made it, is deleted with their account, and never does more than their role allows: once its owner becomes a viewer it may only read.\n\nEvery key has an access level. A **read** key reads everything and gets `403` on every write. A **read & write** key may also change everything an admin can, and is the only kind that may list and make backups. A key may expire after 30 days, 90 days or a year; an expired key gets `401`.\n\n## Requests and responses\n\nSend and receive JSON. Ids are UUIDs (version 7) and times are RFC 3339 timestamps in UTC. `PUT` replaces the fields a resource's form has: a required field must be sent again, and an optional field you leave out is cleared unless its description says it is kept.\n\n## Errors\n\nEvery error is JSON with a `message`: `400` for a body that is not JSON, `401` for a missing, unknown or expired key, `403` when a read key tries to change something, `404` for an unknown id or path, `405` for a method a path does not support, `409` when the request does not fit the state things are in or a name is taken (then with the `id` of what has it), `422` with an `errors` object holding each invalid field's messages, `429` when the rate limit is exhausted, `502` when a test message could not be delivered, and `503` with `Retry-After` while the installation moves to another server.\n\n## Rate limit\n\nEach key may make 600 reads (`GET`) and 300 writes (everything else) per minute, counted apart. Whoever runs the server can change both with `API_READS_PER_MINUTE` and `API_WRITES_PER_MINUTE`. Every response to a valid key carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`; a `429` also carries `Retry-After` in seconds. The limit refills steadily rather than all at once, so a script that waits as long as `Retry-After` says gets through.\n\nRequests without a valid key are counted by address: after 60 in a minute they get `429` instead of `401`. A valid key keeps working from that address.\n\n## Pagination\n\nLists that grow without bound (check results and incidents) are paginated with opaque cursors, newest first. A page holds `data` and the links to its neighbours: follow `next_page_url` until it is `null`. `per_page` sets the page size (1–200, 50 by default). New rows arriving while you page never shift or repeat rows. Lists that stay small (monitors, services, tags, groups, environments, status pages, announcements, notification channels, maintenance windows and backups) are plain arrays.\n\n## Query parameters\n\nAn invalid `per_page`, `open` or `range` falls back to its default instead of failing the request, so check the page's `per_page` if it matters. `since` is the exception: it is rejected with `422`, because silently ignoring it would return far more than asked for.",
         "license": {
             "name": "MIT",
             "identifier": "MIT"
@@ -29,6 +29,10 @@
         {
             "name": "Services",
             "description": "Monitors that together deliver one thing, such as a webshop. Each monitor plays a role, and a role says how many of its monitors must work and whether the service can do without it. A service is `down` when a critical role is, `degraded` when visitors may notice a problem, and `at_risk` when a monitor is out but every role still has enough."
+        },
+        {
+            "name": "Tags, groups and environments",
+            "description": "What keeps many monitors in order. A monitor wears any number of tags and has at most one group, such as a customer, and one environment, such as production."
         },
         {
             "name": "Check results",
@@ -811,6 +815,504 @@
                 }
             }
         },
+        "/api/v1/tags": {
+            "get": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "listTags",
+                "summary": "List tags",
+                "description": "Ordered by name.",
+                "responses": {
+                    "200": {
+                        "description": "The tags.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Tag"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "post": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "createTag",
+                "summary": "Create a tag",
+                "description": "Admins only. A monitor that names a tag nobody used before creates it too. A name can be used once, whatever its capitals: `409` gives the `id` of the tag that has it.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/TagInput"
+                },
+                "responses": {
+                    "201": {
+                        "description": "The new tag.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Tag"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/NameTaken"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/tags/{tag}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Tag"
+                }
+            ],
+            "get": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "getTag",
+                "summary": "Get a tag",
+                "responses": {
+                    "200": {
+                        "description": "The tag.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Tag"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "put": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "updateTag",
+                "summary": "Update a tag",
+                "description": "Admins only. Its monitors stay with it. Changing the color recolors the tag everywhere. A name can be used once, whatever its capitals: `409` gives the `id` of the tag that has it.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/TagInput"
+                },
+                "responses": {
+                    "200": {
+                        "description": "The updated tag.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Tag"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/NameTaken"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "delete": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "deleteTag",
+                "summary": "Delete a tag",
+                "description": "Admins only. The monitors that wear it are kept and keep running; they only lose the tag. A tag in use can be deleted too.",
+                "responses": {
+                    "204": {
+                        "description": "The tag is gone."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/groups": {
+            "get": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "listGroups",
+                "summary": "List groups",
+                "description": "Ordered by name.",
+                "responses": {
+                    "200": {
+                        "description": "The groups.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Group"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "post": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "createGroup",
+                "summary": "Create a group",
+                "description": "Admins only. A monitor that names a group nobody used before creates it too. A name can be used once, whatever its capitals: `409` gives the `id` of the group that has it.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/GroupInput"
+                },
+                "responses": {
+                    "201": {
+                        "description": "The new group.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Group"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/NameTaken"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/groups/{monitor_group}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Group"
+                }
+            ],
+            "get": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "getGroup",
+                "summary": "Get a group",
+                "responses": {
+                    "200": {
+                        "description": "The group.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Group"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "put": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "updateGroup",
+                "summary": "Update a group",
+                "description": "Admins only. Its monitors stay with it. A name can be used once, whatever its capitals: `409` gives the `id` of the group that has it.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/GroupInput"
+                },
+                "responses": {
+                    "200": {
+                        "description": "The updated group.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Group"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/NameTaken"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "delete": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "deleteGroup",
+                "summary": "Delete a group",
+                "description": "Admins only. Its monitors are kept and keep running; they only leave the group. A group in use can be deleted too.",
+                "responses": {
+                    "204": {
+                        "description": "The group is gone."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/environments": {
+            "get": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "listEnvironments",
+                "summary": "List environments",
+                "description": "Ordered by name.",
+                "responses": {
+                    "200": {
+                        "description": "The environments.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Environment"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "post": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "createEnvironment",
+                "summary": "Create an environment",
+                "description": "Admins only. A monitor that names an environment nobody used before creates it too. A name can be used once, whatever its capitals: `409` gives the `id` of the environment that has it.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/EnvironmentInput"
+                },
+                "responses": {
+                    "201": {
+                        "description": "The new environment.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Environment"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/NameTaken"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/environments/{monitor_environment}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Environment"
+                }
+            ],
+            "get": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "getEnvironment",
+                "summary": "Get an environment",
+                "responses": {
+                    "200": {
+                        "description": "The environment.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Environment"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "put": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "updateEnvironment",
+                "summary": "Update an environment",
+                "description": "Admins only. Its monitors stay with it. A name can be used once, whatever its capitals: `409` gives the `id` of the environment that has it.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/EnvironmentInput"
+                },
+                "responses": {
+                    "200": {
+                        "description": "The updated environment.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Environment"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/NameTaken"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            },
+            "delete": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "deleteEnvironment",
+                "summary": "Delete an environment",
+                "description": "Admins only. Its monitors are kept and keep running; they only lose the environment. An environment in use can be deleted too.",
+                "responses": {
+                    "204": {
+                        "description": "The environment is gone."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
         "/api/v1/incidents": {
             "get": {
                 "tags": ["Incidents"],
@@ -847,6 +1349,39 @@
                     },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    }
+                }
+            }
+        },
+        "/api/v1/incidents/{incident}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Incident"
+                }
+            ],
+            "get": {
+                "tags": ["Incidents"],
+                "operationId": "getIncident",
+                "summary": "Get an incident",
+                "responses": {
+                    "200": {
+                        "description": "The incident.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Incident"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
@@ -2417,6 +2952,33 @@
                     "$ref": "#/components/schemas/Id"
                 }
             },
+            "Tag": {
+                "name": "tag",
+                "in": "path",
+                "required": true,
+                "description": "The tag's id.",
+                "schema": {
+                    "$ref": "#/components/schemas/Id"
+                }
+            },
+            "Group": {
+                "name": "monitor_group",
+                "in": "path",
+                "required": true,
+                "description": "The group's id.",
+                "schema": {
+                    "$ref": "#/components/schemas/Id"
+                }
+            },
+            "Environment": {
+                "name": "monitor_environment",
+                "in": "path",
+                "required": true,
+                "description": "The environment's id.",
+                "schema": {
+                    "$ref": "#/components/schemas/Id"
+                }
+            },
             "Incident": {
                 "name": "incident",
                 "in": "path",
@@ -2463,6 +3025,62 @@
                     "text/plain": {
                         "schema": {
                             "type": "string"
+                        }
+                    }
+                }
+            },
+            "TagInput": {
+                "required": true,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/TagInput"
+                        },
+                        "examples": {
+                            "tag": {
+                                "summary": "A tag for one customer",
+                                "value": {
+                                    "name": "customer-acme",
+                                    "color": "indigo"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "GroupInput": {
+                "required": true,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/GroupInput"
+                        },
+                        "examples": {
+                            "group": {
+                                "summary": "A group for one customer",
+                                "value": {
+                                    "name": "Customer Acme"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "EnvironmentInput": {
+                "required": true,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/EnvironmentInput"
+                        },
+                        "examples": {
+                            "environment": {
+                                "summary": "An environment beside production",
+                                "value": {
+                                    "name": "Acceptance",
+                                    "color": "orange"
+                                }
+                            }
                         }
                     }
                 }
@@ -2901,8 +3519,40 @@
                     }
                 }
             },
+            "NameTaken": {
+                "description": "Something else has this name already. `id` says which.",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/NameTaken"
+                        },
+                        "example": {
+                            "message": "Another tag already has this name.",
+                            "id": "0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d"
+                        }
+                    }
+                }
+            },
+            "ServerMoving": {
+                "description": "The installation is moving to another server: this one is being filled with a copy, or was left and its DNS has not followed yet.",
+                "headers": {
+                    "Retry-After": {
+                        "$ref": "#/components/headers/Retry-After"
+                    }
+                },
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Error"
+                        },
+                        "example": {
+                            "message": "This installation moved to another server and its DNS has not followed yet. Try again later."
+                        }
+                    }
+                }
+            },
             "TooManyRequests": {
-                "description": "The rate limit is exhausted.",
+                "description": "The rate limit of the key is exhausted, or too many requests without a valid key came from this address.",
                 "headers": {
                     "Retry-After": {
                         "$ref": "#/components/headers/Retry-After"
@@ -2940,6 +3590,19 @@
                 "properties": {
                     "message": {
                         "type": "string"
+                    }
+                }
+            },
+            "NameTaken": {
+                "type": "object",
+                "required": ["message", "id"],
+                "properties": {
+                    "message": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "$ref": "#/components/schemas/Id",
+                        "description": "What has the name."
                     }
                 }
             },
@@ -3314,6 +3977,61 @@
                     },
                     "color": {
                         "$ref": "#/components/schemas/TagColor"
+                    }
+                }
+            },
+            "TagInput": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32
+                    },
+                    "color": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/TagColor"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Left out, a new tag gets a color that goes with its name and an existing one keeps its own."
+                    }
+                }
+            },
+            "GroupInput": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                    }
+                }
+            },
+            "EnvironmentInput": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32
+                    },
+                    "color": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/TagColor"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Left out, a new environment gets a color that goes with its name and an existing one keeps its own."
                     }
                 }
             },

@@ -28,7 +28,7 @@ pub async fn named(name: &str) -> laravel::Result<Option<MonitorEnvironment>> {
 }
 
 /// The usual names each get their own color, so production and staging tell apart at a glance; anything else stays neutral.
-fn default_color(name: &str) -> TagColor {
+pub fn default_color(name: &str) -> TagColor {
     match name.to_lowercase().as_str() {
         "production" => TagColor::Indigo,
         "staging" => TagColor::Orange,

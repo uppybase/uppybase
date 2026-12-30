@@ -121,6 +121,7 @@ events! {
     TagCreated => "tag.created", Change, Info;
     TagUpdated => "tag.updated", Change, Info;
     TagDeleted => "tag.deleted", Change, Warning;
+    EnvironmentCreated => "environment.created", Change, Info;
     EnvironmentUpdated => "environment.updated", Change, Info;
     EnvironmentDeleted => "environment.deleted", Change, Warning;
     StatusPageCreated => "status_page.created", Change, Info;
@@ -163,6 +164,7 @@ events! {
     InvitationResent => "invitation.resent", Team, Info;
     InvitationRevoked => "invitation.revoked", Team, Info;
     InvitationAccepted => "invitation.accepted", Team, Info;
+    AdminCreated => "user.admin_created", Team, Warning;
     UserRoleChanged => "user.role_changed", Team, Warning;
     UserRemoved => "user.removed", Team, Warning;
     ApiKeyCreated => "api_key.created", Team, Info;

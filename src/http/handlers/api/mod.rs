@@ -1,6 +1,8 @@
 pub mod announcements;
 pub mod backups;
 pub mod check_results;
+pub mod environments;
+pub mod groups;
 pub mod incident_resolutions;
 pub mod incident_updates;
 pub mod incidents;
@@ -19,3 +21,13 @@ pub mod service_mutes;
 pub mod service_pauses;
 pub mod services;
 pub mod status_pages;
+pub mod tags;
+
+use laravel::prelude::*;
+use laravel::str::Uuid;
+use serde_json::json;
+
+/// Refuses a name that must be unique and says which object has it, so a script can go on with that one.
+fn name_taken(message: &str, id: Uuid) -> Response {
+    (StatusCode::CONFLICT, Json(json!({ "message": message, "id": id }))).into_response()
+}

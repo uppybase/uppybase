@@ -4,7 +4,7 @@ use app::actions::services;
 use app::models::{
     Announcement, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, IncidentMessage, MaintenanceWindow,
     Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, PageService, PageServiceRole, Recurrence, Service,
-    ServiceRole, ServiceRoleMember, StatusPage, User,
+    ServiceRole, ServiceRoleMember, StatusPage, Tag, User,
 };
 use laravel::http::client;
 use laravel::model::create;
@@ -208,7 +208,7 @@ async fn the_document_describes_every_api_route_and_nothing_else(app: Applicatio
         );
         assert_eq!(
             responses.get("429").is_some(),
-            middleware.iter().any(|name| name.ends_with("Throttle")),
+            middleware.iter().any(|name| name.ends_with("throttle_api_key")),
             "{key:?}: 429 does not match the route"
         );
     }
@@ -346,9 +346,14 @@ async fn every_documented_guard_holds(app: Application) -> laravel::Result<()> {
         ("service", UNKNOWN_ID.to_string()),
         ("incident", UNKNOWN_ID.to_string()),
         ("incident_message", UNKNOWN_ID.to_string()),
+        ("tag", UNKNOWN_ID.to_string()),
+        ("monitor_group", UNKNOWN_ID.to_string()),
+        ("monitor_environment", UNKNOWN_ID.to_string()),
     ]);
 
     for ((method, path), operation) in operations(&document) {
+        // So many requests without a valid key would otherwise be told to slow down...
+        app.travel(1.minutes());
         let url = fill(&path, &ids);
         let body = operation.get("requestBody").map(|_| json!({}));
 
@@ -401,6 +406,10 @@ async fn errors_are_json_everywhere_under_the_api(app: Application) -> laravel::
         ("/api/v1/notification-channels", UNKNOWN_ID),
         ("/api/v1/maintenance-windows", UNKNOWN_ID),
         ("/api/v1/services", UNKNOWN_ID),
+        ("/api/v1/tags", UNKNOWN_ID),
+        ("/api/v1/groups", UNKNOWN_ID),
+        ("/api/v1/environments", UNKNOWN_ID),
+        ("/api/v1/incidents", UNKNOWN_ID),
     ] {
         app.get(format!("{url}/{id}"))
             .token(&token)
@@ -448,6 +457,12 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
     .await?;
     let ids = BTreeMap::from([
         ("incident", incident.id.to_string()),
+        ("tag", Tag::factory().create().await?.id.to_string()),
+        ("monitor_group", MonitorGroup::factory().create().await?.id.to_string()),
+        (
+            "monitor_environment",
+            MonitorEnvironment::factory().create().await?.id.to_string(),
+        ),
         (
             "service",
             service_with(&Monitor::factory().create().await?).await?.id.to_string(),
@@ -582,6 +597,11 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
     assert_matches(&document, "Monitor", &shown);
     assert_matches(&document, "Group", &shown["group"]);
     assert_matches(&document, "Environment", &shown["environment"]);
+    Tag::factory().create().await?;
+    for (path, schema) in [("tags", "Tag"), ("groups", "Group"), ("environments", "Environment")] {
+        let listed = app.get(format!("/api/v1/{path}")).token(&token).await.json();
+        assert_matches(&document, schema, &listed[0]);
+    }
 
     let results = app
         .get(format!("/api/v1/monitors/{}/results", monitor.id))
@@ -594,6 +614,15 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
     let incidents = app.get("/api/v1/incidents").token(&token).await.json();
     assert_matches(&document, "IncidentPage", &incidents);
     assert_matches(&document, "Incident", &incidents["data"][0]);
+    let shown = app
+        .get(format!(
+            "/api/v1/incidents/{}",
+            incidents["data"][0]["id"].as_str().unwrap()
+        ))
+        .token(&token)
+        .await
+        .json();
+    assert_eq!(shown, incidents["data"][0]);
 
     let of_service = create!(Incident {
         service_id: on_page.id,

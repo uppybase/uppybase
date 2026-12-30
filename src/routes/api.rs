@@ -5,15 +5,15 @@ use serde_json::json;
 
 use crate::http::guards::ApiKeys;
 use crate::http::handlers::api::{
-    announcements, backups, check_results, incident_resolutions, incident_updates, incidents, maintenance_completions,
-    maintenance_extensions, maintenance_windows, monitor_incidents, monitor_pauses, monitor_uptime, monitors,
-    notification_channel_tests, notification_channels, openapi, service_incidents, service_mutes, service_pauses,
-    services, status_pages,
+    announcements, backups, check_results, environments, groups, incident_resolutions, incident_updates, incidents,
+    maintenance_completions, maintenance_extensions, maintenance_windows, monitor_incidents, monitor_pauses,
+    monitor_uptime, monitors, notification_channel_tests, notification_channels, openapi, service_incidents,
+    service_mutes, service_pauses, services, status_pages, tags,
 };
 use crate::http::handlers::{
     heartbeat_exits, heartbeat_failures, heartbeat_starts, heartbeats, move_link, takeover_progress,
 };
-use crate::http::middleware::{identify_api_key, require_write_access};
+use crate::http::middleware::{identify_api_key, require_write_access, throttle_api_key};
 
 pub fn routes(route: &mut Router) {
     route.get("/version", async || {
@@ -57,7 +57,7 @@ pub fn routes(route: &mut Router) {
         .prefix("/v1")
         .middleware(Authenticate::via::<ApiKeys>())
         .middleware(identify_api_key)
-        .middleware(Throttle::per_minute(120))
+        .middleware(throttle_api_key)
         .group(|route| {
             route.get("/monitors", monitors::index);
             route.get("/monitors/{monitor}", monitors::show);
@@ -66,7 +66,14 @@ pub fn routes(route: &mut Router) {
             route.get("/monitors/{monitor}/uptime", monitor_uptime::show);
             route.get("/services", services::index);
             route.get("/services/{service}", services::show);
+            route.get("/tags", tags::index);
+            route.get("/tags/{tag}", tags::show);
+            route.get("/groups", groups::index);
+            route.get("/groups/{monitor_group}", groups::show);
+            route.get("/environments", environments::index);
+            route.get("/environments/{monitor_environment}", environments::show);
             route.get("/incidents", incidents::index);
+            route.get("/incidents/{incident}", incidents::show);
             route.get("/incidents/{incident}/updates", incident_updates::index);
             route.get("/status-pages", status_pages::index);
             route.get("/status-pages/{status_page}", status_pages::show);
@@ -100,6 +107,15 @@ pub fn routes(route: &mut Router) {
                 route.post("/services/{service}/mute", service_mutes::store);
                 route.delete("/services/{service}/mute", service_mutes::destroy);
                 route.post("/services/{service}/incidents", service_incidents::store);
+                route.post("/tags", tags::store);
+                route.put("/tags/{tag}", tags::update);
+                route.delete("/tags/{tag}", tags::destroy);
+                route.post("/groups", groups::store);
+                route.put("/groups/{monitor_group}", groups::update);
+                route.delete("/groups/{monitor_group}", groups::destroy);
+                route.post("/environments", environments::store);
+                route.put("/environments/{monitor_environment}", environments::update);
+                route.delete("/environments/{monitor_environment}", environments::destroy);
                 route.post("/incidents/{incident}/resolution", incident_resolutions::store);
                 route.post("/incidents/{incident}/updates", incident_updates::store);
                 route.delete(

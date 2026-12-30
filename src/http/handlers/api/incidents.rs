@@ -23,6 +23,10 @@ pub async fn index(Query(filters): Query<IncidentFilters>) -> laravel::Result<Js
     Ok(Json(filters.page(None).await?))
 }
 
+pub async fn show(incident: Incident) -> Json<Incident> {
+    Json(incident)
+}
+
 impl IncidentFilters {
     pub async fn page(self, monitor_id: Option<Uuid>) -> laravel::Result<CursorPaginator<Incident>> {
         let since = self.since()?;

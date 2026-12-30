@@ -1,3 +1,4 @@
+pub mod api;
 pub mod backups;
 mod cors;
 mod database;
