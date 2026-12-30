@@ -364,6 +364,16 @@ Each key may make 600 reads and 300 writes per minute, counted apart; `API_READS
 
 The API reference is linked from that page; the OpenAPI 3.1 document is [`resources/openapi.json`](resources/openapi.json), also served at `/api/v1/openapi.json`.
 
+To keep many sites from a script, give each record a `key` of your own. This creates the monitor the first time and updates it after that, and does nothing when nothing changed, so it is safe to run again:
+
+```bash
+curl -X PUT https://uptime.example.com/api/v1/monitors/by-key/shop.production \
+  -H "Authorization: Bearer $UPPY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "Shop", "probe": {"type": "http", "url": "https://shop.example.com"}, "managed_by": {"tool": "deploy-script"}}'
+```
+
+Services, status pages, notification channels and maintenance windows work the same way. `GET /api/v1/monitors?managed_by=deploy-script` lists what a script keeps.
+
 ## Contributing
 
 Bug reports and feature requests are welcome in the [issues](https://github.com/uppybase/uppybase/issues). For a larger change, open an issue first so we can agree on the approach before you write the code. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run uppybase locally and how a release is made.

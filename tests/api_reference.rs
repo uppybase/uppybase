@@ -354,6 +354,7 @@ async fn every_documented_guard_holds(app: Application) -> laravel::Result<()> {
         ("tag", UNKNOWN_ID.to_string()),
         ("monitor_group", UNKNOWN_ID.to_string()),
         ("monitor_environment", UNKNOWN_ID.to_string()),
+        ("key", "nothing-has-this-key".to_string()),
     ]);
 
     for ((method, path), operation) in operations(&document) {
@@ -461,6 +462,7 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
     })
     .await?;
     let ids = BTreeMap::from([
+        ("key", "an-example".to_string()),
         ("incident", incident.id.to_string()),
         ("tag", Tag::factory().create().await?.id.to_string()),
         ("monitor_group", MonitorGroup::factory().create().await?.id.to_string()),
@@ -524,12 +526,13 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
             }
 
             // Created examples are removed again, so examples that share a unique slug don't collide...
-            if method == "POST" && response.status() == 201 {
+            if response.status() == 201 {
+                let collection = path.trim_end_matches("/by-key/{key}");
                 let id = response.json()["id"].as_str().unwrap().to_string();
                 send(
                     &app,
                     "DELETE",
-                    &format!("{}/{id}", fill(&path, &ids)),
+                    &format!("{}/{id}", fill(collection, &ids)),
                     Some(&token),
                     None,
                 )

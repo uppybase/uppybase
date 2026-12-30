@@ -1,3 +1,4 @@
+use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::model::update;
 use laravel::prelude::*;
@@ -6,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::actions::environments;
 use crate::actions::logs::{self, Event};
+use crate::actions::names;
 use crate::http::toast;
 use crate::models::{MonitorEnvironment, TagColor};
 
@@ -44,25 +46,30 @@ pub async fn update(
     mut monitor_environment: MonitorEnvironment,
     Valid(form): Valid<EnvironmentForm>,
 ) -> laravel::Result<Redirect> {
-    let name = form.name.trim();
+    db::transaction(async |_| {
+        names::lock().await?;
 
-    if environments::named(name)
-        .await?
-        .is_some_and(|environment| environment.id != monitor_environment.id)
-    {
-        invalid!(name => "Another environment already has this name.");
-    }
+        let name = form.name.trim();
 
-    update!(monitor_environment {
-        name,
-        color: form.color
+        if environments::named(name)
+            .await?
+            .is_some_and(|environment| environment.id != monitor_environment.id)
+        {
+            invalid!(name => "Another environment already has this name.");
+        }
+
+        update!(monitor_environment {
+            name,
+            color: form.color
+        })
+        .await?;
+
+        logs::record(Event::EnvironmentUpdated).on(&monitor_environment).await?;
+        toast::success("environment_updated", &monitor_environment.name)?;
+
+        Ok(redirect!(index))
     })
-    .await?;
-
-    logs::record(Event::EnvironmentUpdated).on(&monitor_environment).await?;
-    toast::success("environment_updated", &monitor_environment.name)?;
-
-    Ok(redirect!(index))
+    .await
 }
 
 /// Its monitors keep running untouched; they only lose the environment.

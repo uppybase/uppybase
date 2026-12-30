@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
@@ -5,10 +7,12 @@ use serde::Serialize;
 
 use crate::actions::logs::{self, Event};
 use crate::actions::page_services::{self, Placement};
-use crate::actions::status_pages as status_page_actions;
+use crate::actions::status_pages::{self as status_page_actions, StatusPageSettings};
+use crate::http::handlers::api::filters::KeyFilters;
+use crate::http::handlers::api::references::{ensure_known, unknown};
 use crate::http::handlers::status_pages::StatusPageForm;
 use crate::http::handlers::{public_status_pages, status_page_badges};
-use crate::models::{PageService, PageTheme, StatusPage};
+use crate::models::{ManagedBy, Monitor, PageService, PageTheme, Service, ServiceRole, StatusPage};
 
 #[derive(Serialize)]
 pub struct StatusPageResource {
@@ -31,6 +35,9 @@ pub struct StatusPageResource {
     monitor_ids: Vec<Uuid>,
     /// In the order the page lists them.
     services: Vec<Placement>,
+    /// What scripts and tools find it by.
+    key: Option<String>,
+    managed_by: Option<ManagedBy>,
     created_at: Timestamp,
     updated_at: Timestamp,
 }
@@ -57,12 +64,14 @@ impl StatusPageResource {
             footer_text: page.footer_text,
             subscriptions_enabled: page.subscriptions_enabled,
             outage_mails_enabled: page.outage_mails_enabled,
+            key: page.key,
+            managed_by: page.managed_by,
             created_at: page.created_at,
             updated_at: page.updated_at,
         })
     }
 
-    async fn load(mut page: StatusPage) -> laravel::Result<Self> {
+    pub async fn load(mut page: StatusPage) -> laravel::Result<Self> {
         page.load((StatusPage::monitors, StatusPage::services.with(PageService::roles)))
             .await?;
 
@@ -70,8 +79,11 @@ impl StatusPageResource {
     }
 }
 
-pub async fn index() -> laravel::Result<Json<Vec<StatusPageResource>>> {
+pub async fn index(Query(filters): Query<KeyFilters>) -> laravel::Result<Json<Vec<StatusPageResource>>> {
+    let managed_by = filters.managed_by()?;
     let pages = StatusPage::query()
+        .filter(filters.key()?.map(|key| StatusPage::key.eq(key)))
+        .filter(managed_by.map(|by| by.matches(StatusPage::managed_by)))
         .with((StatusPage::monitors, StatusPage::services.with(PageService::roles)))
         .order_by(StatusPage::name.asc())
         .order_by(StatusPage::id.asc())
@@ -87,7 +99,7 @@ pub async fn index() -> laravel::Result<Json<Vec<StatusPageResource>>> {
 }
 
 pub async fn store(Valid(form): Valid<StatusPageForm>) -> laravel::Result<(StatusCode, Json<StatusPageResource>)> {
-    let page = status_page_actions::create(form.settings()).await?;
+    let page = status_page_actions::create(known(form).await?).await?;
     logs::record(Event::StatusPageCreated).on(&page).await?;
 
     Ok((StatusCode::CREATED, Json(StatusPageResource::load(page).await?)))
@@ -101,10 +113,10 @@ pub async fn update(
     status_page: StatusPage,
     Valid(form): Valid<StatusPageForm>,
 ) -> laravel::Result<Json<StatusPageResource>> {
-    let page = status_page_actions::update(status_page, form.settings()).await?;
-    logs::record(Event::StatusPageUpdated).on(&page).await?;
+    let saved = status_page_actions::update(status_page, known(form).await?).await?;
+    saved.log(Event::StatusPageCreated, Event::StatusPageUpdated).await?;
 
-    Ok(Json(StatusPageResource::load(page).await?))
+    Ok(Json(StatusPageResource::load(saved.into_inner()).await?))
 }
 
 pub async fn destroy(status_page: StatusPage) -> laravel::Result<StatusCode> {
@@ -113,4 +125,30 @@ pub async fn destroy(status_page: StatusPage) -> laravel::Result<StatusCode> {
     entry.await?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The settings in a form, once everything it puts on the page is known to exist.
+pub async fn known(form: StatusPageForm) -> laravel::Result<StatusPageSettings> {
+    let settings = form.settings();
+    let monitor_ids = settings.monitor_ids.iter().flatten().copied();
+    ensure_known::<Monitor>("monitor_ids", "monitors", monitor_ids).await?;
+    let placements = || settings.services.iter().flatten();
+    ensure_known::<Service>("services", "services", placements().map(|placement| placement.id)).await?;
+
+    // A role counts as unknown too when it belongs to another service than the one it is listed under...
+    let placed: Vec<Uuid> = placements().map(|placement| placement.id).collect();
+    let roles: HashMap<Uuid, Uuid> = ServiceRole::query()
+        .filter(ServiceRole::service_id.is_in(placed))
+        .get()
+        .await?
+        .iter()
+        .map(|role| (role.id, role.service_id))
+        .collect();
+    let missing = placements()
+        .flat_map(|placement| placement.roles.iter().map(|role| (role.id, placement.id)))
+        .filter(|(role_id, service_id)| roles.get(role_id) != Some(service_id))
+        .map(|(role_id, _)| role_id);
+    unknown("services", "roles", missing)?;
+
+    Ok(settings)
 }

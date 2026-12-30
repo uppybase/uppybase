@@ -5,6 +5,7 @@ use laravel::str::Uuid;
 
 use crate::actions::groups;
 use crate::actions::logs::{self, Event};
+use crate::actions::names;
 use crate::http::handlers::api::name_taken;
 use crate::models::MonitorGroup;
 
@@ -27,20 +28,21 @@ pub async fn index() -> laravel::Result<Json<Vec<MonitorGroup>>> {
 }
 
 pub async fn store(Valid(form): Valid<GroupInput>) -> laravel::Result<Response> {
-    let name = form.name.trim();
+    db::transaction(async |_| {
+        names::lock().await?;
 
-    if let Some(conflict) = conflict(name, None).await? {
-        return Ok(conflict);
-    }
+        let name = form.name.trim();
 
-    let group = match create!(MonitorGroup { name }).await {
-        // Another request took the name after the look above...
-        Err(error) if db::is_unique_violation(&error) => return conflict(name, None).await?.ok_or(error),
-        created => created?,
-    };
-    logs::record(Event::GroupCreated).on(&group).await?;
+        if let Some(conflict) = conflict(name, None).await? {
+            return Ok(conflict);
+        }
 
-    Ok((StatusCode::CREATED, Json(group)).into_response())
+        let group = create!(MonitorGroup { name }).await?;
+        logs::record(Event::GroupCreated).on(&group).await?;
+
+        Ok((StatusCode::CREATED, Json(group)).into_response())
+    })
+    .await
 }
 
 pub async fn show(monitor_group: MonitorGroup) -> Json<MonitorGroup> {
@@ -48,25 +50,25 @@ pub async fn show(monitor_group: MonitorGroup) -> Json<MonitorGroup> {
 }
 
 pub async fn update(mut monitor_group: MonitorGroup, Valid(form): Valid<GroupInput>) -> laravel::Result<Response> {
-    let name = form.name.trim();
+    db::transaction(async |_| {
+        names::lock().await?;
 
-    if monitor_group.name == name {
-        return Ok(Json(monitor_group).into_response());
-    }
+        let name = form.name.trim();
 
-    if let Some(conflict) = conflict(name, Some(monitor_group.id)).await? {
-        return Ok(conflict);
-    }
-
-    match update!(monitor_group { name }).await {
-        Err(error) if db::is_unique_violation(&error) => {
-            return conflict(name, Some(monitor_group.id)).await?.ok_or(error);
+        if monitor_group.name == name {
+            return Ok(Json(monitor_group).into_response());
         }
-        updated => updated?,
-    };
-    logs::record(Event::GroupUpdated).on(&monitor_group).await?;
 
-    Ok(Json(monitor_group).into_response())
+        if let Some(conflict) = conflict(name, Some(monitor_group.id)).await? {
+            return Ok(conflict);
+        }
+
+        update!(monitor_group { name }).await?;
+        logs::record(Event::GroupUpdated).on(&monitor_group).await?;
+
+        Ok(Json(monitor_group).into_response())
+    })
+    .await
 }
 
 /// Its monitors keep running untouched; they only leave the group.

@@ -1,8 +1,10 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::validation::Sometimes;
 use serde_json::{Value, json};
 
+use crate::actions::identity::{Identity, Key};
 use crate::actions::logs::{self, Event};
 use crate::actions::mail_settings;
 use crate::actions::maintenance;
@@ -13,7 +15,7 @@ use crate::actions::status_pages::{self as status_page_actions, StatusPageSettin
 use crate::http::handlers::{status_page_badges, status_page_monitor_badges};
 use crate::http::middleware::host_of;
 use crate::http::toast;
-use crate::models::{Announcement, Monitor, PageService, PageTheme, StatusPage};
+use crate::models::{Announcement, ManagedBy, Monitor, PageService, PageTheme, StatusPage};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -47,6 +49,10 @@ pub struct StatusPageForm {
     footer_text: Option<String>,
     subscriptions_enabled: Option<bool>,
     outage_mails_enabled: Option<bool>,
+    /// What scripts and tools find it by. Omitted keeps it, `null` clears it.
+    #[validate(Key)]
+    key: Sometimes<Option<String>>,
+    managed_by: Sometimes<Option<ManagedBy>>,
 }
 
 #[laravel::input]
@@ -168,9 +174,10 @@ pub async fn edit(mut status_page: StatusPage) -> laravel::Result<Page> {
 }
 
 pub async fn update(status_page: StatusPage, Valid(form): Valid<StatusPageForm>) -> laravel::Result<Redirect> {
-    let status_page = status_page_actions::update(status_page, form.settings()).await?;
+    let saved = status_page_actions::update(status_page, form.settings()).await?;
 
-    logs::record(Event::StatusPageUpdated).on(&status_page).await?;
+    saved.log(Event::StatusPageCreated, Event::StatusPageUpdated).await?;
+    let status_page = saved.into_inner();
     toast::success("status_page_updated", &status_page.name)?;
 
     Ok(redirect!(index))
@@ -188,6 +195,7 @@ pub async fn destroy(status_page: StatusPage) -> laravel::Result<Redirect> {
 impl StatusPageForm {
     pub fn settings(self) -> StatusPageSettings {
         StatusPageSettings {
+            identity: Identity::new(&self.key, &self.managed_by),
             name: self.name,
             slug: self.slug,
             description: self.description,

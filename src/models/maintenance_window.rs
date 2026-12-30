@@ -6,7 +6,7 @@ use laravel::time::tz::TimeZone;
 use laravel::time::{SignedDuration, Timestamp, Weekday, civil};
 use serde::{Deserialize, Serialize};
 
-use crate::models::Monitor;
+use crate::models::{ManagedBy, Monitor};
 
 /// Planned work during which the covered monitors are not checked and show as under maintenance.
 #[model]
@@ -27,6 +27,14 @@ pub struct MaintenanceWindow {
     /// When someone said the work was done while a repeating window was in progress; that occurrence ended then.
     /// One-off work that is finished early simply gets an earlier end.
     pub finished_at: Option<Timestamp>,
+    /// When one-off work that was finished early should have ended.
+    #[serde(skip)]
+    pub planned_ends_at: Option<Timestamp>,
+    /// What scripts and tools find this record by, unique among its kind; `None` for one made by hand.
+    #[serde(skip)]
+    pub key: Option<String>,
+    #[serde(skip)]
+    pub managed_by: Option<ManagedBy>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
+use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -7,8 +8,11 @@ use laravel::validation::invalid;
 use serde::Serialize;
 
 use crate::actions::groups;
+use crate::actions::identity::{self, Identity, Saved};
+use crate::actions::logs::{self, Event};
 use crate::actions::maintenance::Maintenance;
 use crate::actions::monitors;
+use crate::actions::names;
 use crate::actions::uptime;
 use crate::automations::flows;
 use crate::models::{
@@ -25,6 +29,9 @@ pub struct ServiceSettings {
     pub group: Option<String>,
     pub roles: Vec<RoleSettings>,
     pub dependencies: Vec<DependencySettings>,
+    /// `None` leaves a muted service muted.
+    pub muted: Option<bool>,
+    pub identity: Identity,
 }
 
 /// Another service this one needs.
@@ -35,7 +42,7 @@ pub struct DependencySettings {
 }
 
 pub struct RoleSettings {
-    /// The role being changed; a role without one is new.
+    /// The role being changed. Without one, a role of the same kind and name is, or else the role is new.
     pub id: Option<Uuid>,
     pub kind: RoleKind,
     /// Left blank, the role goes by its kind.
@@ -53,12 +60,39 @@ pub struct MemberSettings {
 }
 
 pub async fn create(settings: ServiceSettings) -> laravel::Result<Service> {
+    db::transaction(async |_| {
+        settings.identity.claim::<Service>(None).await?;
+
+        Box::pin(insert(settings)).await
+    })
+    .await
+}
+
+/// Roles that stay keep their id, so whatever points at a role still does after an edit.
+pub async fn update(service: Service, settings: ServiceSettings) -> laravel::Result<Saved<Service>> {
+    db::transaction(async |_| Box::pin(change(service.id, settings)).await).await
+}
+
+/// Updates the service with this key, or creates it when there is none.
+pub async fn put(key: &str, settings: ServiceSettings) -> laravel::Result<Saved<Service>> {
+    db::transaction(async |_| match identity::reserve::<Service>(key).await? {
+        Some(id) => Box::pin(change(id, settings)).await,
+        None => Ok(Saved::Created(Box::pin(insert(settings)).await?)),
+    })
+    .await
+}
+
+async fn insert(settings: ServiceSettings) -> laravel::Result<Service> {
+    names::lock().await?;
     settings.check(None).await?;
 
     let service = create!(Service {
         name: settings.name.trim(),
         group_id: groups::resolve(settings.group.as_deref()).await?,
         measured_since: laravel::now(),
+        muted_at: settings.muted.unwrap_or(false).then(|| laravel::now().timestamp()),
+        key: settings.identity.key_or(None),
+        managed_by: settings.identity.managed_by_or(None),
     })
     .await?;
 
@@ -71,43 +105,89 @@ pub async fn create(settings: ServiceSettings) -> laravel::Result<Service> {
     Ok(service)
 }
 
-/// Roles sent with their id keep it, so whatever points at a role still does after an edit.
-pub async fn update(mut service: Service, settings: ServiceSettings) -> laravel::Result<Service> {
-    settings.check(Some(service.id)).await?;
+async fn change(id: Uuid, settings: ServiceSettings) -> laravel::Result<Saved<Service>> {
+    identity::hold::<Service>(id).await?;
+    let mut service = Service::find_or_fail(id).await?;
+    settings.identity.claim::<Service>(service.key.as_ref()).await?;
+    names::lock().await?;
+    settings.check(Some(id)).await?;
+
+    let saved_at = service.updated_at;
 
     update!(service {
         name: settings.name.trim(),
         group_id: groups::resolve(settings.group.as_deref()).await?,
+        key: settings.identity.key_or(service.key.as_ref()),
+        managed_by: settings.identity.managed_by_or(service.managed_by.as_ref()),
     })
     .await?;
 
-    let mut existing = service.roles().get().await?;
+    let mut is_changed = service.updated_at != saved_at;
+    let existing = service
+        .roles()
+        .with(ServiceRole::members)
+        .order_by(ServiceRole::position.asc())
+        .order_by(ServiceRole::id.asc())
+        .get()
+        .await?;
+    let (current, removed) = pair(&settings.roles, existing);
 
-    for (position, role) in settings.roles.into_iter().enumerate() {
-        let current = role
-            .id
-            .and_then(|id| existing.iter().position(|existing| existing.id == id))
-            .map(|index| existing.swap_remove(index));
-
-        role.save(&service, current, position).await?;
+    for role in removed {
+        role.delete().await?;
+        is_changed = true;
     }
 
-    for removed in existing {
-        removed.delete().await?;
+    for (position, (role, current)) in settings.roles.into_iter().zip(current).enumerate() {
+        is_changed |= role.save(&service, current, position).await?;
     }
 
-    depend(&service, settings.dependencies).await?;
+    is_changed |= depend(&service, settings.dependencies).await?;
 
-    Ok(service)
+    if let Some(muted) = settings.muted.filter(|muted| *muted != service.muted_at.is_some()) {
+        let event = if muted {
+            mute(&mut service).await?;
+
+            Event::ServiceMuted
+        } else {
+            unmute(&mut service).await?;
+
+            Event::ServiceUnmuted
+        };
+        logs::record(event).on(&service).await?;
+    }
+
+    Ok(Saved::updated(service, is_changed))
+}
+
+/// The stored role behind each of these, and the stored roles that none of them is. An id decides. Without one, kind
+/// and name do; of several roles that share those, the one with the same monitors is meant, and otherwise the first.
+fn pair(roles: &[RoleSettings], mut existing: Vec<ServiceRole>) -> (Vec<Option<ServiceRole>>, Vec<ServiceRole>) {
+    let mut pairs: Vec<Option<ServiceRole>> = roles.iter().map(|_| None).collect();
+    let tests: [fn(&RoleSettings, &ServiceRole) -> bool; 3] = [
+        |role, stored| role.id == Some(stored.id),
+        |role, stored| role.goes_by_name_of(stored) && role.has_monitors_of(stored),
+        RoleSettings::goes_by_name_of,
+    ];
+
+    for is_same in tests {
+        for (role, pair) in roles.iter().zip(&mut pairs) {
+            if pair.is_none() {
+                *pair = existing
+                    .iter()
+                    .position(|stored| is_same(role, stored))
+                    .map(|index| existing.remove(index));
+            }
+        }
+    }
+
+    (pairs, existing)
 }
 
 /// The service that already goes by this name, if any. Names are unique regardless of case.
 pub async fn named(name: &str) -> laravel::Result<Option<Service>> {
     let services = Service::all().await?;
 
-    Ok(services
-        .into_iter()
-        .find(|service| service.name.trim().to_lowercase() == name.trim().to_lowercase()))
+    Ok(services.into_iter().find(|service| names::is_same(&service.name, name)))
 }
 
 /// Every service with its roles and their monitors, in the order people read them.
@@ -309,23 +389,49 @@ impl RoleSettings {
         Ok(())
     }
 
-    async fn save(self, service: &Service, current: Option<ServiceRole>, position: usize) -> laravel::Result<()> {
-        let name = self
-            .name
+    fn label(&self) -> &str {
+        self.name
             .as_deref()
             .map(str::trim)
             .filter(|name| !name.is_empty())
             .unwrap_or(self.kind.label())
-            .to_owned();
+    }
+
+    fn goes_by_name_of(&self, stored: &ServiceRole) -> bool {
+        self.kind == stored.kind && names::is_same(self.label(), &stored.name)
+    }
+
+    fn has_monitors_of(&self, stored: &ServiceRole) -> bool {
+        let ids: HashSet<Uuid> = self.members.iter().map(|member| member.monitor_id).collect();
+
+        ids == stored.members.iter().map(|member| member.monitor_id).collect()
+    }
+
+    /// Says whether anything about the role changed. Expects the members of the current one to be loaded.
+    async fn save(self, service: &Service, current: Option<ServiceRole>, position: usize) -> laravel::Result<bool> {
+        let name = self.label().to_owned();
         let impact = self.impact.unwrap_or(self.kind.default_impact());
         let requirement = self
             .requirement
             .unwrap_or(self.kind.default_requirement(self.members.len()));
         let min_up = self.min_up.filter(|_| requirement == Requirement::Custom);
         let position = i32::try_from(position).unwrap_or(i32::MAX);
+        let members: Vec<(Uuid, bool)> = self
+            .members
+            .iter()
+            .map(|member| (member.monitor_id, member.is_primary))
+            .collect();
 
         let role = match current {
             Some(mut role) => {
+                let before = role.clone();
+                let team: HashSet<(Uuid, bool)> = role
+                    .members
+                    .iter()
+                    .map(|member| (member.monitor_id, member.is_primary))
+                    .collect();
+                let is_same_team = team == members.iter().copied().collect();
+
                 update!(role {
                     kind: self.kind,
                     name,
@@ -336,6 +442,10 @@ impl RoleSettings {
                     position,
                 })
                 .await?;
+
+                if is_same_team {
+                    return Ok(!role.reads_like(&before));
+                }
 
                 role.members().delete().await?;
                 role
@@ -355,16 +465,16 @@ impl RoleSettings {
             }
         };
 
-        for member in self.members {
+        for (monitor_id, is_primary) in members {
             create!(ServiceRoleMember {
                 service_role_id: role.id,
-                monitor_id: member.monitor_id,
-                is_primary: member.is_primary,
+                monitor_id,
+                is_primary,
             })
             .await?;
         }
 
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -372,7 +482,9 @@ impl RoleSettings {
 pub async fn set_dependencies(service: &Service, dependencies: Vec<DependencySettings>) -> laravel::Result<()> {
     check_dependencies(Some(service.id), &dependencies).await?;
 
-    depend(service, dependencies).await
+    db::transaction(async |_| depend(service, dependencies).await).await?;
+
+    Ok(())
 }
 
 async fn check_dependencies(service_id: Option<Uuid>, dependencies: &[DependencySettings]) -> laravel::Result<()> {
@@ -409,22 +521,40 @@ async fn check_dependencies(service_id: Option<Uuid>, dependencies: &[Dependency
     Ok(())
 }
 
-async fn depend(service: &Service, dependencies: Vec<DependencySettings>) -> laravel::Result<()> {
-    ServiceDependency::query()
-        .filter(ServiceDependency::service_id.eq(service.id))
-        .delete()
-        .await?;
+/// Says whether what the service depends on changed.
+async fn depend(service: &Service, dependencies: Vec<DependencySettings>) -> laravel::Result<bool> {
+    let mut wanted: Vec<(Uuid, Impact)> = dependencies
+        .iter()
+        .map(|dependency| (dependency.service_id, dependency.impact.unwrap_or(Impact::Critical)))
+        .collect();
+    wanted.sort_by_key(|(id, _)| *id);
+    wanted.dedup_by_key(|(id, _)| *id);
+    let current = ServiceDependency::query().filter(ServiceDependency::service_id.eq(service.id));
+    let mut stored: Vec<(Uuid, Impact)> = current
+        .clone()
+        .get()
+        .await?
+        .iter()
+        .map(|dependency| (dependency.depends_on_service_id, dependency.impact))
+        .collect();
+    stored.sort_by_key(|(id, _)| *id);
 
-    for dependency in dependencies {
+    if wanted == stored {
+        return Ok(false);
+    }
+
+    current.delete().await?;
+
+    for (depends_on_service_id, impact) in wanted {
         create!(ServiceDependency {
             service_id: service.id,
-            depends_on_service_id: dependency.service_id,
-            impact: dependency.impact.unwrap_or(Impact::Critical),
+            depends_on_service_id,
+            impact,
         })
         .await?;
     }
 
-    Ok(())
+    Ok(true)
 }
 
 pub async fn links() -> laravel::Result<Vec<Link>> {

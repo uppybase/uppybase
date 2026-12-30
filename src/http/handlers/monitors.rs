@@ -11,6 +11,7 @@ use crate::actions::engine;
 use crate::actions::groups;
 use crate::actions::heartbeats::Rhythm;
 use crate::actions::hosts;
+use crate::actions::identity::Identity;
 use crate::actions::logs::{self, Event, Subject};
 use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
@@ -617,9 +618,10 @@ pub async fn edit(mut monitor: Monitor) -> laravel::Result<Page> {
 pub async fn update(monitor: Monitor, Valid(form): Valid<MonitorForm>) -> laravel::Result<Redirect> {
     let settings = form.settings()?;
     form.reject_unknown_host(&settings.probe, Some(&monitor.probe)).await?;
-    let monitor = monitor_actions::update(monitor, settings).await?;
+    let saved = monitor_actions::update(monitor, |_| Ok(settings)).await?;
 
-    logs::record(Event::MonitorUpdated).on(&monitor).await?;
+    saved.log(Event::MonitorCreated, Event::MonitorUpdated).await?;
+    let monitor = saved.into_inner();
     toast::success("monitor_updated", &monitor.name)?;
 
     Ok(redirect!(index))
@@ -849,6 +851,8 @@ impl MonitorForm {
             environment: self.environment.present().cloned(),
             alert_all_channels: self.alert_all_channels,
             notification_channel_ids: self.notification_channel_ids.clone(),
+            paused: None,
+            identity: Identity::default(),
         })
     }
 }

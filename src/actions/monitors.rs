@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 
 use laravel::db;
-use laravel::model::{create, update};
+use laravel::model::{SyncChanges, create, update};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
 use crate::actions::heartbeats::{self, Rhythm};
+use crate::actions::identity::{self, Identity, Saved};
 use crate::actions::logs::{self, Event};
 use crate::actions::maintenance::Maintenance;
 use crate::actions::probes::Outcome;
@@ -44,6 +45,9 @@ pub struct MonitorSettings {
     pub alert_all_channels: Option<bool>,
     /// The channels alerted when not all of them are. `None` keeps the current selection.
     pub notification_channel_ids: Option<Vec<Uuid>>,
+    /// `None` leaves a paused monitor paused and a running one running.
+    pub paused: Option<bool>,
+    pub identity: Identity,
 }
 
 impl MonitorSettings {
@@ -146,14 +150,51 @@ impl MonitorSettings {
     fn first_expectation(&self) -> (Option<Timestamp>, Timestamp) {
         let now = laravel::now().timestamp();
 
-        match &self.probe {
-            Probe::Push(push) => {
-                let next = Rhythm::new(push, self.interval_seconds, self.timeout_seconds).after(now);
+        match self.rhythm() {
+            Some(rhythm) => {
+                let next = rhythm.after(now);
 
                 (Some(next.expected_at), next.deadline)
             }
-            _ => (None, now),
+            None => (None, now),
         }
+    }
+
+    fn rhythm(&self) -> Option<Rhythm> {
+        match &self.probe {
+            Probe::Push(push) => Some(Rhythm::new(push, self.interval_seconds, self.timeout_seconds)),
+            _ => None,
+        }
+    }
+
+    /// Whether these settings leave alone what is checked and when, so the next check can stay where it is.
+    fn keeps_schedule_of(&self, stored: &Monitor) -> bool {
+        match (self.rhythm(), Rhythm::of(stored)) {
+            (None, None) => {
+                self.probe == *stored.probe
+                    && self.interval_seconds == stored.interval_seconds
+                    && self.timeout_seconds == stored.timeout_seconds
+            }
+            (rhythm, stored) => rhythm == stored,
+        }
+    }
+
+    /// When a stored monitor is expected and checked next under these settings, and since when its job runs.
+    fn next_expectation(&self, stored: &Monitor) -> (Option<Timestamp>, Timestamp, Option<Timestamp>) {
+        if self.keeps_schedule_of(stored) {
+            return (stored.expected_at, stored.next_check_at, stored.run_started_at);
+        }
+
+        let Some(rhythm) = self.rhythm() else {
+            return (None, laravel::now().timestamp(), None);
+        };
+        let next = rhythm.after_a_change(stored);
+        // A job that is running does not start over because a setting changed.
+        let deadline = stored
+            .run_started_at
+            .map_or(next.deadline, |started_at| rhythm.run_deadline(started_at));
+
+        (Some(next.expected_at), deadline, stored.run_started_at)
     }
 }
 
@@ -211,6 +252,37 @@ fn http_problem(http: &HttpProbe) -> Option<&'static str> {
 }
 
 pub async fn create(settings: MonitorSettings) -> laravel::Result<Monitor> {
+    db::transaction(async |_| {
+        settings.identity.claim::<Monitor>(None).await?;
+
+        Box::pin(insert(settings)).await
+    })
+    .await
+}
+
+/// Saves what differs from the stored monitor and nothing else. The settings are made from the monitor as it is once
+/// nobody else can change it.
+pub async fn update(
+    monitor: Monitor,
+    settings: impl FnOnce(&Monitor) -> laravel::Result<MonitorSettings>,
+) -> laravel::Result<Saved<Monitor>> {
+    db::transaction(async |_| Box::pin(change(monitor.id, settings)).await).await
+}
+
+/// Updates the monitor with this key, or creates it when there is none.
+pub async fn put(
+    key: &str,
+    settings: impl FnOnce(Option<&Monitor>) -> laravel::Result<MonitorSettings>,
+) -> laravel::Result<Saved<Monitor>> {
+    db::transaction(async |_| match identity::reserve::<Monitor>(key).await? {
+        Some(id) => Box::pin(change(id, |stored| settings(Some(stored)))).await,
+        None => Ok(Saved::Created(Box::pin(insert(settings(None)?)).await?)),
+    })
+    .await
+}
+
+// Boxed where it is called, like the other steps of a save: in place a debug build overflows the stack of its thread...
+async fn insert(settings: MonitorSettings) -> laravel::Result<Monitor> {
     let push_token = (settings.probe.kind() == ProbeKind::Push).then(|| laravel::str::random(32));
     let (expected_at, next_check_at) = settings.first_expectation();
     let group_id = groups::resolve(settings.group.flatten().as_deref()).await?;
@@ -227,39 +299,43 @@ pub async fn create(settings: MonitorSettings) -> laravel::Result<Monitor> {
         degraded_after_ms: settings.degraded_after_ms,
         certificate_warning_days: settings.certificate_warning_days,
         inverted: settings.inverted,
+        paused: settings.paused.unwrap_or(false),
         push_token,
         next_check_at,
         expected_at,
         alert_all_channels: settings.alert_all_channels.unwrap_or(true),
         group_id,
         environment_id,
+        key: settings.identity.key_or(None),
+        managed_by: settings.identity.managed_by_or(None),
     })
     .await?;
 
-    relate(&monitor, settings.tags, settings.notification_channel_ids).await?;
+    Box::pin(relate(&monitor, settings.tags, settings.notification_channel_ids)).await?;
 
     Ok(monitor)
 }
 
-pub async fn update(mut monitor: Monitor, settings: MonitorSettings) -> laravel::Result<Monitor> {
-    let push_token = match (&settings.probe, monitor.push_token.take()) {
+async fn change(
+    id: Uuid,
+    settings: impl FnOnce(&Monitor) -> laravel::Result<MonitorSettings>,
+) -> laravel::Result<Saved<Monitor>> {
+    identity::hold::<Monitor>(id).await?;
+    let mut monitor = Monitor::find_or_fail(id).await?;
+    let settings = settings(&monitor)?;
+    settings.identity.claim::<Monitor>(monitor.key.as_ref()).await?;
+
+    let saved_at = monitor.updated_at;
+    let push_token = match (&settings.probe, monitor.push_token.clone()) {
         (Probe::Push(_), None) => Some(laravel::str::random(32)),
         (_, existing) => existing,
     };
-    let (expected_at, mut next_check_at) = settings.first_expectation();
-    // A job that is running does not start over because a setting changed.
-    let run_started_at = match &settings.probe {
-        Probe::Push(push) => monitor.run_started_at.inspect(|started_at| {
-            next_check_at =
-                Rhythm::new(push, settings.interval_seconds, settings.timeout_seconds).run_deadline(*started_at);
-        }),
-        _ => None,
-    };
-    let group_id = match settings.group {
+    let (expected_at, next_check_at, run_started_at) = settings.next_expectation(&monitor);
+    let group_id = match &settings.group {
         Some(name) => groups::resolve(name.as_deref()).await?,
         None => monitor.group_id,
     };
-    let environment_id = match settings.environment {
+    let environment_id = match &settings.environment {
         Some(name) => environments::resolve(name.as_deref()).await?,
         None => monitor.environment_id,
     };
@@ -288,12 +364,35 @@ pub async fn update(mut monitor: Monitor, settings: MonitorSettings) -> laravel:
         alert_all_channels: settings.alert_all_channels.unwrap_or(monitor.alert_all_channels),
         group_id,
         environment_id,
+        key: settings.identity.key_or(monitor.key.as_ref()),
+        managed_by: settings.identity.managed_by_or(monitor.managed_by.as_ref()),
     })
     .await?;
 
-    relate(&monitor, settings.tags, settings.notification_channel_ids).await?;
+    let is_related_anew = Box::pin(relate(&monitor, settings.tags, settings.notification_channel_ids)).await?;
+    // An update that finds every column as it should be writes nothing, not even this...
+    let is_changed = is_related_anew || monitor.updated_at != saved_at;
 
-    Ok(monitor)
+    if let Some(paused) = settings.paused.filter(|paused| *paused != monitor.paused) {
+        set_paused(&mut monitor, paused).await?;
+    }
+
+    Ok(Saved::updated(monitor, is_changed))
+}
+
+async fn set_paused(monitor: &mut Monitor, paused: bool) -> laravel::Result<()> {
+    let event = if paused {
+        update!(monitor { paused: true }).await?;
+
+        Event::MonitorPaused
+    } else {
+        resume(&[monitor.id]).await?;
+        monitor.refresh().await?;
+
+        Event::MonitorResumed
+    };
+
+    logs::record(event).on(&*monitor).await
 }
 
 pub async fn delete(monitor: Monitor) -> laravel::Result<()> {
@@ -303,13 +402,19 @@ pub async fn delete(monitor: Monitor) -> laravel::Result<()> {
     flows::stop_runs_about(id).await
 }
 
+/// Says whether anything about the tags or channels changed.
 async fn relate(
     monitor: &Monitor,
     tag_choices: Option<Vec<TagChoice>>,
     channel_ids: Option<Vec<Uuid>>,
-) -> laravel::Result<()> {
+) -> laravel::Result<bool> {
+    let mut is_changed = false;
+
     if let Some(choices) = tag_choices {
-        monitor.tags().sync(&tags::resolve(choices).await?).await?;
+        let chosen = tags::resolve(choices).await?;
+        let changes = monitor.tags().sync(&chosen.ids).await?;
+
+        is_changed |= chosen.recolored || changes != SyncChanges::default();
     }
 
     // Ids of channels deleted while the form was open are dropped instead of failing the save...
@@ -320,10 +425,10 @@ async fn relate(
             .map(|channel| channel.id)
             .collect();
 
-        monitor.notification_channels().sync(&ids).await?;
+        is_changed |= monitor.notification_channels().sync(&ids).await? != SyncChanges::default();
     }
 
-    Ok(())
+    Ok(is_changed)
 }
 
 /// Resumes the paused monitors among these and says how many that were. They are checked right away, except that a

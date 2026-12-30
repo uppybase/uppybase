@@ -4,6 +4,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 
 use crate::actions::logs::{self, Event};
+use crate::actions::names;
 use crate::actions::tags;
 use crate::http::handlers::api::name_taken;
 use crate::models::{Tag, TagColor};
@@ -29,21 +30,22 @@ pub async fn index() -> laravel::Result<Json<Vec<Tag>>> {
 }
 
 pub async fn store(Valid(form): Valid<TagInput>) -> laravel::Result<Response> {
-    let name = form.name.trim();
+    db::transaction(async |_| {
+        names::lock().await?;
 
-    if let Some(conflict) = conflict(name, None).await? {
-        return Ok(conflict);
-    }
+        let name = form.name.trim();
 
-    let color = form.color.unwrap_or_else(|| TagColor::for_name(name));
-    let tag = match create!(Tag { name, color }).await {
-        // Another request took the name after the look above...
-        Err(error) if db::is_unique_violation(&error) => return conflict(name, None).await?.ok_or(error),
-        created => created?,
-    };
-    logs::record(Event::TagCreated).on(&tag).await?;
+        if let Some(conflict) = conflict(name, None).await? {
+            return Ok(conflict);
+        }
 
-    Ok((StatusCode::CREATED, Json(tag)).into_response())
+        let color = form.color.unwrap_or_else(|| TagColor::for_name(name));
+        let tag = create!(Tag { name, color }).await?;
+        logs::record(Event::TagCreated).on(&tag).await?;
+
+        Ok((StatusCode::CREATED, Json(tag)).into_response())
+    })
+    .await
 }
 
 pub async fn show(tag: Tag) -> Json<Tag> {
@@ -51,24 +53,26 @@ pub async fn show(tag: Tag) -> Json<Tag> {
 }
 
 pub async fn update(mut tag: Tag, Valid(form): Valid<TagInput>) -> laravel::Result<Response> {
-    let name = form.name.trim();
-    let color = form.color.unwrap_or(tag.color);
+    db::transaction(async |_| {
+        names::lock().await?;
 
-    if tag.name == name && tag.color == color {
-        return Ok(Json(tag).into_response());
-    }
+        let name = form.name.trim();
+        let color = form.color.unwrap_or(tag.color);
 
-    if let Some(conflict) = conflict(name, Some(tag.id)).await? {
-        return Ok(conflict);
-    }
+        if tag.name == name && tag.color == color {
+            return Ok(Json(tag).into_response());
+        }
 
-    match update!(tag { name, color }).await {
-        Err(error) if db::is_unique_violation(&error) => return conflict(name, Some(tag.id)).await?.ok_or(error),
-        updated => updated?,
-    };
-    logs::record(Event::TagUpdated).on(&tag).await?;
+        if let Some(conflict) = conflict(name, Some(tag.id)).await? {
+            return Ok(conflict);
+        }
 
-    Ok(Json(tag).into_response())
+        update!(tag { name, color }).await?;
+        logs::record(Event::TagUpdated).on(&tag).await?;
+
+        Ok(Json(tag).into_response())
+    })
+    .await
 }
 
 /// Monitors keep running untouched; they only stop wearing the tag.

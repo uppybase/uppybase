@@ -1,7 +1,9 @@
+use laravel::db;
 use laravel::model::{create, update};
 use laravel::str::Uuid;
 use laravel::validation::invalid;
 
+use crate::actions::identity::{self, Identity, Saved};
 use crate::models::{ChannelConfig, ChannelKind, NotificationChannel, RateLimit};
 
 /// Everything a person or API client chooses about a channel.
@@ -18,6 +20,9 @@ pub struct ChannelSettings {
     pub retry_attempts: Option<i16>,
     /// `None` keeps an existing channel's backup; `Some(None)` takes it away.
     pub backup_channel_id: Option<Option<Uuid>>,
+    /// Whether secrets that `destination` leaves out are kept instead of missing.
+    pub keeps_secrets: bool,
+    pub identity: Identity,
 }
 
 /// What a new channel is limited to unless told otherwise: 30 alerts per 10 minutes, 3 attempts each.
@@ -26,6 +31,9 @@ const STANDARD_LIMIT: RateLimit = RateLimit {
     window_seconds: 600,
 };
 const STANDARD_ATTEMPTS: i16 = 3;
+
+/// The server a topic is on when none is given.
+const NTFY: &str = "https://ntfy.sh";
 
 /// Where a channel delivers. Which fields count depends on the channel's kind.
 #[derive(Default)]
@@ -36,7 +44,8 @@ pub struct Destination {
     pub bot_token: Option<String>,
     pub chat_id: Option<String>,
     pub topic: Option<String>,
-    pub access_token: Option<String>,
+    /// `Some(None)` says there is none, where `None` says nothing about it.
+    pub access_token: Option<Option<String>>,
     pub routing_key: Option<String>,
     pub user_key: Option<String>,
     pub device: Option<String>,
@@ -46,10 +55,36 @@ pub struct Destination {
     pub config_key: Option<String>,
     pub tags: Option<String>,
     pub username: Option<String>,
-    pub password: Option<String>,
+    /// `Some(None)` says there is none, where `None` says nothing about it.
+    pub password: Option<Option<String>>,
 }
 
 pub async fn create(settings: ChannelSettings) -> laravel::Result<NotificationChannel> {
+    db::transaction(async |_| {
+        settings.identity.claim::<NotificationChannel>(None).await?;
+
+        Box::pin(insert(settings)).await
+    })
+    .await
+}
+
+pub async fn update(
+    channel: NotificationChannel,
+    settings: ChannelSettings,
+) -> laravel::Result<Saved<NotificationChannel>> {
+    db::transaction(async |_| Box::pin(change(channel.id, settings)).await).await
+}
+
+/// Updates the channel with this key, or creates it when there is none.
+pub async fn put(key: &str, settings: ChannelSettings) -> laravel::Result<Saved<NotificationChannel>> {
+    db::transaction(async |_| match identity::reserve::<NotificationChannel>(key).await? {
+        Some(id) => Box::pin(change(id, settings)).await,
+        None => Ok(Saved::Created(Box::pin(insert(settings)).await?)),
+    })
+    .await
+}
+
+async fn insert(settings: ChannelSettings) -> laravel::Result<NotificationChannel> {
     let config = settings.destination.unwrap_or_default().config(settings.kind)?;
 
     let limit = settings.rate_limit.unwrap_or(Some(STANDARD_LIMIT));
@@ -65,16 +100,26 @@ pub async fn create(settings: ChannelSettings) -> laravel::Result<NotificationCh
         rate_limit_window_seconds: limit.map_or(STANDARD_LIMIT.window_seconds, |limit| limit.window_seconds),
         retry_attempts: settings.retry_attempts.unwrap_or(STANDARD_ATTEMPTS),
         backup_channel_id,
+        key: settings.identity.key_or(None),
+        managed_by: settings.identity.managed_by_or(None),
     })
     .await
 }
 
-pub async fn update(
-    mut channel: NotificationChannel,
-    settings: ChannelSettings,
-) -> laravel::Result<NotificationChannel> {
+async fn change(id: Uuid, settings: ChannelSettings) -> laravel::Result<Saved<NotificationChannel>> {
+    identity::hold::<NotificationChannel>(id).await?;
+    let mut channel = NotificationChannel::find_or_fail(id).await?;
+    settings
+        .identity
+        .claim::<NotificationChannel>(channel.key.as_ref())
+        .await?;
+
+    let saved_at = channel.updated_at;
     let config = match settings.destination {
         None if settings.kind == channel.kind => (*channel.config).clone(),
+        Some(destination) if settings.keeps_secrets => destination
+            .keeping_secrets_of(&channel.config, settings.kind)?
+            .config(settings.kind)?,
         destination => destination.unwrap_or_default().config(settings.kind)?,
     };
     let enabled = settings.enabled.unwrap_or(channel.enabled);
@@ -93,10 +138,13 @@ pub async fn update(
         rate_limit_window_seconds: window,
         retry_attempts,
         backup_channel_id,
+        key: settings.identity.key_or(channel.key.as_ref()),
+        managed_by: settings.identity.managed_by_or(channel.managed_by.as_ref()),
     })
     .await?;
+    let is_changed = channel.updated_at != saved_at;
 
-    Ok(channel)
+    Ok(Saved::updated(channel, is_changed))
 }
 
 /// A backup must be another channel that exists, and must not lead back to the channel through the
@@ -163,7 +211,81 @@ impl Destination {
         }
     }
 
+    /// Fills in the stored secrets that these fields leave out. They only go where they went before: with another
+    /// server or username they have to be sent again, or whoever may edit a channel could have them sent to themselves.
+    fn keeping_secrets_of(mut self, stored: &ChannelConfig, kind: ChannelKind) -> laravel::Result<Self> {
+        if stored.kind() != kind {
+            return Ok(self);
+        }
+
+        match stored {
+            ChannelConfig::Telegram { bot_token, .. } => {
+                self.bot_token.get_or_insert_with(|| bot_token.clone());
+            }
+            ChannelConfig::Pushover {
+                access_token, user_key, ..
+            } => {
+                self.access_token.get_or_insert_with(|| Some(access_token.clone()));
+                self.user_key.get_or_insert_with(|| user_key.clone());
+            }
+            ChannelConfig::Ntfy {
+                url,
+                access_token: Some(access_token),
+                ..
+            } if self.access_token.is_none() => {
+                if self.url.as_deref().unwrap_or(NTFY) != url {
+                    invalid!(access_token => "Send the access token again when the server changes, or null for none.");
+                }
+                self.access_token = Some(Some(access_token.clone()));
+            }
+            ChannelConfig::Gotify { url, access_token } if self.access_token.is_none() => {
+                if self.url.as_ref().is_some_and(|sent| sent != url) {
+                    invalid!(access_token => "Send the app token again when the server changes.");
+                }
+                self.access_token = Some(Some(access_token.clone()));
+            }
+            ChannelConfig::Matrix {
+                homeserver,
+                access_token,
+                ..
+            } if self.access_token.is_none() => {
+                if self.homeserver.as_ref().is_some_and(|sent| sent != homeserver) {
+                    invalid!(access_token => "Send the access token again when the homeserver changes.");
+                }
+                self.access_token = Some(Some(access_token.clone()));
+            }
+            ChannelConfig::Apprise {
+                url,
+                config_key,
+                username,
+                password,
+                ..
+            } => {
+                let is_same_server = self.url.as_ref().is_none_or(|sent| sent == url);
+
+                if self.config_key.is_none() {
+                    if !is_same_server {
+                        invalid!(config_key => "Send the configuration key again when the server changes.");
+                    }
+                    self.config_key = Some(config_key.clone());
+                }
+                if self.password.is_none() && password.is_some() {
+                    if !is_same_server || self.username != *username {
+                        invalid!(password => "Send the password again when the server or username changes, or null for none.");
+                    }
+                    self.password = Some(password.clone());
+                }
+            }
+            _ => {}
+        }
+
+        Ok(self)
+    }
+
     fn config(self, kind: ChannelKind) -> laravel::Result<ChannelConfig> {
+        let access_token = self.access_token.clone().flatten();
+        let password = self.password.clone().flatten();
+
         let config = match kind {
             ChannelKind::Email => {
                 let Some(to) = self.to else {
@@ -197,9 +319,9 @@ impl Destination {
                 };
 
                 ChannelConfig::Ntfy {
-                    url: self.url.unwrap_or_else(|| "https://ntfy.sh".into()),
+                    url: self.url.unwrap_or_else(|| NTFY.into()),
                     topic,
-                    access_token: self.access_token,
+                    access_token,
                 }
             }
             ChannelKind::Pagerduty => {
@@ -220,7 +342,7 @@ impl Destination {
                 let Some(url) = self.url else {
                     invalid!(url => "The server field is required.");
                 };
-                let Some(access_token) = self.access_token else {
+                let Some(access_token) = access_token else {
                     invalid!(access_token => "The app token field is required.");
                 };
 
@@ -238,7 +360,7 @@ impl Destination {
                 ChannelConfig::GoogleChat { webhook_url }
             }
             ChannelKind::Pushover => {
-                let Some(access_token) = self.access_token else {
+                let Some(access_token) = access_token else {
                     invalid!(access_token => "The app token field is required.");
                 };
                 let Some(user_key) = self.user_key else {
@@ -265,7 +387,7 @@ impl Destination {
                 let Some(room_id) = self.room_id else {
                     invalid!(room_id => "The room ID field is required.");
                 };
-                let Some(access_token) = self.access_token else {
+                let Some(access_token) = access_token else {
                     invalid!(access_token => "The access token field is required.");
                 };
                 // Newer rooms have an ID without a server name, so nothing is asked of what follows the sign...
@@ -286,7 +408,7 @@ impl Destination {
                 let Some(config_key) = self.config_key else {
                     invalid!(config_key => "The configuration key field is required.");
                 };
-                if self.username.is_some() && self.password.is_none() {
+                if self.username.is_some() && password.is_none() {
                     invalid!(password => "The password field is required with a username.");
                 }
 
@@ -295,7 +417,7 @@ impl Destination {
                     config_key,
                     tags: self.tags,
                     username: self.username,
-                    password: self.password,
+                    password,
                 }
             }
         };

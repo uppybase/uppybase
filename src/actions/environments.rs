@@ -1,6 +1,8 @@
-use laravel::model::create;
+use laravel::db;
+use laravel::model::row;
 use laravel::str::Uuid;
 
+use crate::actions::names;
 use crate::models::{MonitorEnvironment, TagColor};
 
 /// The id of the environment a person or API client names. A name nobody used before creates it; a blank one means none.
@@ -13,18 +15,31 @@ pub async fn resolve(name: Option<&str>) -> laravel::Result<Option<Uuid>> {
         return Ok(Some(environment.id));
     }
 
-    let color = default_color(name);
+    db::transaction(async |_| {
+        names::lock().await?;
 
-    Ok(Some(create!(MonitorEnvironment { name, color }).await?.id))
+        if let Some(environment) = named(name).await? {
+            return Ok(Some(environment.id));
+        }
+
+        let color = default_color(name);
+        let environments = row!([MonitorEnvironment { name, color }]);
+        MonitorEnvironment::upsert(environments, [MonitorEnvironment::name], [MonitorEnvironment::name]).await?;
+        let environment = MonitorEnvironment::first_where(MonitorEnvironment::name.eq(name)).await?;
+
+        Ok(environment.map(|environment| environment.id))
+    })
+    .await
 }
 
 /// The environment that already goes by this name, if any. Names are unique regardless of case.
 pub async fn named(name: &str) -> laravel::Result<Option<MonitorEnvironment>> {
-    let environments = MonitorEnvironment::all().await?;
+    let environments = MonitorEnvironment::query()
+        .order_by(MonitorEnvironment::id.asc())
+        .get()
+        .await?;
 
-    Ok(environments
-        .into_iter()
-        .find(|environment| is_same_name(&environment.name, name)))
+    Ok(names::find(environments, name, |environment| &environment.name))
 }
 
 /// The usual names each get their own color, so production and staging tell apart at a glance; anything else stays neutral.
@@ -36,8 +51,4 @@ pub fn default_color(name: &str) -> TagColor {
         "testing" => TagColor::Pink,
         _ => TagColor::Slate,
     }
-}
-
-fn is_same_name(a: &str, b: &str) -> bool {
-    a.trim().to_lowercase() == b.trim().to_lowercase()
 }

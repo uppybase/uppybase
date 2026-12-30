@@ -6,6 +6,8 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::models::ManagedBy;
+
 #[model]
 pub struct NotificationChannel {
     pub id: Uuid,
@@ -28,6 +30,11 @@ pub struct NotificationChannel {
     pub retry_attempts: i16,
     /// Where an alert goes when this channel could not deliver it after every attempt.
     pub backup_channel_id: Option<Uuid>,
+    /// What scripts and tools find this record by, unique among its kind; `None` for one made by hand.
+    #[serde(skip)]
+    pub key: Option<String>,
+    #[serde(skip)]
+    pub managed_by: Option<ManagedBy>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

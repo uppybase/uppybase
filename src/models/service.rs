@@ -4,7 +4,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Monitor, MonitorGroup, ReportedStatus};
+use crate::models::{ManagedBy, Monitor, MonitorGroup, ReportedStatus};
 
 /// Monitors that together deliver one thing, such as a webshop. Each plays a role, and the roles decide how the
 /// service reads. A monitor sits in at most one service.
@@ -24,6 +24,11 @@ pub struct Service {
     /// How it stood when that was last recorded. What people see is worked out when it is read.
     #[serde(skip)]
     pub recorded_status: Option<ServiceStatus>,
+    /// What scripts and tools find this record by, unique among its kind; `None` for one made by hand.
+    #[serde(skip)]
+    pub key: Option<String>,
+    #[serde(skip)]
+    pub managed_by: Option<ManagedBy>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -54,6 +59,25 @@ pub struct ServiceRole {
     pub service: BelongsTo<Service>,
     #[has_many]
     pub members: HasMany<ServiceRoleMember>,
+}
+
+impl ServiceRole {
+    /// Whether the role is described the same, whoever plays it.
+    pub fn reads_like(&self, other: &ServiceRole) -> bool {
+        let description = |role: &ServiceRole| {
+            (
+                role.kind,
+                role.name.clone(),
+                role.impact,
+                role.requirement,
+                role.min_up,
+                role.external,
+                role.position,
+            )
+        };
+
+        description(self) == description(other)
+    }
 }
 
 #[model]

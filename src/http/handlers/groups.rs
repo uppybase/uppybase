@@ -1,3 +1,4 @@
+use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -7,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::actions::groups;
 use crate::actions::logs::{self, Event};
+use crate::actions::names;
 use crate::http::toast;
 use crate::models::{Monitor, MonitorGroup};
 
@@ -43,27 +45,37 @@ pub async fn index() -> laravel::Result<Page> {
 }
 
 pub async fn store(Valid(form): Valid<GroupForm>) -> laravel::Result<Redirect> {
-    let name = form.name.trim();
-    ensure_name_is_free(name, None).await?;
+    db::transaction(async |_| {
+        names::lock().await?;
 
-    let group = create!(MonitorGroup { name }).await?;
-    logs::record(Event::GroupCreated).on(&group).await?;
+        let name = form.name.trim();
+        ensure_name_is_free(name, None).await?;
 
-    toast::success("group_created", name)?;
+        let group = create!(MonitorGroup { name }).await?;
+        logs::record(Event::GroupCreated).on(&group).await?;
 
-    Ok(redirect!(index))
+        toast::success("group_created", name)?;
+
+        Ok(redirect!(index))
+    })
+    .await
 }
 
 pub async fn update(mut monitor_group: MonitorGroup, Valid(form): Valid<GroupForm>) -> laravel::Result<Redirect> {
-    let name = form.name.trim();
-    ensure_name_is_free(name, Some(monitor_group.id)).await?;
+    db::transaction(async |_| {
+        names::lock().await?;
 
-    update!(monitor_group { name }).await?;
+        let name = form.name.trim();
+        ensure_name_is_free(name, Some(monitor_group.id)).await?;
 
-    logs::record(Event::GroupUpdated).on(&monitor_group).await?;
-    toast::success("group_updated", &monitor_group.name)?;
+        update!(monitor_group { name }).await?;
 
-    Ok(redirect!(index))
+        logs::record(Event::GroupUpdated).on(&monitor_group).await?;
+        toast::success("group_updated", &monitor_group.name)?;
+
+        Ok(redirect!(index))
+    })
+    .await
 }
 
 /// Its monitors keep running untouched; they only leave the group.

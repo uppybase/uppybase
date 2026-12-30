@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use laravel::cache;
+use laravel::db;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -8,9 +9,11 @@ use laravel::time::Timestamp;
 use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
+use crate::actions::identity::{self, Identity, Saved};
 use crate::actions::logs::{self, Event};
 use crate::actions::mail_settings;
 use crate::actions::maintenance::{self, Maintenance};
+use crate::actions::names;
 use crate::actions::page_services::{self, PageServices, Placement, PublicReport, PublicService};
 use crate::actions::uptime::{self, Bucket};
 use crate::http::middleware::host_of;
@@ -364,9 +367,46 @@ pub struct StatusPageSettings {
     pub footer_text: Option<String>,
     pub subscriptions_enabled: Option<bool>,
     pub outage_mails_enabled: Option<bool>,
+    pub identity: Identity,
 }
 
 pub async fn create(settings: StatusPageSettings) -> laravel::Result<StatusPage> {
+    db::transaction(async |_| {
+        settings.identity.claim::<StatusPage>(None).await?;
+
+        Box::pin(insert(settings)).await
+    })
+    .await
+}
+
+pub async fn update(page: StatusPage, settings: StatusPageSettings) -> laravel::Result<Saved<StatusPage>> {
+    let saved = db::transaction(async |_| Box::pin(change(page.id, settings)).await).await?;
+
+    show_changes(saved).await
+}
+
+/// Updates the page with this key, or creates it when there is none.
+pub async fn put(key: &str, settings: StatusPageSettings) -> laravel::Result<Saved<StatusPage>> {
+    let saved = db::transaction(async |_| match identity::reserve::<StatusPage>(key).await? {
+        Some(id) => Box::pin(change(id, settings)).await,
+        None => Ok(Saved::Created(Box::pin(insert(settings)).await?)),
+    })
+    .await?;
+
+    show_changes(saved).await
+}
+
+/// Forgets what visitors saw, once the changes are there for the next visitor to read.
+async fn show_changes(saved: Saved<StatusPage>) -> laravel::Result<Saved<StatusPage>> {
+    if let Saved::Updated(page) = &saved {
+        cache::forget(&page.cache_key()).await?;
+    }
+
+    Ok(saved)
+}
+
+async fn insert(settings: StatusPageSettings) -> laravel::Result<StatusPage> {
+    names::lock().await?;
     ensure_slug_is_free(&settings.slug, None).await?;
     ensure_domain_is_free(settings.custom_domain.as_deref(), None).await?;
     let subscriptions_enabled = settings.subscriptions_enabled.unwrap_or(false);
@@ -385,6 +425,8 @@ pub async fn create(settings: StatusPageSettings) -> laravel::Result<StatusPage>
         footer_text: settings.footer_text,
         subscriptions_enabled,
         outage_mails_enabled: settings.outage_mails_enabled.unwrap_or(false),
+        key: settings.identity.key_or(None),
+        managed_by: settings.identity.managed_by_or(None),
     })
     .await?;
 
@@ -397,10 +439,15 @@ pub async fn create(settings: StatusPageSettings) -> laravel::Result<StatusPage>
     Ok(page)
 }
 
-pub async fn update(mut page: StatusPage, settings: StatusPageSettings) -> laravel::Result<StatusPage> {
+async fn change(id: Uuid, settings: StatusPageSettings) -> laravel::Result<Saved<StatusPage>> {
+    identity::hold::<StatusPage>(id).await?;
+    let mut page = StatusPage::find_or_fail(id).await?;
+    settings.identity.claim::<StatusPage>(page.key.as_ref()).await?;
+    names::lock().await?;
     ensure_slug_is_free(&settings.slug, Some(page.id)).await?;
     ensure_domain_is_free(settings.custom_domain.as_deref(), Some(page.id)).await?;
 
+    let saved_at = page.updated_at;
     let published = settings.published.unwrap_or(page.published);
     let theme = settings.theme.unwrap_or(page.theme);
     let were_enabled = page.subscriptions_enabled;
@@ -421,6 +468,8 @@ pub async fn update(mut page: StatusPage, settings: StatusPageSettings) -> larav
         footer_text: settings.footer_text,
         subscriptions_enabled,
         outage_mails_enabled,
+        key: settings.identity.key_or(page.key.as_ref()),
+        managed_by: settings.identity.managed_by_or(page.managed_by.as_ref()),
     })
     .await?;
 
@@ -432,17 +481,17 @@ pub async fn update(mut page: StatusPage, settings: StatusPageSettings) -> larav
         logs::record(event).on(&page).await?;
     }
 
+    let mut is_changed = page.updated_at != saved_at;
+
     if let Some(monitor_ids) = settings.monitor_ids {
-        place(&page, monitor_ids).await?;
+        is_changed |= place(&page, monitor_ids).await?;
     }
 
     if let Some(services) = settings.services {
-        page_services::place(&page, services).await?;
+        is_changed |= page_services::place(&page, services).await?;
     }
 
-    cache::forget(&page.cache_key()).await?;
-
-    Ok(page)
+    Ok(Saved::updated(page, is_changed))
 }
 
 pub async fn delete(page: StatusPage) -> laravel::Result<()> {
@@ -488,8 +537,8 @@ async fn ensure_domain_is_free(domain: Option<&str>, own_id: Option<Uuid>) -> la
     Ok(())
 }
 
-/// Puts exactly these monitors on the page, in this order.
-async fn place(page: &StatusPage, monitor_ids: Vec<Uuid>) -> laravel::Result<()> {
+/// Puts exactly these monitors on the page, in this order. Says whether that changed anything.
+async fn place(page: &StatusPage, monitor_ids: Vec<Uuid>) -> laravel::Result<bool> {
     // Ids of monitors deleted while the form was open are dropped instead of failing the save...
     let existing: Vec<Uuid> = Monitor::find_many(monitor_ids.clone())
         .await?
@@ -497,16 +546,26 @@ async fn place(page: &StatusPage, monitor_ids: Vec<Uuid>) -> laravel::Result<()>
         .map(|monitor| monitor.id)
         .collect();
 
-    let mut placements = Vec::new();
+    let mut wanted: Vec<Uuid> = Vec::new();
     for id in monitor_ids {
-        if existing.contains(&id) && !placements.iter().any(|(placed, _)| *placed == id) {
-            let position = i32::try_from(placements.len())?;
-
-            placements.push((id, joined!(PagePlacement { position })));
+        if existing.contains(&id) && !wanted.contains(&id) {
+            wanted.push(id);
         }
     }
 
+    let placed = page.placed_monitors().await?;
+
+    if placed.iter().map(|monitor| monitor.id).eq(wanted.iter().copied()) {
+        return Ok(false);
+    }
+
+    let mut placements = Vec::new();
+    for (position, id) in wanted.into_iter().enumerate() {
+        let position = i32::try_from(position)?;
+
+        placements.push((id, joined!(PagePlacement { position })));
+    }
     page.monitors().sync(placements).await?;
 
-    Ok(())
+    Ok(true)
 }

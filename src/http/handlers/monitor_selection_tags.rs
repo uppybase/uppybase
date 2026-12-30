@@ -17,7 +17,7 @@ pub struct TagAddition {
 
 /// Adds one tag to every selected monitor and leaves their other tags alone.
 pub async fn store(Valid(addition): Valid<TagAddition>) -> laravel::Result<Redirect> {
-    let tag_ids = tags::resolve(vec![addition.tag]).await?;
+    let tag_ids = tags::resolve(vec![addition.tag]).await?.ids;
     let monitors = Monitor::query()
         .with(Monitor::tags)
         .filter(Monitor::id.is_in(&addition.monitor_ids))

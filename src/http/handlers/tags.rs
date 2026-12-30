@@ -1,3 +1,4 @@
+use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
@@ -6,6 +7,7 @@ use laravel::validation::invalid;
 use serde_json::{Value, json};
 
 use crate::actions::logs::{self, Event};
+use crate::actions::names;
 use crate::actions::tags;
 use crate::http::toast;
 use crate::models::{Tag, TagColor};
@@ -42,35 +44,45 @@ pub async fn index() -> laravel::Result<Page> {
 }
 
 pub async fn store(Valid(form): Valid<TagForm>) -> laravel::Result<Redirect> {
-    let name = form.name.trim();
-    ensure_name_is_free(name, None).await?;
+    db::transaction(async |_| {
+        names::lock().await?;
 
-    let tag = create!(Tag {
-        name,
-        color: form.color
+        let name = form.name.trim();
+        ensure_name_is_free(name, None).await?;
+
+        let tag = create!(Tag {
+            name,
+            color: form.color
+        })
+        .await?;
+        logs::record(Event::TagCreated).on(&tag).await?;
+
+        toast::success("tag_created", name)?;
+
+        Ok(redirect!(index))
     })
-    .await?;
-    logs::record(Event::TagCreated).on(&tag).await?;
-
-    toast::success("tag_created", name)?;
-
-    Ok(redirect!(index))
+    .await
 }
 
 pub async fn update(mut tag: Tag, Valid(form): Valid<TagForm>) -> laravel::Result<Redirect> {
-    let name = form.name.trim();
-    ensure_name_is_free(name, Some(tag.id)).await?;
+    db::transaction(async |_| {
+        names::lock().await?;
 
-    update!(tag {
-        name,
-        color: form.color
+        let name = form.name.trim();
+        ensure_name_is_free(name, Some(tag.id)).await?;
+
+        update!(tag {
+            name,
+            color: form.color
+        })
+        .await?;
+
+        logs::record(Event::TagUpdated).on(&tag).await?;
+        toast::success("tag_updated", &tag.name)?;
+
+        Ok(redirect!(index))
     })
-    .await?;
-
-    logs::record(Event::TagUpdated).on(&tag).await?;
-    toast::success("tag_updated", &tag.name)?;
-
-    Ok(redirect!(index))
+    .await
 }
 
 /// Monitors keep running untouched; they only stop wearing the tag.

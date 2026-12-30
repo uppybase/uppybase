@@ -7,7 +7,7 @@ use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::models::{Announcement, Monitor, PageSubscriber, Service, ServiceRole};
+use crate::models::{Announcement, ManagedBy, Monitor, PageSubscriber, Service, ServiceRole};
 
 const CUSTOM_DOMAINS_KEY: &str = "status-page-custom-domains";
 
@@ -32,6 +32,11 @@ pub struct StatusPage {
     /// Whether subscribers also hear of outages without anyone sending it.
     #[default]
     pub outage_mails_enabled: bool,
+    /// What scripts and tools find this record by, unique among its kind; `None` for one made by hand.
+    #[serde(skip)]
+    pub key: Option<String>,
+    #[serde(skip)]
+    pub managed_by: Option<ManagedBy>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 

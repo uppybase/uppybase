@@ -50,3 +50,5 @@ A line marked **To confirm** holds a reason that was reconstructed from the code
 | [0028](0028-alert-email-keeps-trying-beside-the-backup-channel.md) | Alert email keeps trying beside the backup channel | Accepted |
 | [0029](0029-alerts-have-a-worker-of-their-own.md) | Alerts have a worker of their own, which the worker for checks starts | Accepted |
 | [0030](0030-a-monitor-is-queued-once-and-crowds-are-spread.md) | A monitor is on the queue once, and monitors that line up are spread out | Accepted |
+| [0032](0032-scripts-name-records-by-a-key-of-their-own.md) | Scripts name records by a key of their own | Accepted |
+| [0033](0033-managed-by-is-a-note-not-a-lock.md) | `managed_by` is a note, not a lock | Accepted |

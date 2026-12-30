@@ -594,6 +594,8 @@ fn settings(name: &str, roles: &[(&str, &[Uuid])]) -> services::ServiceSettings 
             })
             .collect(),
         dependencies: Vec::new(),
+        muted: None,
+        identity: Default::default(),
     }
 }
 

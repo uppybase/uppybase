@@ -5,6 +5,7 @@ use laravel::str::Uuid;
 
 use crate::actions::environments;
 use crate::actions::logs::{self, Event};
+use crate::actions::names;
 use crate::http::handlers::api::name_taken;
 use crate::models::{MonitorEnvironment, TagColor};
 
@@ -29,21 +30,22 @@ pub async fn index() -> laravel::Result<Json<Vec<MonitorEnvironment>>> {
 }
 
 pub async fn store(Valid(form): Valid<EnvironmentInput>) -> laravel::Result<Response> {
-    let name = form.name.trim();
+    db::transaction(async |_| {
+        names::lock().await?;
 
-    if let Some(conflict) = conflict(name, None).await? {
-        return Ok(conflict);
-    }
+        let name = form.name.trim();
 
-    let color = form.color.unwrap_or_else(|| environments::default_color(name));
-    let monitor_environment = match create!(MonitorEnvironment { name, color }).await {
-        // Another request took the name after the look above...
-        Err(error) if db::is_unique_violation(&error) => return conflict(name, None).await?.ok_or(error),
-        created => created?,
-    };
-    logs::record(Event::EnvironmentCreated).on(&monitor_environment).await?;
+        if let Some(conflict) = conflict(name, None).await? {
+            return Ok(conflict);
+        }
 
-    Ok((StatusCode::CREATED, Json(monitor_environment)).into_response())
+        let color = form.color.unwrap_or_else(|| environments::default_color(name));
+        let monitor_environment = create!(MonitorEnvironment { name, color }).await?;
+        logs::record(Event::EnvironmentCreated).on(&monitor_environment).await?;
+
+        Ok((StatusCode::CREATED, Json(monitor_environment)).into_response())
+    })
+    .await
 }
 
 pub async fn show(monitor_environment: MonitorEnvironment) -> Json<MonitorEnvironment> {
@@ -54,26 +56,26 @@ pub async fn update(
     mut monitor_environment: MonitorEnvironment,
     Valid(form): Valid<EnvironmentInput>,
 ) -> laravel::Result<Response> {
-    let name = form.name.trim();
-    let color = form.color.unwrap_or(monitor_environment.color);
+    db::transaction(async |_| {
+        names::lock().await?;
 
-    if monitor_environment.name == name && monitor_environment.color == color {
-        return Ok(Json(monitor_environment).into_response());
-    }
+        let name = form.name.trim();
+        let color = form.color.unwrap_or(monitor_environment.color);
 
-    if let Some(conflict) = conflict(name, Some(monitor_environment.id)).await? {
-        return Ok(conflict);
-    }
-
-    match update!(monitor_environment { name, color }).await {
-        Err(error) if db::is_unique_violation(&error) => {
-            return conflict(name, Some(monitor_environment.id)).await?.ok_or(error);
+        if monitor_environment.name == name && monitor_environment.color == color {
+            return Ok(Json(monitor_environment).into_response());
         }
-        updated => updated?,
-    };
-    logs::record(Event::EnvironmentUpdated).on(&monitor_environment).await?;
 
-    Ok(Json(monitor_environment).into_response())
+        if let Some(conflict) = conflict(name, Some(monitor_environment.id)).await? {
+            return Ok(conflict);
+        }
+
+        update!(monitor_environment { name, color }).await?;
+        logs::record(Event::EnvironmentUpdated).on(&monitor_environment).await?;
+
+        Ok(Json(monitor_environment).into_response())
+    })
+    .await
 }
 
 /// Its monitors keep running untouched; they only lose the environment.
