@@ -7,6 +7,7 @@ pub mod monitoring;
 pub mod proxies;
 mod queue;
 pub mod retention;
+mod server;
 pub mod services;
 pub mod subscribers;
 pub mod workers;

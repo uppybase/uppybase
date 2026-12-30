@@ -1,4 +1,4 @@
-use app::actions::monitors;
+use app::actions::{engine, monitors};
 use app::jobs::CheckMonitor;
 use app::models::Monitor;
 use laravel::model::create;
@@ -203,4 +203,22 @@ async fn the_overview_reports_whether_the_engine_is_alive(app: Application) -> l
         .equals("engine.scheduler", false);
 
     Ok(())
+}
+
+#[laravel::test]
+async fn a_cache_that_the_scheduler_and_the_worker_cannot_share_is_noticed(app: Application) {
+    let with = |store: &str, queue: &str| {
+        let mut config = app.config().clone();
+        config.cache.default = store.into();
+        config.queue.default = queue.into();
+
+        engine::has_split_cache(&config)
+    };
+
+    assert!(with("memory", "redis"));
+    assert!(with("memory", "database"));
+    assert!(!with("redis", "redis"));
+    assert!(!with("database", "database"));
+    // Everything happens in one process here.
+    assert!(!with("memory", "sync"));
 }
