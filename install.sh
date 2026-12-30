@@ -21,7 +21,8 @@
 
 set -eu
 
-REPOSITORY_RAW_URL="${UPPYBASE_REPOSITORY_RAW_URL:-https://raw.githubusercontent.com/uppybase/uppybase/main}"
+REPOSITORY_URL="https://github.com/uppybase/uppybase"
+REPOSITORY_RAW_URL="${UPPYBASE_REPOSITORY_RAW_URL:-}"
 INSTALL_DIR="${UPPYBASE_DIR:-$HOME/uppybase}"
 SOURCE="${UPPYBASE_SOURCE:-}"
 MOVE_FROM="${UPPYBASE_MOVE_FROM:-}"
@@ -59,6 +60,10 @@ env_value() {
     sed -n "s/^$1=//p" "$INSTALL_DIR/.env" | tail -n 1 | sed 's/^"\(.*\)"$/\1/'
 }
 
+image_label() {
+    docker image inspect --format "{{ index .Config.Labels \"org.opencontainers.image.$1\" }}" "$IMAGE" 2>/dev/null || true
+}
+
 while [ $# -gt 0 ]; do
     case "$1" in
         --move-from)
@@ -85,18 +90,6 @@ mkdir -p "$INSTALL_DIR"
 cd "$INSTALL_DIR"
 say "Installing uppybase in $INSTALL_DIR"
 
-if [ -n "$SOURCE" ]; then
-    [ -f "$SOURCE/compose.yaml" ] || fail "UPPYBASE_SOURCE=$SOURCE is not a uppybase checkout."
-    cp "$SOURCE/compose.yaml" compose.yaml.new
-else
-    curl -fsSL "$REPOSITORY_RAW_URL/compose.yaml" -o compose.yaml.new || fail "Could not download compose.yaml."
-fi
-if [ -f compose.yaml ] && ! cmp -s compose.yaml compose.yaml.new; then
-    cp compose.yaml compose.yaml.bak
-    say "Updated compose.yaml (previous version saved as compose.yaml.bak)"
-fi
-mv compose.yaml.new compose.yaml
-
 # A move replaces everything on this server, so it only goes to one that holds nothing yet.
 if [ -n "$MOVE_FROM" ] && [ -f .env ]; then
     fail "$INSTALL_DIR already holds an installation. Move to an empty directory (set UPPYBASE_DIR), or remove this installation first."
@@ -113,12 +106,31 @@ if [ -z "$IMAGE" ]; then
 fi
 
 if [ -n "$SOURCE" ]; then
+    [ -f "$SOURCE/compose.yaml" ] || fail "UPPYBASE_SOURCE=$SOURCE is not a uppybase checkout."
     say "Building $IMAGE from $SOURCE (the first build takes a while)"
     docker build -t "$IMAGE" "$SOURCE"
 else
     say "Pulling $IMAGE"
     docker pull "$IMAGE"
 fi
+
+if [ -n "$SOURCE" ]; then
+    cp "$SOURCE/compose.yaml" compose.yaml.new
+else
+    # compose.yaml belongs to one version, so it comes from the commit the image was built from. An image
+    # that does not say so, such as one you built yourself, gets the newest.
+    if [ -z "$REPOSITORY_RAW_URL" ]; then
+        COMMIT="$(image_label revision)"
+        [ "$(image_label source)" = "$REPOSITORY_URL" ] && [ -n "$COMMIT" ] || COMMIT=main
+        REPOSITORY_RAW_URL="https://raw.githubusercontent.com/uppybase/uppybase/$COMMIT"
+    fi
+    curl -fsSL "$REPOSITORY_RAW_URL/compose.yaml" -o compose.yaml.new || fail "Could not download compose.yaml."
+fi
+if [ -f compose.yaml ] && ! cmp -s compose.yaml compose.yaml.new; then
+    cp compose.yaml compose.yaml.bak
+    say "Updated compose.yaml (previous version saved as compose.yaml.bak)"
+fi
+mv compose.yaml.new compose.yaml
 
 if [ ! -f .env ]; then
     PORT="${UPPYBASE_PORT:-$(ask 'Port for the web interface' 8000)}"

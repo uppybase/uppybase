@@ -94,7 +94,7 @@ To skip the questions, set `UPPYBASE_PORT`, `UPPYBASE_URL` and `UPPYBASE_DIR` (p
 
 ### Manual install
 
-Copy [`compose.yaml`](compose.yaml) into an empty directory and create a `.env` next to it:
+Copy `compose.yaml` of the [newest release](https://github.com/uppybase/uppybase/releases/latest), from its source code, into an empty directory and create a `.env` next to it:
 
 ```ini
 APP_URL=https://status.example.com
@@ -148,7 +148,7 @@ These emails go through a queue of their own, `subscribers`, so a long list neve
 
 ### Upgrading
 
-Re-run the install command, or from the install directory:
+Re-run the install command. It pulls the image and brings `compose.yaml` to the same version, or keeps both at the version you set in `.env`. When the release notes do not ask for a new `compose.yaml`, this from the install directory is enough:
 
 ```shell
 docker compose pull

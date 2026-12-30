@@ -167,6 +167,7 @@ jobs:
                     - 5000:5000
         env:
             IMAGE: localhost:5000/uppybase:ci
+            UPPYBASE_REPOSITORY_RAW_URL: file://${{ github.workspace }}
         steps:
             - uses: actions/checkout@v7
               with:
@@ -180,3 +181,9 @@ jobs:
 
             - name: Try an upgrade of the last release
               run: .github/scripts/try-install.sh "$IMAGE" "$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*')"
+
+            # People run the installer from main, which can be ahead of the release it installs.
+            - name: Try this installer with the last release
+              env:
+                  UPPYBASE_REPOSITORY_RAW_URL: ''
+              run: .github/scripts/try-install.sh ghcr.io/uppybase/uppybase:latest
