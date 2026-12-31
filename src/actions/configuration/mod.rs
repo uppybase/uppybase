@@ -4,6 +4,7 @@ pub mod answer;
 pub mod apply;
 pub mod channels;
 pub mod document;
+pub mod export;
 pub mod fields;
 pub mod item;
 pub mod monitors;
@@ -18,3 +19,5 @@ pub mod write;
 
 pub use answer::{Answer, Refusal};
 pub use apply::{apply, preview};
+pub use document::Kind;
+pub use export::{Export, Whose, export};

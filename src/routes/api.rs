@@ -5,11 +5,11 @@ use serde_json::json;
 
 use crate::http::guards::ApiKeys;
 use crate::http::handlers::api::{
-    announcements, applies, apply_previews, backups, by_key, check_results, environments, groups, incident_resolutions,
-    incident_updates, incidents, maintenance_completions, maintenance_extensions, maintenance_previews,
-    maintenance_renewals, maintenance_windows, monitor_incidents, monitor_pauses, monitor_uptime, monitors,
-    notification_channel_tests, notification_channels, openapi, service_incidents, service_mutes, service_pauses,
-    services, status_pages, tags,
+    announcements, applies, apply_previews, backups, by_key, check_results, configurations, environments, groups,
+    incident_resolutions, incident_updates, incidents, maintenance_completions, maintenance_extensions,
+    maintenance_previews, maintenance_renewals, maintenance_windows, monitor_incidents, monitor_pauses, monitor_uptime,
+    monitors, notification_channel_tests, notification_channels, openapi, service_incidents, service_mutes,
+    service_pauses, services, status_pages, tags,
 };
 use crate::http::handlers::{
     heartbeat_exits, heartbeat_failures, heartbeat_starts, heartbeats, move_link, takeover_progress,
@@ -99,6 +99,7 @@ pub fn routes(route: &mut Router) {
                 notification_channels::show,
             );
             route.get("/maintenance-windows", maintenance_windows::index);
+            route.get("/configuration", configurations::show);
             route
                 .post("/apply/preview", apply_previews::store)
                 .middleware(LimitBody::megabytes(10))

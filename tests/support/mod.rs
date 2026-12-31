@@ -30,6 +30,10 @@ async fn key(user: &User, access: ApiAccess) -> laravel::Result<String> {
     Ok(token)
 }
 
+pub async fn key_with(access: ApiAccess) -> laravel::Result<String> {
+    key(&User::factory().create().await?, access).await
+}
+
 impl<'a> Client<'a> {
     pub async fn new(app: &'a Application) -> laravel::Result<Self> {
         let user = User::factory().create().await?;

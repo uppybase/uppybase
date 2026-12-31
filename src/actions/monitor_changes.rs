@@ -282,18 +282,28 @@ pub fn compare_probes(before: &Probe, after: &Probe) -> laravel::Result<Vec<Chan
 
 /// The parts of a probe that a new monitor does not have by itself.
 pub fn describe_probe(probe: &Probe) -> laravel::Result<Vec<Change>> {
+    Ok(parts_of(probe)?
+        .into_iter()
+        .map(|(name, value)| Change::new(format!("probe.{name}"), Value::Null, value))
+        .chain(secrets_of(probe).into_iter().map(Change::secret))
+        .collect())
+}
+
+/// The same with their values, but without the secrets.
+pub fn parts_of(probe: &Probe) -> laravel::Result<Map<String, Value>> {
     let defaults = match probe {
         Probe::Http(_) => shown(&Probe::Http(HttpProbe::default()))?,
         _ => Map::new(),
     };
-    let secrets = changed_secrets(&Probe::Push(PushProbe::default()), probe);
+    let mut parts = shown(probe)?;
+    parts.retain(|name, value| name == "type" || (!value.is_null() && defaults.get(name) != Some(value)));
 
-    Ok(shown(probe)?
-        .into_iter()
-        .filter(|(name, value)| name == "type" || (!value.is_null() && defaults.get(name) != Some(value)))
-        .map(|(name, value)| Change::new(format!("probe.{name}"), Value::Null, value))
-        .chain(secrets.into_iter().map(Change::secret))
-        .collect())
+    Ok(parts)
+}
+
+/// Where the probe has a secret.
+pub fn secrets_of(probe: &Probe) -> Vec<String> {
+    changed_secrets(&Probe::Push(PushProbe::default()), probe)
 }
 
 fn shown(probe: &Probe) -> laravel::Result<Map<String, Value>> {

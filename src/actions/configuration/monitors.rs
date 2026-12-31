@@ -43,10 +43,10 @@ const FIELDS: &[&str] = &[
 ];
 
 // What version 1 of the document gives a monitor that says nothing about it. These never change.
-const INTERVAL: i32 = 60;
-const TIMEOUT: i32 = 10;
-const RETRIES: i32 = 2;
-const RETRY_INTERVAL: i32 = 15;
+pub const INTERVAL: i32 = 60;
+pub const TIMEOUT: i32 = 10;
+pub const RETRIES: i32 = 2;
+pub const RETRY_INTERVAL: i32 = 15;
 
 pub struct MonitorItem {
     head: Head,

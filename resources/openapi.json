@@ -3909,6 +3909,82 @@
                 }
             }
         },
+        "/api/v1/configuration": {
+            "get": {
+                "operationId": "exportConfiguration",
+                "summary": "Export a configuration",
+                "description": "Tells what is stored as a document that can be applied, to start keeping it in a file or to compare it. Fields that are equal to their default are left out, and so are secrets. Applied as it is, the export of a `tool` changes nothing. The export of what is unmanaged has no `managed_by`: fill that in, set `options.adopt` to `unmanaged`, and applying it gives every record its key and `managed_by` and changes nothing else. One of `tool` and `unmanaged` is required.",
+                "tags": ["Configuration"],
+                "parameters": [
+                    {
+                        "name": "tool",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 32
+                        },
+                        "description": "The `tool` of the `managed_by` to export."
+                    },
+                    {
+                        "name": "scope",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 128
+                        },
+                        "description": "Its `scope`. Left out, only what has no scope is exported."
+                    },
+                    {
+                        "name": "unmanaged",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean",
+                            "default": false
+                        },
+                        "description": "Export what has no `managed_by`."
+                    },
+                    {
+                        "name": "kinds",
+                        "in": "query",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        },
+                        "description": "The lists to export, separated by commas, such as `monitors,services`. All of them when left out."
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The document, and what it cannot say.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ConfigurationExport"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
         "/api/v1/openapi.json": {
             "get": {
                 "tags": ["Meta"],
@@ -9287,6 +9363,40 @@
                                 },
                                 "key": {
                                     "type": "string"
+                                },
+                                "message": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "ConfigurationExport": {
+                "type": "object",
+                "required": ["document", "notes"],
+                "properties": {
+                    "document": {
+                        "type": "object",
+                        "description": "An `ApplyDocument`, without `managed_by` when it is about what is unmanaged. A list without records is left out. A record without a key gets one made from its name, together with its `adopt_id`."
+                    },
+                    "notes": {
+                        "type": "array",
+                        "description": "What the document cannot say.",
+                        "items": {
+                            "type": "object",
+                            "required": ["kind", "key", "code", "message"],
+                            "properties": {
+                                "kind": {
+                                    "$ref": "#/components/schemas/ApplyKind"
+                                },
+                                "key": {
+                                    "type": "string"
+                                },
+                                "code": {
+                                    "type": "string",
+                                    "enum": ["secret_left_out", "no_key", "pruned", "incomplete", "ambiguous_role"],
+                                    "description": "`secret_left_out`: applying the document keeps the stored secret. `no_key`: something it refers to has no key and is not exported, so the reference is left out. `pruned`: left out, as it was switched off for being gone from its configuration. `incomplete`: something it needs was deleted. `ambiguous_role`: a status page shows a role that its kind and name do not tell apart."
                                 },
                                 "message": {
                                     "type": "string"

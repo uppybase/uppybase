@@ -18,10 +18,11 @@ A tool that keeps many monitors had to send a request for each, and to work out 
 - **`pruned_at` says that a configuration switched a record off.** Only such a record is switched on again when the document names it. Everything else that pauses or resumes a monitor clears it, so one that a person paused stays paused.
 - **A key that may only read is not told whether a secret differs.** It could find a secret by guessing, so it gets the names of all secrets it sent and nothing more. The fingerprint of a plan leaves secrets out for every key, so a preview with one key fits an apply with another.
 - **Runs of the same `managed_by` take turns**, by an advisory lock that is taken before anything is read. Then only the rows that change are held, in the order of [0039](0039-a-client-is-a-group-and-leaves-in-two-steps.md), and the plan is made again from what they are by then.
+- **What is stored can be told as a document.** `GET /api/v1/configuration` leaves out what is the default, and secrets. An export that is sent back changes nothing, and that holds for every kind of record, probe and channel: a test says so. What a document cannot say comes along as a note.
 
 ## Consequences
 
-- A new field of a monitor has to be added to the document, the comparison and the reference as well. A default that changes in the API does not change in version 1 of the document.
+- A new field of a monitor has to be added to the document, the comparison, the export and the reference as well. A default that changes in the API does not change in version 1 of the document.
 - New code that pauses, resumes, publishes, unpublishes, enables or disables a record has to clear `pruned_at`.
 - A document that is applied holds the rows it changes until all of them are written. Checks of those monitors wait for that; others go on.
 - Deleting a monitor takes its results along, and nobody can wait for that when there are many: five hundred with a month of checks every five minutes, over four million rows, took 17 seconds in the request. So more than ten are only let go. They are paused, lose their key and `managed_by`, and are taken out of services, status pages and maintenance, all in the transaction; the worker deletes them after it. The answer calls them `queued`. The next run does not see them, and a key that comes back makes a new monitor. If the worker fails they are left as paused monitors that nothing keeps, and the log says so.

@@ -419,6 +419,8 @@ curl https://uptime.example.com/api/v1/apply/preview \
 
 A document is about the records with its `managed_by` and leaves others alone. What it no longer names stays, and is mentioned in the answer; with `"options": {"prune": "pause"}` monitors are paused, channels disabled and status pages taken offline, and with `"delete"` it is deleted. What a monitor leaves out goes back to the default, except for its secrets and whether it is paused.
 
+To start with what is there already, `GET /api/v1/configuration?unmanaged=true` gives everything that no tool keeps as such a document. Add a `managed_by` and `"options": {"adopt": "unmanaged"}`, and applying it gives those records a key and changes nothing else.
+
 #### Maintenance around a deploy
 
 A deploy can silence the monitors it touches without knowing their ids, and without leaving them silenced when it breaks off. Give the machine that deploys a key with **Maintenance** access: it can start, renew and finish its own maintenance and nothing else.

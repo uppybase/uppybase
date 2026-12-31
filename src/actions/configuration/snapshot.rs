@@ -6,6 +6,8 @@ use laravel::db::{self, col};
 use laravel::str::Uuid;
 
 use super::document::{Document, Kind, Prune};
+use super::export::Whose;
+use super::item::Head;
 use super::windows::WindowItem;
 use crate::actions::monitor_changes::{Known, Stored};
 use crate::actions::{group_holdings, mail_settings, maintenance, services, status_pages};
@@ -73,20 +75,46 @@ pub struct Uses {
 }
 
 impl Snapshot {
+    /// What there is to tell of these records.
+    pub async fn of(whose: &Whose, kinds: &[Kind]) -> laravel::Result<Self> {
+        let channels = NotificationChannel::all().await?;
+        let windows = Box::pin(windows(&[])).await?;
+        let records = Box::pin(records(&channels, &windows)).await?;
+        let asks = |kind| kinds.contains(&kind);
+        let own_monitors = records[&Kind::Monitor].iter();
+        let own_monitors = own_monitors.filter(|record| asks(Kind::Monitor) && whose.has(record));
+        let ids: Vec<Uuid> = own_monitors.map(|record| record.id).collect();
+
+        Ok(Self {
+            known: Box::pin(labels()).await?,
+            monitors: Box::pin(related_to(Monitor::find_many(ids).await?)).await?,
+            channels: channels.into_iter().map(|channel| (channel.id, channel)).collect(),
+            services: match asks(Kind::Service) || asks(Kind::StatusPage) {
+                true => Box::pin(services::Stored::all()).await?,
+                false => HashMap::new(),
+            },
+            pages: match asks(Kind::StatusPage) {
+                true => Box::pin(status_pages::Stored::all()).await?,
+                false => HashMap::new(),
+            },
+            windows: match asks(Kind::MaintenanceWindow) {
+                true => with_monitors(windows).await?,
+                false => HashMap::new(),
+            },
+            records,
+            roles: HashMap::new(),
+            has_mail: false,
+            subscribers: HashMap::new(),
+            labelled: Vec::new(),
+            uses: Uses::default(),
+        })
+    }
+
     pub async fn load(document: &Document) -> laravel::Result<Self> {
         let monitors = Box::pin(monitors(document)).await?;
         let channels = NotificationChannel::all().await?;
-        let mut records = HashMap::from([
-            (Kind::NotificationChannel, channels.iter().map(channel_record).collect()),
-            (Kind::Monitor, Box::pin(monitor_records()).await?),
-            (Kind::Service, Box::pin(service_records()).await?),
-            (Kind::StatusPage, Box::pin(page_records()).await?),
-        ]);
-        let windows = Box::pin(windows(document)).await?;
-        records.insert(
-            Kind::MaintenanceWindow,
-            windows.iter().map(window_record).collect::<Vec<Record>>(),
-        );
+        let windows = Box::pin(windows(&document.heads(Kind::MaintenanceWindow))).await?;
+        let records = Box::pin(records(&channels, &windows)).await?;
         let services = match document.kinds.iter().any(|kind| *kind >= Kind::Service) {
             true => Box::pin(services::Stored::all()).await?,
             false => HashMap::new(),
@@ -148,6 +176,19 @@ async fn subscribers() -> laravel::Result<HashMap<Uuid, i64>> {
     Ok(counts.into_iter().collect())
 }
 
+async fn records(
+    channels: &[NotificationChannel],
+    windows: &[MaintenanceWindow],
+) -> laravel::Result<HashMap<Kind, Vec<Record>>> {
+    Ok(HashMap::from([
+        (Kind::NotificationChannel, channels.iter().map(channel_record).collect()),
+        (Kind::Monitor, Box::pin(monitor_records()).await?),
+        (Kind::Service, Box::pin(service_records()).await?),
+        (Kind::StatusPage, Box::pin(page_records()).await?),
+        (Kind::MaintenanceWindow, windows.iter().map(window_record).collect()),
+    ]))
+}
+
 async fn labels() -> laravel::Result<Known> {
     Ok(Known::new(
         Tag::query().order_by(Tag::id.asc()).get().await?,
@@ -170,6 +211,12 @@ async fn monitors(document: &Document) -> laravel::Result<HashMap<Uuid, Stored>>
         .filter(Monitor::deleting.eq(false))
         .get()
         .await?;
+
+    related_to(monitors).await
+}
+
+/// These monitors with their tags and channels.
+async fn related_to(monitors: Vec<Monitor>) -> laravel::Result<HashMap<Uuid, Stored>> {
     let ids: Vec<Uuid> = monitors.iter().map(|monitor| monitor.id).collect();
     let mut tags = related("monitor_tag", "tag_id", &ids).await?;
     let mut channels = related("monitor_notification_channel", "notification_channel_id", &ids).await?;
@@ -207,9 +254,8 @@ async fn related(
     Ok(related)
 }
 
-/// The windows ahead, and those of the past that the document still names.
-async fn windows(document: &Document) -> laravel::Result<Vec<MaintenanceWindow>> {
-    let heads = document.heads(Kind::MaintenanceWindow);
+/// The windows ahead, and those of the past that a document still names.
+async fn windows(heads: &[&Head]) -> laravel::Result<Vec<MaintenanceWindow>> {
     let keys: Vec<&str> = heads.iter().map(|head| head.key.as_str()).collect();
     let adopted: Vec<Uuid> = heads.iter().filter_map(|head| head.adopt_id).collect();
 
