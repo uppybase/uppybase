@@ -244,7 +244,7 @@ fn unknown_field<'k>(name: &str, known: impl Iterator<Item = &'k String>) -> Str
 
     match close {
         Some((_, known)) => format!("there is no such field; did you mean `{known}`?"),
-        None => "there is no such field".into(),
+        None => concat!("uppy ", env!("CARGO_PKG_VERSION"), " knows no such field").into(),
     }
 }
 

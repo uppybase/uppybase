@@ -233,7 +233,7 @@ fn renewing_stops_at_the_maximum() {
 
 #[test]
 fn a_mistake_keeps_the_command_from_running() {
-    for status in [401, 403, 404, 409, 422] {
+    for status in [401, 403, 409, 422] {
         let (uptime, files) = (Uptime::with(Mood::Refuses(status)), Directory::new());
 
         run(&mut around(&uptime, &files, &[], "touch ran"))

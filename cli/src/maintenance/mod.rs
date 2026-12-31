@@ -10,6 +10,7 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 
 use crate::api::{Fault, Method, Server, segment};
+use crate::apply::too_old;
 use crate::args::{Connection, Covers, Described, MaintenanceCommand, Output, testing};
 use crate::console;
 use crate::failure::{FINE, Failure, Outcome};
@@ -21,7 +22,8 @@ pub fn run(command: MaintenanceCommand, connection: &Connection) -> Outcome {
         MaintenanceCommand::Run(args) => return run::run(args, connection),
         MaintenanceCommand::Start(args) => {
             let work = Work::new(connection, args.key, &args.covers, &args.described)?;
-            (patiently(|| work.start(args.minutes, timeout()))?, args.output)
+            let started = patiently(|| work.start(args.minutes, timeout()));
+            (started.map_err(|fault| work.explain(fault))?, args.output)
         }
         MaintenanceCommand::Renew(args) => {
             let work = Work::known(connection, args.key)?;
@@ -125,6 +127,14 @@ impl Work {
         body.insert("duration_minutes".into(), json!(minutes));
 
         self.server.send(Method::Put, &self.path(""), &body.into(), timeout)
+    }
+
+    /// Why it did not start. Only a server from before this answers that it does not exist.
+    fn explain(&self, fault: Fault) -> Failure {
+        match fault.status() {
+            Some(404) => too_old(&self.server, "maintenance"),
+            _ => fault.into(),
+        }
     }
 
     fn renew(&self, minutes: u32, timeout: Duration) -> Result<Value, Fault> {

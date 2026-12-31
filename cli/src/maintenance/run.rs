@@ -11,7 +11,6 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, sleep};
 use std::time::{Duration, Instant};
 
-use crate::api::Fault;
 use crate::args::{Connection, RunArgs, duration};
 use crate::console;
 use crate::failure::{Failure, NOT_EXECUTABLE, NOT_FOUND, Outcome, RUN_FAILED};
@@ -67,7 +66,7 @@ pub fn run(args: RunArgs, connection: &Connection) -> Outcome {
         progress,
         minutes: args.minutes,
     };
-    let outcome = match wait_for_start(&events, args.required) {
+    let outcome = match wait_for_start(&events, &finish.work, args.required) {
         Ok(()) => supervise(&args.command, &events),
         Err(early) => Err(early),
     };
@@ -104,7 +103,7 @@ enum Early {
     Failed(Failure),
 }
 
-fn wait_for_start(events: &Receiver<Event>, is_required: bool) -> Result<(), Early> {
+fn wait_for_start(events: &Receiver<Event>, work: &Work, is_required: bool) -> Result<(), Early> {
     loop {
         match events.recv() {
             Ok(Event::Signal(signal)) if signals::ends_uppy(signal) => {
@@ -112,9 +111,9 @@ fn wait_for_start(events: &Receiver<Event>, is_required: bool) -> Result<(), Ear
             }
             Ok(Event::Started(Start::Done)) => return Ok(()),
             Ok(Event::Started(Start::Refused(fault))) => {
-                return Err(not_run(&fault));
+                return Err(not_run(&work.explain(fault).message));
             }
-            Ok(Event::Started(Start::Unreachable(fault))) if is_required => return Err(not_run(&fault)),
+            Ok(Event::Started(Start::Unreachable(fault))) if is_required => return Err(not_run(&fault.to_string())),
             Ok(Event::Started(Start::Unreachable(fault))) => {
                 console::warn(&format!(
                     "maintenance did not start: {fault}. The command runs anyway, and uppy keeps trying"
@@ -127,8 +126,8 @@ fn wait_for_start(events: &Receiver<Event>, is_required: bool) -> Result<(), Ear
     }
 }
 
-fn not_run(fault: &Fault) -> Early {
-    let message = format!("maintenance did not start, so the command was not run: {fault}");
+fn not_run(why: &str) -> Early {
+    let message = format!("maintenance did not start, so the command was not run: {why}");
 
     Early::Failed(Failure::new(RUN_FAILED, message))
 }

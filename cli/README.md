@@ -25,7 +25,7 @@ sudo install "$name/uppy" /usr/local/bin/uppy
 
 With Rust installed you can build it from a checkout: `cargo install --locked --path cli`.
 
-uppy has the same version number as the server. Another version of the server works too, as long as it has what you use: `plan`, `apply` and `export` say so when the server is too old.
+uppy has the same version number as the server. Another version of the server works too, as long as it has what you use. uppy says so when the server is too old for a command, or does not know a field in your files. A file is applied as a whole or not at all, so nothing is left out in silence.
 
 ## Five minutes to a first apply
 

@@ -117,7 +117,7 @@ maintenance_windows:
         .says("uppy.yaml:10: monitors \"shop\", tags[0]: has to be text")
         .says("uppy.yaml:11: monitors \"shop\", probe: needs `url`")
         .says("uppy.yaml:14: monitors \"blog\", probe.type: has to be one of http, tcp")
-        .says("uppy.yaml:18: maintenance_windows \"patches\", duration_minutes: there is no such field")
+        .says("uppy.yaml:18: maintenance_windows \"patches\", duration_minutes: uppy ")
         .says("uppy.yaml:19: maintenance_windows \"weekly\", recurrence.weekdays[1]: is here twice")
         .says("uppy.yaml:19: maintenance_windows \"weekly\", recurrence.start_time: is not written as it should be");
     assert!(!ran.stderr.contains("ops"), "{}", ran.stderr);

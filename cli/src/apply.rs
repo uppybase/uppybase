@@ -247,6 +247,9 @@ impl Request {
         for error in body["errors"].as_array().into_iter().flatten() {
             message += &format!("\n{}", self.describe(error));
         }
+        if let Some(hint) = body["hint"].as_str() {
+            message += &format!("\n{hint}");
+        }
         if let Some(advice) = fault.code().and_then(advice) {
             message += &format!("\n{advice}");
         }

@@ -89,6 +89,25 @@ fn a_server_that_is_not_there_ends_with_4() {
 }
 
 #[test]
+fn a_field_the_server_does_not_know_comes_with_its_hint() {
+    let files = Directory::with("uppy.yaml", SHOP);
+    let server = Server::new(|_| {
+        reply(
+            422,
+            json!({
+                "message": "Unknown field.", "code": "invalid_document", "hint": "This is uppybase 0.9.3.",
+                "errors": [{"path": "monitors[0].name", "message": "Unknown field.", "code": "unknown_field"}],
+            }),
+        )
+    });
+
+    run(&mut uppy_at(&server, &files, &["plan"]))
+        .ends_with(1)
+        .says("Unknown field.")
+        .says("This is uppybase 0.9.3.");
+}
+
+#[test]
 fn a_server_without_apply_says_its_version() {
     let files = Directory::with("uppy.yaml", SHOP);
     let server = Server::new(|request| match request.path.as_str() {
@@ -101,6 +120,27 @@ fn a_server_without_apply_says_its_version() {
             .ends_with(1)
             .says("runs uppybase 0.9.3, which does not have");
     }
+
+    let start = [
+        "maintenance",
+        "start",
+        "--key",
+        "a",
+        "--title",
+        "A",
+        "--for",
+        "5m",
+        "--tag",
+        "a",
+    ];
+    run(&mut uppy_at(&server, &files, &start))
+        .ends_with(1)
+        .says("runs uppybase 0.9.3, which does not have `maintenance` yet");
+    let around = ["maintenance", "run", "--tag", "a", "--", "true"];
+    run(&mut uppy_at(&server, &files, &around))
+        .ends_with(125)
+        .says("the command was not run: ")
+        .says("runs uppybase 0.9.3, which does not have `maintenance` yet");
 
     let no_uppybase = Server::new(|_| reply(404, json!(null)).text("<h1>Nothing here</h1>"));
     run(&mut uppy_at(&no_uppybase, &files, &["plan"]))
