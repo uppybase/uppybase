@@ -4,7 +4,7 @@
         "title": "uppybase API",
         "version": "1",
         "summary": "Script everything an admin can set up in uppybase: monitors, status pages, notification channels, maintenance windows, and read back results, incidents and uptime.",
-        "description": "## Authentication\n\nCreate a key under **Settings → API keys** and send it as a bearer token: `Authorization: Bearer uppy_…`.\n\nA **team key** belongs to the team rather than to a person, so automations keep working when the person who made it leaves. Only admins create and revoke team keys. A **personal key** belongs to the person who made it, is deleted with their account, and never does more than their role allows: once its owner becomes a viewer it may only read.\n\nEvery key has an access level. A **read** key reads everything and gets `403` on every write. A **read & write** key may also change everything an admin can, and is the only kind that may list and make backups. A **maintenance** key is for the machines that deploy: it starts, renews and finishes maintenance, and gets `403` on everything else. It can only start work now, with `duration_minutes`, over monitors it names or a selector and never over all of them, and of all maintenance windows it sees only those it made itself. It may be used to silence any monitor it can name, so keep it as safe as other keys. A key may expire after 30 days, 90 days or a year; an expired key gets `401`.\n\n## Requests and responses\n\nSend and receive JSON. Ids are UUIDs (version 7) and times are RFC 3339 timestamps in UTC. `PUT` replaces the fields a resource's form has: a required field must be sent again, and an optional field you leave out is cleared unless its description says it is kept. `PATCH`, which monitors have, changes only the fields you send.\n\n## Repeating requests\n\nGive a monitor, service, status page, notification channel or maintenance window a `key` of your own, such as `shop.production`, and a script never has to remember ids. `PUT /api/v1/monitors/by-key/{key}` creates the monitor when nothing has that key yet (`201`) and updates it when something does (`200`); the other resources have the same. The same request sent twice, even at the same moment, makes one record. A key is unique per kind of resource and case-sensitive. A `POST`, or an update that sets `key`, answers `409` when the key belongs to something else, with the `id` of what has it.\n\nAn update that changes nothing does nothing: `updated_at` stays, nothing is logged, and checks are not rescheduled. A monitor is checked again right away only when what it checks, its interval or its timeout changes. Each update is saved as a whole or not at all.\n\n`managed_by` says which tool keeps a record, so it can find its own again with `?managed_by=ansible` or `?managed_by=ansible/production`. It is a note: anyone can still change the record.\n\nIds of monitors, services and roles that do not exist are refused with `422`, which names them.\n\n## Maintenance around a deploy\n\n`PUT /api/v1/maintenance-windows/by-key/{key}` with `duration_minutes` starts maintenance now, by the clock of the server, over the monitors a `selector` matches: by tag, group, environment or service. It ends by itself, so a deploy that breaks off leaves nothing silenced for longer than that. Use the same key for every deploy of the same thing: while the work is in progress the request goes on with that window and makes sure it lasts at least as long as asked, and once it is over the same request starts it again. Two deploys that can run at the same moment need a key each, or the first to finish ends the maintenance of both.\n\nA deploy that takes longer repeats `POST …/by-key/{key}/renewal`, and `POST …/by-key/{key}/completion` ends the work and has the monitors checked right away. Ending work that is over already is fine.\n\n`duration_minutes` is for scripts that run once per deploy. In a configuration that is applied every hour it would start maintenance every hour; plan the window with a start and an end or a `recurrence` there.\n\n## Errors\n\nEvery error is JSON with a `message`: `400` for a body that is not JSON, `401` for a missing, unknown or expired key, `403` when the access of the key does not allow it, `404` for an unknown id or path, `405` for a method a path does not support, `409` when the request does not fit the state things are in or a name is taken (then with the `id` of what has it), `422` with an `errors` object holding each invalid field's messages, `429` when the rate limit is exhausted, `502` when a test message could not be delivered, and `503` with `Retry-After` while the installation moves to another server.\n\n## Rate limit\n\nEach key may make 600 reads (`GET`) and 300 writes (everything else) per minute, counted apart. Whoever runs the server can change both with `API_READS_PER_MINUTE` and `API_WRITES_PER_MINUTE`. Every response to a valid key carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`; a `429` also carries `Retry-After` in seconds. The limit refills steadily rather than all at once, so a script that waits as long as `Retry-After` says gets through.\n\nRequests without a valid key are counted by address: after 60 in a minute they get `429` instead of `401`. A valid key keeps working from that address.\n\n## Pagination\n\nLists that grow without bound (check results and incidents) are paginated with opaque cursors, newest first. A page holds `data` and the links to its neighbours: follow `next_page_url` until it is `null`. `per_page` sets the page size (1–200, 50 by default). New rows arriving while you page never shift or repeat rows. Lists that stay small (monitors, services, tags, groups, environments, status pages, announcements, notification channels, maintenance windows and backups) are plain arrays.\n\n## Query parameters\n\nAn invalid `per_page`, `open` or `range` falls back to its default instead of failing the request, so check the page's `per_page` if it matters. `since` and the filters of the lists are the exception: `since` is rejected with `422` when it is invalid, and a filter when it is empty, because silently ignoring them would return far more than asked for. Filters add up, and a list without any is complete.",
+        "description": "## Authentication\n\nCreate a key under **Settings → API keys** and send it as a bearer token: `Authorization: Bearer uppy_…`.\n\nA **team key** belongs to the team rather than to a person, so automations keep working when the person who made it leaves. Only admins create and revoke team keys. A **personal key** belongs to the person who made it, is deleted with their account, and never does more than their role allows: once its owner becomes a viewer it may only read.\n\nEvery key has an access level. A **read** key reads everything and gets `403` on every write. A **read & write** key may also change everything an admin can, and is the only kind that may list and make backups. A **maintenance** key is for the machines that deploy: it starts, renews and finishes maintenance, and gets `403` on everything else. It can only start work now, with `duration_minutes`, over monitors it names or a selector and never over all of them, and of all maintenance windows it sees only those it made itself. It may be used to silence any monitor it can name, so keep it as safe as other keys. A key may expire after 30 days, 90 days or a year; an expired key gets `401`.\n\n## Requests and responses\n\nSend and receive JSON. Ids are UUIDs (version 7) and times are RFC 3339 timestamps in UTC. `PUT` replaces the fields a resource's form has: a required field must be sent again, and an optional field you leave out is cleared unless its description says it is kept. `PATCH`, which monitors have, changes only the fields you send.\n\n## Repeating requests\n\nGive a monitor, service, status page, notification channel or maintenance window a `key` of your own, such as `shop.production`, and a script never has to remember ids. `PUT /api/v1/monitors/by-key/{key}` creates the monitor when nothing has that key yet (`201`) and updates it when something does (`200`); the other resources have the same. The same request sent twice, even at the same moment, makes one record. A key is unique per kind of resource and case-sensitive. A `POST`, or an update that sets `key`, answers `409` when the key belongs to something else, with the `id` of what has it.\n\nAn update that changes nothing does nothing: `updated_at` stays, nothing is logged, and checks are not rescheduled. A monitor is checked again right away only when what it checks, its interval or its timeout changes. Each update is saved as a whole or not at all.\n\n`managed_by` says which tool keeps a record, so it can find its own again with `?managed_by=ansible` or `?managed_by=ansible/production`. It is a note: anyone can still change the record.\n\nIds of monitors, services and roles that do not exist are refused with `422`, which names them.\n\n## A whole configuration at once\n\n`POST /api/v1/apply` takes one document with everything a tool keeps, and makes the installation match it: all of it, or nothing. `POST /api/v1/apply/preview` tells what that would do. Sending a document again when nothing differs writes nothing. For now a document can hold monitors.\n\nUnlike the rest of the API a document is read strictly: `\"300\"` is no number, and an unknown field is an error. What an item leaves out goes back to the default. Only whether a monitor is paused and the secrets of its probe stay as they are, a secret for as long as it goes to the same server and username.\n\nA document has a `managed_by`, which is what it answers for. It leaves records of others alone unless `options.adopt` allows it to take them over, and tells which of its own records it no longer names. With `options.prune` those are paused or deleted.\n\nAn error of these two has a stable `code`, and `errors` is a list with the `path` of each problem, such as `monitors[3].probe.url`.\n\n## Maintenance around a deploy\n\n`PUT /api/v1/maintenance-windows/by-key/{key}` with `duration_minutes` starts maintenance now, by the clock of the server, over the monitors a `selector` matches: by tag, group, environment or service. It ends by itself, so a deploy that breaks off leaves nothing silenced for longer than that. Use the same key for every deploy of the same thing: while the work is in progress the request goes on with that window and makes sure it lasts at least as long as asked, and once it is over the same request starts it again. Two deploys that can run at the same moment need a key each, or the first to finish ends the maintenance of both.\n\nA deploy that takes longer repeats `POST …/by-key/{key}/renewal`, and `POST …/by-key/{key}/completion` ends the work and has the monitors checked right away. Ending work that is over already is fine.\n\n`duration_minutes` is for scripts that run once per deploy. In a configuration that is applied every hour it would start maintenance every hour; plan the window with a start and an end or a `recurrence` there.\n\n## Errors\n\nEvery error is JSON with a `message`: `400` for a body that is not JSON, `401` for a missing, unknown or expired key, `403` when the access of the key does not allow it, `404` for an unknown id or path, `405` for a method a path does not support, `409` when the request does not fit the state things are in or a name is taken (then with the `id` of what has it), `422` with an `errors` object holding each invalid field's messages, `429` when the rate limit is exhausted, `502` when a test message could not be delivered, and `503` with `Retry-After` while the installation moves to another server.\n\n## Rate limit\n\nEach key may make 600 reads (`GET`) and 300 writes (everything else) per minute, counted apart. A preview of a configuration counts as a read. Whoever runs the server can change both with `API_READS_PER_MINUTE` and `API_WRITES_PER_MINUTE`. Every response to a valid key carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`; a `429` also carries `Retry-After` in seconds. The limit refills steadily rather than all at once, so a script that waits as long as `Retry-After` says gets through.\n\nRequests without a valid key are counted by address: after 60 in a minute they get `429` instead of `401`. A valid key keeps working from that address.\n\n## Pagination\n\nLists that grow without bound (check results and incidents) are paginated with opaque cursors, newest first. A page holds `data` and the links to its neighbours: follow `next_page_url` until it is `null`. `per_page` sets the page size (1–200, 50 by default). New rows arriving while you page never shift or repeat rows. Lists that stay small (monitors, services, tags, groups, environments, status pages, announcements, notification channels, maintenance windows and backups) are plain arrays.\n\n## Query parameters\n\nAn invalid `per_page`, `open` or `range` falls back to its default instead of failing the request, so check the page's `per_page` if it matters. `since` and the filters of the lists are the exception: `since` is rejected with `422` when it is invalid, and a filter when it is empty, because silently ignoring them would return far more than asked for. Filters add up, and a list without any is complete.",
         "license": {
             "name": "MIT",
             "identifier": "MIT"
@@ -65,6 +65,10 @@
         {
             "name": "Push",
             "description": "How a push monitor's service reports in."
+        },
+        {
+            "name": "Configuration",
+            "description": "Everything a tool keeps, sent as one document. uppybase works out what differs, tells it or carries it out, and leaves the rest alone."
         },
         {
             "name": "Meta",
@@ -3715,6 +3719,190 @@
                 }
             }
         },
+        "/api/v1/apply/preview": {
+            "post": {
+                "operationId": "previewConfiguration",
+                "summary": "Preview a configuration",
+                "description": "Works out what applying the document would do, and changes nothing. A read key can do this too, and is not told whether a secret it sends is the stored one.",
+                "tags": ["Configuration"],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ApplyDocument"
+                            },
+                            "examples": {
+                                "monitors": {
+                                    "summary": "Two monitors, and pause what is no longer named",
+                                    "value": {
+                                        "version": 1,
+                                        "managed_by": {
+                                            "tool": "uppy",
+                                            "scope": "production"
+                                        },
+                                        "options": {
+                                            "prune": "pause"
+                                        },
+                                        "defaults": {
+                                            "monitors": {
+                                                "interval_seconds": 300,
+                                                "tags": ["client"]
+                                            }
+                                        },
+                                        "monitors": [
+                                            {
+                                                "key": "shop",
+                                                "name": "Shop",
+                                                "group": "Example",
+                                                "probe": {
+                                                    "type": "http",
+                                                    "url": "https://shop.example.com"
+                                                }
+                                            },
+                                            {
+                                                "key": "shop-backup",
+                                                "name": "Backup of the shop",
+                                                "interval_seconds": 86400,
+                                                "probe": {
+                                                    "type": "push",
+                                                    "grace_seconds": 3600
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "What applying it would do.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApplyResult"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/ApplyConflict"
+                    },
+                    "413": {
+                        "description": "The body is larger than 10 MB."
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ApplyInvalid"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/apply": {
+            "post": {
+                "operationId": "applyConfiguration",
+                "summary": "Apply a configuration",
+                "description": "Makes the installation match the document, all of it or nothing. Two that apply the same `managed_by` take turns.",
+                "tags": ["Configuration"],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ApplyDocument"
+                            },
+                            "examples": {
+                                "monitors": {
+                                    "summary": "Two monitors, and pause what is no longer named",
+                                    "value": {
+                                        "version": 1,
+                                        "managed_by": {
+                                            "tool": "uppy",
+                                            "scope": "production"
+                                        },
+                                        "options": {
+                                            "prune": "pause"
+                                        },
+                                        "defaults": {
+                                            "monitors": {
+                                                "interval_seconds": 300,
+                                                "tags": ["client"]
+                                            }
+                                        },
+                                        "monitors": [
+                                            {
+                                                "key": "shop",
+                                                "name": "Shop",
+                                                "group": "Example",
+                                                "probe": {
+                                                    "type": "http",
+                                                    "url": "https://shop.example.com"
+                                                }
+                                            },
+                                            {
+                                                "key": "shop-backup",
+                                                "name": "Backup of the shop",
+                                                "interval_seconds": 86400,
+                                                "probe": {
+                                                    "type": "push",
+                                                    "grace_seconds": 3600
+                                                }
+                                            }
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "What was done.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApplyResult"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/ApplyConflict"
+                    },
+                    "413": {
+                        "description": "The body is larger than 10 MB."
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ApplyInvalid"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
         "/api/v1/openapi.json": {
             "get": {
                 "tags": ["Meta"],
@@ -4920,6 +5108,34 @@
                     "application/json": {
                         "schema": {
                             "$ref": "#/components/schemas/KeyTaken"
+                        }
+                    }
+                }
+            },
+            "ApplyInvalid": {
+                "description": "The document is wrong, and nothing was done. `errors` has every problem at once.",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/ApplyInvalid"
+                        }
+                    }
+                }
+            },
+            "ApplyConflict": {
+                "description": "What is stored is in the way, and nothing was done. Only `apply_in_progress` is worth waiting for: the same configuration is being applied by someone else.",
+                "headers": {
+                    "Retry-After": {
+                        "description": "Seconds to wait, with `apply_in_progress`.",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                },
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/ApplyConflict"
                         }
                     }
                 }
@@ -8142,6 +8358,421 @@
                 "example": {
                     "message": "The key shop.production is already in use.",
                     "id": "0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d"
+                }
+            },
+            "ApplyDocument": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["version", "managed_by"],
+                "properties": {
+                    "version": {
+                        "type": "integer",
+                        "const": 1,
+                        "description": "The version of the document. What a left out field stands for never changes within a version."
+                    },
+                    "managed_by": {
+                        "$ref": "#/components/schemas/ManagedBy"
+                    },
+                    "options": {
+                        "$ref": "#/components/schemas/ApplyOptions"
+                    },
+                    "defaults": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "description": "Fields for every item of a kind that does not name them itself. A `null` in the item counts as naming it.",
+                        "properties": {
+                            "monitors": {
+                                "type": "object",
+                                "description": "Any field of a monitor except `key`, `adopt_id`, `name` and `probe`."
+                            }
+                        }
+                    },
+                    "monitors": {
+                        "type": "array",
+                        "maxItems": 5000,
+                        "items": {
+                            "$ref": "#/components/schemas/ApplyMonitor"
+                        },
+                        "description": "Every monitor this configuration keeps. Without this field its monitors are left alone; an empty list says that there are none."
+                    }
+                }
+            },
+            "ApplyOptions": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "prune": {
+                        "type": "string",
+                        "enum": ["none", "pause", "delete"],
+                        "default": "none",
+                        "description": "What to do with records of this `managed_by` that the document no longer names. One that something else still uses is not deleted. One that was paused this way is resumed when the document names it again."
+                    },
+                    "max_prunes": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 5000,
+                        "default": 20,
+                        "description": "Answers `409` and does nothing when there are more to pause or delete."
+                    },
+                    "allow_empty": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "notification_channels",
+                                "monitors",
+                                "services",
+                                "status_pages",
+                                "maintenance_windows"
+                            ]
+                        },
+                        "default": [],
+                        "description": "The kinds that may be left without any record. Without this, pruning with an empty list answers `409`."
+                    },
+                    "adopt": {
+                        "type": "string",
+                        "enum": ["none", "unmanaged", "any"],
+                        "default": "none",
+                        "description": "Whether to take over records that have no `managed_by`, or those of anyone."
+                    },
+                    "expect": {
+                        "type": ["string", "null"],
+                        "description": "The `fingerprint` of a preview. Answers `409` when applying would do something else by now, unless nothing is left to do."
+                    }
+                }
+            },
+            "ApplyMonitor": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["key", "name", "probe"],
+                "properties": {
+                    "key": {
+                        "$ref": "#/components/schemas/Key"
+                    },
+                    "adopt_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "The id of an existing monitor to give this key, for one that has none or another."
+                    },
+                    "name": {
+                        "type": "string",
+                        "maxLength": 255
+                    },
+                    "probe": {
+                        "$ref": "#/components/schemas/Probe",
+                        "description": "What to check. Unknown fields are refused. A secret that is left out is kept while the scheme, host, port and username stay the same; a `password` of `null` removes it. A preview also accepts `{\"$secret\": \"unknown\"}` for one."
+                    },
+                    "interval_seconds": {
+                        "type": "integer",
+                        "minimum": 20,
+                        "maximum": 2678400,
+                        "default": 60,
+                        "description": "At most a day, except for a push monitor."
+                    },
+                    "timeout_seconds": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 60,
+                        "default": 10,
+                        "description": "Shorter than the interval."
+                    },
+                    "retries": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10,
+                        "description": "2 when left out, and 0 for a push monitor."
+                    },
+                    "retry_interval_seconds": {
+                        "type": ["integer", "null"],
+                        "minimum": 10,
+                        "maximum": 3600,
+                        "description": "`null` waits the normal interval. When both this and `retries` are left out it is 15, except for a push monitor."
+                    },
+                    "reminder_minutes": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "maximum": 10080
+                    },
+                    "degraded_after_ms": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "maximum": 60000
+                    },
+                    "certificate_warning_days": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "maximum": 365
+                    },
+                    "inverted": {
+                        "type": "boolean",
+                        "default": false
+                    },
+                    "tags": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "items": {
+                            "type": "string",
+                            "maxLength": 32
+                        },
+                        "default": [],
+                        "description": "By name, whatever the case. New ones are created."
+                    },
+                    "group": {
+                        "type": ["string", "null"],
+                        "maxLength": 64,
+                        "description": "By name, like tags."
+                    },
+                    "environment": {
+                        "type": ["string", "null"],
+                        "maxLength": 32,
+                        "description": "By name, like tags."
+                    },
+                    "alert_all_channels": {
+                        "type": "boolean",
+                        "description": "Alerts every channel, which is the default. Not together with `notification_channels`."
+                    },
+                    "notification_channels": {
+                        "type": "array",
+                        "maxItems": 100,
+                        "items": {
+                            "$ref": "#/components/schemas/Key"
+                        },
+                        "description": "The keys of the channels to alert, and no others. An empty list alerts nobody."
+                    },
+                    "paused": {
+                        "type": "boolean",
+                        "description": "Kept as it is when left out."
+                    }
+                }
+            },
+            "ApplyKind": {
+                "type": "string",
+                "description": "More kinds and actions can be added.",
+                "enum": ["notification_channel", "monitor", "service", "status_page", "maintenance_window"]
+            },
+            "ApplyChange": {
+                "type": "object",
+                "required": ["field"],
+                "properties": {
+                    "field": {
+                        "type": "string",
+                        "examples": ["interval_seconds", "probe.url"]
+                    },
+                    "from": {
+                        "description": "What is stored. `null` for a new record."
+                    },
+                    "to": {
+                        "description": "What the document says."
+                    },
+                    "secret": {
+                        "type": "boolean",
+                        "const": true,
+                        "description": "In place of `from` and `to` for a secret, which is never shown."
+                    }
+                }
+            },
+            "ApplyItem": {
+                "type": "object",
+                "required": ["kind", "key", "id", "name", "action", "changes", "secrets_not_compared"],
+                "properties": {
+                    "kind": {
+                        "$ref": "#/components/schemas/ApplyKind"
+                    },
+                    "key": {
+                        "type": ["string", "null"]
+                    },
+                    "id": {
+                        "type": ["string", "null"],
+                        "format": "uuid",
+                        "description": "`null` in a preview for what is still to be created."
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "action": {
+                        "type": "string",
+                        "enum": [
+                            "create",
+                            "update",
+                            "pause",
+                            "delete",
+                            "orphaned",
+                            "keep",
+                            "pruned_before",
+                            "unchanged"
+                        ],
+                        "description": "`orphaned` is no longer named and left alone, `keep` would be deleted but is still used, and `pruned_before` was paused by an earlier run."
+                    },
+                    "reason": {
+                        "type": "string",
+                        "enum": ["still_used"],
+                        "description": "Why it is kept."
+                    },
+                    "changes": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ApplyChange"
+                        }
+                    },
+                    "secrets_not_compared": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "The secrets that may differ from what is stored. A read key is not told whether they do."
+                    }
+                }
+            },
+            "ApplyResult": {
+                "type": "object",
+                "required": ["version", "applied", "changed", "fingerprint", "summary", "items", "warnings"],
+                "properties": {
+                    "version": {
+                        "type": "integer",
+                        "const": 1
+                    },
+                    "applied": {
+                        "type": "boolean",
+                        "description": "`false` for a preview."
+                    },
+                    "changed": {
+                        "type": "boolean",
+                        "description": "Whether anything was written, or would be."
+                    },
+                    "fingerprint": {
+                        "type": "string",
+                        "description": "Stands for this plan. Send it as `options.expect` to do only this."
+                    },
+                    "summary": {
+                        "type": "object",
+                        "required": ["create", "update", "unchanged", "prune", "orphaned"],
+                        "properties": {
+                            "create": {
+                                "type": "integer"
+                            },
+                            "update": {
+                                "type": "integer"
+                            },
+                            "unchanged": {
+                                "type": "integer"
+                            },
+                            "prune": {
+                                "type": "integer"
+                            },
+                            "orphaned": {
+                                "type": "integer"
+                            }
+                        }
+                    },
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ApplyItem"
+                        },
+                        "description": "Everything that is not plainly unchanged, by kind and key."
+                    },
+                    "warnings": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "required": ["code", "message"],
+                            "properties": {
+                                "code": {
+                                    "type": "string",
+                                    "enum": ["still_used", "secrets_not_compared"]
+                                },
+                                "kind": {
+                                    "$ref": "#/components/schemas/ApplyKind"
+                                },
+                                "key": {
+                                    "type": "string"
+                                },
+                                "message": {
+                                    "type": "string"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "ApplyProblem": {
+                "type": "object",
+                "required": ["path", "message"],
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "examples": ["monitors[3].probe.url"]
+                    },
+                    "kind": {
+                        "$ref": "#/components/schemas/ApplyKind"
+                    },
+                    "key": {
+                        "type": "string"
+                    },
+                    "code": {
+                        "type": "string"
+                    },
+                    "message": {
+                        "type": "string"
+                    }
+                }
+            },
+            "ApplyInvalid": {
+                "type": "object",
+                "required": ["message", "code"],
+                "properties": {
+                    "message": {
+                        "type": "string"
+                    },
+                    "code": {
+                        "type": "string",
+                        "enum": ["invalid_document", "unsupported_version", "too_large", "secret_unknown"]
+                    },
+                    "errors": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ApplyProblem"
+                        }
+                    },
+                    "supported": {
+                        "type": "array",
+                        "items": {
+                            "type": "integer"
+                        },
+                        "description": "The versions this server knows, with `unsupported_version`."
+                    }
+                }
+            },
+            "ApplyConflict": {
+                "type": "object",
+                "required": ["message", "code"],
+                "properties": {
+                    "message": {
+                        "type": "string"
+                    },
+                    "code": {
+                        "type": "string",
+                        "enum": [
+                            "apply_in_progress",
+                            "plan_changed",
+                            "owned_by_other",
+                            "adopt_conflict",
+                            "key_taken",
+                            "too_many_prunes",
+                            "empty_kind",
+                            "conflict"
+                        ]
+                    },
+                    "errors": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/ApplyProblem"
+                        }
+                    },
+                    "fingerprint": {
+                        "type": "string",
+                        "description": "Of the plan as it is now, with `plan_changed`."
+                    }
                 }
             }
         }

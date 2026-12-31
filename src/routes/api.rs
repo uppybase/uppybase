@@ -1,14 +1,15 @@
 use laravel::auth::Authenticate;
-use laravel::http::middleware::Throttle;
+use laravel::http::middleware::{LimitBody, Throttle, Timeout};
 use laravel::prelude::*;
 use serde_json::json;
 
 use crate::http::guards::ApiKeys;
 use crate::http::handlers::api::{
-    announcements, backups, by_key, check_results, environments, groups, incident_resolutions, incident_updates,
-    incidents, maintenance_completions, maintenance_extensions, maintenance_previews, maintenance_renewals,
-    maintenance_windows, monitor_incidents, monitor_pauses, monitor_uptime, monitors, notification_channel_tests,
-    notification_channels, openapi, service_incidents, service_mutes, service_pauses, services, status_pages, tags,
+    announcements, applies, apply_previews, backups, by_key, check_results, environments, groups, incident_resolutions,
+    incident_updates, incidents, maintenance_completions, maintenance_extensions, maintenance_previews,
+    maintenance_renewals, maintenance_windows, monitor_incidents, monitor_pauses, monitor_uptime, monitors,
+    notification_channel_tests, notification_channels, openapi, service_incidents, service_mutes, service_pauses,
+    services, status_pages, tags,
 };
 use crate::http::handlers::{
     heartbeat_exits, heartbeat_failures, heartbeat_starts, heartbeats, move_link, takeover_progress,
@@ -98,6 +99,10 @@ pub fn routes(route: &mut Router) {
                 notification_channels::show,
             );
             route.get("/maintenance-windows", maintenance_windows::index);
+            route
+                .post("/apply/preview", apply_previews::store)
+                .middleware(LimitBody::megabytes(10))
+                .middleware(Timeout::after(2.minutes()));
 
             // All that a key that may only do maintenance can reach. Of the windows it sees only those it made...
             route.without_middleware::<refuse_maintenance_keys>().group(|route| {
@@ -131,6 +136,10 @@ pub fn routes(route: &mut Router) {
             route.middleware(require_write_access).group(|route| {
                 route.get("/backups", backups::index);
                 route.post("/backups", backups::store);
+                route
+                    .post("/apply", applies::store)
+                    .middleware(LimitBody::megabytes(10))
+                    .middleware(Timeout::after(2.minutes()));
                 route.post("/monitors", monitors::store);
                 route.put("/monitors/by-key/{key}", by_key::monitors::update);
                 route.put("/monitors/{monitor}", monitors::update);

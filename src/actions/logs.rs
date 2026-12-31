@@ -132,6 +132,7 @@ events! {
     EnvironmentCreated => "environment.created", Change, Info;
     EnvironmentUpdated => "environment.updated", Change, Info;
     EnvironmentDeleted => "environment.deleted", Change, Warning;
+    ConfigurationApplied => "configuration.applied", Change, Info;
     StatusPageCreated => "status_page.created", Change, Info;
     StatusPageUpdated => "status_page.updated", Change, Info;
     StatusPageDeleted => "status_page.deleted", Change, Warning;

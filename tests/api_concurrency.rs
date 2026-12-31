@@ -4,9 +4,11 @@
 use std::collections::BTreeSet;
 
 use app::actions::group_holdings::Holdings;
+use app::actions::probes::Outcome;
 use app::actions::{identity, maintenance, monitors, names, offboarding};
 use app::models::{
-    ApiKey, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Tag, User,
+    ApiKey, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus, NotificationChannel,
+    Tag, User,
 };
 use laravel::config::database::Source;
 use laravel::db::{self, AssertSqlSafe};
@@ -507,6 +509,183 @@ async fn finishing_maintenance_takes_the_monitors_before_the_window(_app: Applic
         let (finished, ()) = task::try_join!(finish, change)?;
 
         assert!(!finished.is_unchanged());
+
+        Ok(())
+    })
+    .await
+}
+
+fn configuration(monitors: Value) -> Value {
+    json!({ "version": 1, "managed_by": { "tool": "uppy" }, "monitors": monitors })
+}
+
+fn shop(seconds: i32) -> Value {
+    json!({
+        "key": "shop",
+        "name": "Shop",
+        "interval_seconds": seconds,
+        "group": "Shops",
+        "tags": ["web"],
+        "probe": { "type": "ping", "host": "example.com" },
+    })
+}
+
+#[laravel::test]
+async fn a_configuration_that_is_applied_twice_at_once_is_carried_out_once(_app: Application) -> laravel::Result<()> {
+    on_a_database_of_its_own("apply_twice", async |app| {
+        let token = token().await?;
+        let answers = task::map(0..AT_ONCE, AT_ONCE, async |_| {
+            let answer = app
+                .post("/api/v1/apply")
+                .token(&token)
+                .json(configuration(json!([shop(60)])))
+                .await;
+
+            Ok::<_, laravel::Error>(answer.assert_ok().json()["changed"] == true)
+        })
+        .await?;
+
+        assert_eq!(answers.iter().filter(|changed| **changed).count(), 1);
+        assert_eq!(Monitor::query().count().await?, 1);
+
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn configurations_that_name_the_same_new_labels_make_them_once(_app: Application) -> laravel::Result<()> {
+    on_a_database_of_its_own("apply_scopes", async |app| {
+        let token = token().await?;
+        task::map(0..AT_ONCE, AT_ONCE, async |index| {
+            let mut monitor = shop(60);
+            monitor["key"] = json!(format!("shop-{index}"));
+            let mut document = configuration(json!([monitor]));
+            document["managed_by"]["scope"] = json!(format!("scope-{index}"));
+            app.post("/api/v1/apply").token(&token).json(document).await.assert_ok();
+
+            Ok::<_, laravel::Error>(())
+        })
+        .await?;
+
+        assert_eq!(Monitor::query().count().await?, AT_ONCE as u64);
+        assert_eq!(MonitorGroup::query().count().await?, 1);
+        assert_eq!(Tag::query().count().await?, 1);
+
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn applying_a_configuration_waits_for_a_check_and_keeps_what_it_found(_app: Application) -> laravel::Result<()> {
+    on_a_database_of_its_own("apply_check", async |app| {
+        let token = token().await?;
+        let apply = async |seconds: i32| {
+            let document = configuration(json!([shop(seconds)]));
+            app.post("/api/v1/apply").token(&token).json(document).await
+        };
+        apply(60).await.assert_ok();
+        let monitor = Monitor::query().first_or_fail().await?;
+
+        let check = db::transaction(async |_| {
+            monitors::record(monitor.clone(), Outcome::up(Some(12), None)).await?;
+            someone_waits().await
+        });
+        let change = async {
+            a_moment().await;
+            Ok(apply(300).await)
+        };
+        let ((), answer) = task::try_join!(check, change)?;
+
+        assert_eq!(answer.assert_ok().json()["changed"], true);
+        let monitor = Monitor::find_or_fail(monitor.id).await?;
+        assert_eq!((monitor.status, monitor.interval_seconds), (MonitorStatus::Up, 300));
+
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn applying_compares_again_with_what_someone_just_saved(_app: Application) -> laravel::Result<()> {
+    on_a_database_of_its_own("apply_save", async |app| {
+        let token = token().await?;
+        let apply = async |seconds: i32| {
+            let document = configuration(json!([shop(seconds)]));
+            app.post("/api/v1/apply").token(&token).json(document).await
+        };
+        apply(60).await.assert_ok();
+        let monitor = Monitor::query().first_or_fail().await?;
+
+        // By the time it gets its turn there is nothing left to change...
+        let save = db::transaction(async |_| {
+            update!(Monitor::query().filter(Monitor::id.eq(monitor.id)) { interval_seconds: 300 }).await?;
+            someone_waits().await
+        });
+        let change = async {
+            a_moment().await;
+            Ok(apply(300).await)
+        };
+        let ((), answer) = task::try_join!(save, change)?;
+
+        assert_eq!(answer.assert_ok().json()["changed"], false);
+
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn a_key_that_is_lost_halfway_undoes_the_whole_configuration(_app: Application) -> laravel::Result<()> {
+    on_a_database_of_its_own("apply_key_race", async |app| {
+        let token = token().await?;
+        let mut other = shop(60);
+        other["key"] = json!("another");
+        let apply = async {
+            a_moment().await;
+            let document = configuration(json!([other, shop(60)]));
+            Ok(app.post("/api/v1/apply").token(&token).json(document).await)
+        };
+        let take = db::transaction(async |_| {
+            create!(Monitor::factory() { key: "shop" }).await?;
+            someone_waits().await
+        });
+        let (answer, ()) = task::try_join!(apply, take)?;
+
+        answer.assert_status(409).assert_json_path("code", "key_taken");
+        assert_eq!(Monitor::query().count().await?, 1);
+        assert_eq!(MonitorGroup::query().count().await?, 0);
+        assert_eq!(LogEntry::query().count().await?, 0);
+
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn a_configuration_that_stays_busy_can_be_tried_again_later(_app: Application) -> laravel::Result<()> {
+    on_a_database_of_its_own("apply_busy", async |app| {
+        let token = token().await?;
+        let other = db::transaction(async |_| {
+            db::query!("SELECT pg_advisory_xact_lock(hashtextextended('apply:uppy/', 0))::text")
+                .select()
+                .await?;
+            task::sleep(6.seconds()).await;
+
+            Ok(())
+        });
+        let apply = async {
+            a_moment().await;
+            let document = configuration(json!([shop(60)]));
+            Ok(app.post("/api/v1/apply").token(&token).json(document).await)
+        };
+        let (answer, ()) = task::try_join!(apply, other)?;
+
+        answer
+            .assert_status(409)
+            .assert_json_path("code", "apply_in_progress")
+            .assert_header("Retry-After", "5");
 
         Ok(())
     })

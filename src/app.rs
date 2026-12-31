@@ -4,6 +4,7 @@ use laravel::prelude::*;
 use laravel::{Application, inertia, model};
 use serde_json::json;
 
+use crate::actions::configuration::Refusal;
 use crate::actions::identity::KeyTaken;
 use crate::actions::{alert_worker, engine};
 use crate::config::proxies::Proxies;
@@ -76,6 +77,8 @@ pub fn configure() -> ApplicationBuilder {
 
                 Some((status, Json(answer)).into_response())
             });
+
+            errors.render(|error: &Refusal, _request, _status| Some(error.response()));
 
             // A wrong method is refused before any route matches, so an API client would otherwise get an HTML page.
             // Custom status page domains keep their plain 404s, which say nothing about what the app serves...

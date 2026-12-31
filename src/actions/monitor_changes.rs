@@ -11,7 +11,8 @@ use crate::actions::monitors::MonitorSettings;
 use crate::actions::names::Directory;
 use crate::actions::tags::TagChoice;
 use crate::models::{
-    HttpAuth, HttpHeader, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Probe, Tag, TagColor,
+    HttpAuth, HttpHeader, HttpProbe, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Probe, PushProbe,
+    Tag, TagColor,
 };
 
 /// A field that differs. Of a secret it says no more than that.
@@ -144,7 +145,7 @@ impl Known {
     }
 
     /// What a configuration calls the channel.
-    fn channel(&self, id: Uuid) -> String {
+    pub fn channel(&self, id: Uuid) -> String {
         self.channels
             .get(&id)
             .and_then(|channel| channel.key.clone())
@@ -308,6 +309,22 @@ pub fn compare_probes(before: &Probe, after: &Probe) -> laravel::Result<Vec<Chan
     changes.extend(changed_secrets(before, after).into_iter().map(Change::secret));
 
     Ok(changes)
+}
+
+/// The parts of a probe that a new monitor does not have by itself.
+pub fn describe_probe(probe: &Probe) -> laravel::Result<Vec<Change>> {
+    let defaults = match probe {
+        Probe::Http(_) => shown(&Probe::Http(HttpProbe::default()))?,
+        _ => Map::new(),
+    };
+    let secrets = changed_secrets(&Probe::Push(PushProbe::default()), probe);
+
+    Ok(shown(probe)?
+        .into_iter()
+        .filter(|(name, value)| name == "type" || (!value.is_null() && defaults.get(name) != Some(value)))
+        .map(|(name, value)| Change::new(format!("probe.{name}"), Value::Null, value))
+        .chain(secrets.into_iter().map(Change::secret))
+        .collect())
 }
 
 fn shown(probe: &Probe) -> laravel::Result<Map<String, Value>> {

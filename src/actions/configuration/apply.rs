@@ -1,0 +1,175 @@
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
+
+use laravel::prelude::*;
+use laravel::str::Uuid;
+use laravel::{db, task};
+use serde_json::Value;
+
+use super::document::Document;
+use super::fields::Problems;
+use super::monitors::Purpose;
+use super::plan::Plan;
+use super::snapshot::Snapshot;
+use super::write;
+use super::{Answer, Refusal};
+use crate::actions::identity;
+use crate::actions::logs::{self, Event};
+use crate::models::{ManagedBy, Monitor};
+
+/// How long to wait for someone else who applies the same configuration.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// Works out what applying the document would do. A key that may only read is told of no difference in a secret, as it
+/// could find the secret by guessing.
+pub async fn preview(sent: &[u8], may_compare_secrets: bool) -> laravel::Result<Answer> {
+    let purpose = match may_compare_secrets {
+        true => Purpose::Preview,
+        false => Purpose::PreviewBlind,
+    };
+    let document = read(sent, purpose).await?;
+    let plan = plan(&document, purpose).await?;
+    let fingerprint = plan.fingerprint()?;
+
+    Ok(Answer::new(plan, fingerprint, false))
+}
+
+/// Makes the installation as the document says, all of it or nothing.
+pub async fn apply(sent: &[u8]) -> laravel::Result<Answer> {
+    let document = read(sent, Purpose::Apply).await?;
+    let applied = db::transaction_with_attempts(2, async |_| Box::pin(carry_out(&document)).await).await;
+
+    applied.map_err(|error| {
+        if db::is_unique_violation(&error) {
+            let message =
+                "Something else took a key of this document while it was applied. Nothing was changed; try again.";
+
+            return Refusal::conflict("key_taken", message).into();
+        }
+        if db::is_foreign_key_violation(&error) {
+            let message =
+                "Something this document refers to was deleted while it was applied. Nothing was changed; try again.";
+
+            return Refusal::conflict("conflict", message).into();
+        }
+
+        error
+    })
+}
+
+/// Reads the document and says all that is wrong with it, also what shows only next to what is stored.
+async fn read(sent: &[u8], purpose: Purpose) -> laravel::Result<Document> {
+    let Ok(sent) = serde_json::from_slice::<Value>(sent) else {
+        return Err(Refusal::not_json().into());
+    };
+    let problems = Problems::default();
+    let document = match Document::read(&sent, &problems) {
+        Ok(document) => document,
+        Err(why) => return Err(Refusal::unreadable(&why, problems.into_inner()).into()),
+    };
+
+    if problems.is_empty() {
+        return Ok(document);
+    }
+
+    let snapshot = Snapshot::load(&document).await?;
+    Plan::make(&document, &snapshot, purpose, &problems, &mut Vec::new())?;
+
+    Err(Refusal::invalid(problems.into_inner()).into())
+}
+
+async fn plan(document: &Document, purpose: Purpose) -> laravel::Result<Plan> {
+    let snapshot = Box::pin(Snapshot::load(document)).await?;
+    let (problems, mut conflicts) = (Problems::default(), Vec::new());
+    let plan = Plan::make(document, &snapshot, purpose, &problems, &mut conflicts)?;
+
+    if !problems.is_empty() {
+        return Err(Refusal::invalid(problems.into_inner()).into());
+    }
+    if !conflicts.is_empty() {
+        return Err(Refusal::in_the_way(conflicts).into());
+    }
+
+    Ok(plan)
+}
+
+async fn carry_out(document: &Document) -> laravel::Result<Answer> {
+    wait_for_others(&document.managed_by).await?;
+
+    let mut plan = Box::pin(held(document)).await?;
+    let fingerprint = plan.fingerprint()?;
+
+    if !plan.has_work() {
+        // Whoever lost the answer sends the same again, with the fingerprint of what is done by now...
+        return Ok(Answer::new(plan, fingerprint, true));
+    }
+    if document
+        .options
+        .expect
+        .as_ref()
+        .is_some_and(|expected| *expected != fingerprint)
+    {
+        return Err(Refusal::plan_changed(fingerprint).into());
+    }
+
+    Box::pin(write::monitors(&mut plan)).await?;
+
+    let summary = plan.summary();
+    logs::record(Event::ConfigurationApplied)
+        .with("tool", &document.managed_by.tool)
+        .with("scope", &document.managed_by.scope)
+        .with("created", summary.create)
+        .with("updated", summary.update)
+        .with("pruned", summary.prune)
+        .with("count", summary.create + summary.update + summary.prune)
+        .await?;
+
+    Ok(Answer::new(plan, fingerprint, true))
+}
+
+/// Only one at a time applies a configuration, until this transaction ends.
+async fn wait_for_others(managed_by: &ManagedBy) -> laravel::Result<()> {
+    let name = format!(
+        "apply:{}/{}",
+        managed_by.tool,
+        managed_by.scope.as_deref().unwrap_or_default()
+    );
+    let started_at = Instant::now();
+
+    loop {
+        let is_ours = db::query!("SELECT pg_try_advisory_xact_lock(hashtextextended({name}, 0))")
+            .scalar::<bool>()
+            .await?;
+
+        if is_ours == Some(true) {
+            return Ok(());
+        }
+        if started_at.elapsed() >= PATIENCE {
+            return Err(Refusal::busy().into());
+        }
+
+        task::sleep(100.milliseconds()).await;
+    }
+}
+
+/// The plan, once nobody else can change what it changes. Someone may have just before that, so it is made anew until it
+/// is about nothing that is not held.
+async fn held(document: &Document) -> laravel::Result<Plan> {
+    let mut held: HashSet<Uuid> = HashSet::new();
+    let mut held_alone: HashSet<Uuid> = HashSet::new();
+
+    loop {
+        let plan = Box::pin(plan(document, Purpose::Apply)).await?;
+        let changed = plan.monitors.ids();
+        let deleted: HashSet<Uuid> = plan.monitors.delete.iter().map(|monitor| monitor.id).collect();
+
+        if changed.is_subset(&held) && deleted.is_subset(&held_alone) {
+            return Ok(plan);
+        }
+
+        identity::hold_all::<Monitor>(&changed.iter().copied().collect::<Vec<Uuid>>()).await?;
+        identity::hold_all_alone::<Monitor>(&deleted.iter().copied().collect::<Vec<Uuid>>()).await?;
+        held.extend(changed);
+        held_alone.extend(deleted);
+    }
+}

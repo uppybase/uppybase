@@ -16,6 +16,18 @@ pub struct ManagedBy {
     pub scope: Option<String>,
 }
 
+impl ManagedBy {
+    /// Matches what exactly this configuration keeps, and not what others of the same tool do.
+    pub fn keeps<M: Model>(&self, column: Column<M, Option<ManagedBy>>) -> Condition {
+        let tool = column.path("tool").eq(&self.tool);
+
+        match &self.scope {
+            Some(scope) => tool & column.path("scope").eq(scope),
+            None => tool & column.path("scope").is_null(),
+        }
+    }
+}
+
 /// A tool, and which of its configurations when only that one is meant.
 pub struct ManagedByFilter {
     tool: String,

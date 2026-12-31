@@ -510,6 +510,17 @@ pub async fn pause(ids: &[Uuid]) -> laravel::Result<()> {
     .await
 }
 
+/// Stops the checks of monitors that a configuration no longer names, and remembers that this is why.
+pub async fn prune(ids: &[Uuid]) -> laravel::Result<()> {
+    update!(Monitor::query().filter(Monitor::id.is_in(ids) & Monitor::paused.eq(false)) {
+        paused: true,
+        pruned_at: laravel::now(),
+    })
+    .await?;
+
+    Ok(())
+}
+
 /// Resumes the paused monitors among these and says how many that were. They are checked right away, except that a
 /// push monitor gets its full time to report in: nobody listened while it was paused.
 pub async fn resume(ids: &[Uuid]) -> laravel::Result<u64> {

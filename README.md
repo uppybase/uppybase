@@ -399,6 +399,26 @@ Services, status pages, notification channels and maintenance windows work the s
 
 The API never returns secrets, and keeps the stored ones when a request leaves them out. They do stay with the server they were given for: when the scheme, host or port of a monitor's URL changes, send its header values, password or token again, or the API answers `422`. Earlier versions passed them on to the new address.
 
+#### Many monitors at once
+
+`POST /api/v1/apply` takes every monitor a script keeps in one document, up to 5000, and changes what differs: all of it or nothing. Send the same document to `/api/v1/apply/preview` to see what that would do first, for which a read key is enough.
+
+```bash
+curl https://uptime.example.com/api/v1/apply/preview \
+  -H "Authorization: Bearer $UPPY_TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "version": 1,
+    "managed_by": {"tool": "deploy-script", "scope": "production"},
+    "defaults": {"monitors": {"interval_seconds": 300}},
+    "monitors": [
+      {"key": "shop", "name": "Shop", "probe": {"type": "http", "url": "https://shop.example.com"}},
+      {"key": "office", "name": "Office", "probe": {"type": "ping", "host": "office.example.com"}}
+    ]
+  }'
+```
+
+A document is about the records with its `managed_by` and leaves others alone. What it no longer names stays, and is mentioned in the answer; with `"options": {"prune": "pause"}` it is paused, and with `"delete"` it is deleted. What a monitor leaves out goes back to the default, except for its secrets and whether it is paused.
+
 #### Maintenance around a deploy
 
 A deploy can silence the monitors it touches without knowing their ids, and without leaving them silenced when it breaks off. Give the machine that deploys a key with **Maintenance** access: it can start, renew and finish its own maintenance and nothing else.
