@@ -510,6 +510,13 @@ impl Planner<'_> {
                     switched: to,
                 });
             }
+            // It went while the rest was read, so the next try makes it...
+            (None, Target::Stored(_)) => {
+                let message = "This record was deleted while it was compared. Try again.";
+                self.conflicts.push(head.problem("key", Some("conflict"), message));
+
+                return;
+            }
             _ => {
                 plan.unchanged += 1;
 

@@ -9396,7 +9396,7 @@
                                 "code": {
                                     "type": "string",
                                     "enum": ["secret_left_out", "no_key", "pruned", "incomplete", "ambiguous_role"],
-                                    "description": "`secret_left_out`: applying the document keeps the stored secret. `no_key`: something it refers to has no key and is not exported, so the reference is left out. `pruned`: left out, as it was switched off for being gone from its configuration. `incomplete`: something it needs was deleted. `ambiguous_role`: a status page shows a role that its kind and name do not tell apart."
+                                    "description": "`secret_left_out`: applying the document keeps the stored secret. `no_key`: something it refers to has no key and is not exported, so the reference is left out. `pruned`: left out, as it was switched off for being gone from its configuration. `incomplete`: something it needs was deleted, or a role names fewer monitors than it asks to be up. `ambiguous_role`: a status page shows a role that its kind and name do not tell apart."
                                 },
                                 "message": {
                                     "type": "string"

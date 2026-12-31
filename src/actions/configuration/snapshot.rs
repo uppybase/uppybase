@@ -386,7 +386,8 @@ fn window_record(window: &MaintenanceWindow) -> Record {
 impl Uses {
     async fn load(windows: &[MaintenanceWindow]) -> laravel::Result<Self> {
         let mut pairs: Vec<(Uuid, Uuid)> = db::query!(
-            "SELECT monitor_id, notification_channel_id FROM monitor_notification_channel
+            "SELECT monitor_id, notification_channel_id
+                FROM monitor_notification_channel JOIN monitors ON monitors.id = monitor_id WHERE NOT deleting
             UNION ALL SELECT id, backup_channel_id FROM notification_channels WHERE backup_channel_id IS NOT NULL
             UNION ALL SELECT role.service_id, member.monitor_id
                 FROM service_role_members member JOIN service_roles role ON role.id = member.service_role_id

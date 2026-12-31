@@ -11,6 +11,19 @@ use laravel::testing::prelude::*;
 use serde_json::Value;
 use support::{Client, PREVIEW, actions, changes, document, ours, paths, ping};
 
+#[laravel::test]
+async fn a_monitor_that_waits_to_be_deleted_does_not_keep_its_channel(app: Application) -> laravel::Result<()> {
+    let client = Client::new(&app).await?;
+    client.apply(&channels(json!([mail("a"), mail("b")]))).await;
+    let doomed = create!(Monitor::factory() { alert_all_channels: false, paused: true, deleting: true }).await?;
+    doomed.notification_channels().attach([channel("b").await?.id]).await?;
+
+    let applied = client.settle(&pruning(channels(json!([mail("a")])), "delete")).await;
+    assert_eq!(actions(&applied), [("b", "delete")]);
+
+    Ok(())
+}
+
 async fn channel(key: &str) -> laravel::Result<NotificationChannel> {
     NotificationChannel::query()
         .filter(NotificationChannel::key.eq(key))
