@@ -4,6 +4,7 @@ use laravel::prelude::*;
 use laravel::{Application, inertia, model};
 use serde_json::json;
 
+use crate::actions::configuration::Refusal;
 use crate::actions::identity::KeyTaken;
 use crate::actions::{alert_worker, engine};
 use crate::config::proxies::Proxies;
@@ -75,6 +76,16 @@ pub fn configure() -> ApplicationBuilder {
                 let answer = json!({ "message": error.to_string(), "id": error.id });
 
                 Some((status, Json(answer)).into_response())
+            });
+
+            errors.render(|error: &Refusal, _request, _status| Some(error.response()));
+
+            // Clients go by the codes of these, also when the body never got as far as a handler...
+            errors.respond(|response, _error, request| {
+                let applies = ["/api/v1/apply", "/api/v1/apply/preview"].contains(&request.path());
+                let refusal = Refusal::of_status(response.status()).filter(|_| applies);
+
+                refusal.map_or(response, |refusal| refusal.response())
             });
 
             // A wrong method is refused before any route matches, so an API client would otherwise get an HTML page.

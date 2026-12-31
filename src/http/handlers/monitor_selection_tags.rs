@@ -28,7 +28,7 @@ pub async fn store(Valid(addition): Valid<TagAddition>) -> laravel::Result<Redir
     let name = addition.tag.name.clone();
     let outcome = db::transaction(async |_| {
         let monitors = addition.selection.hold().await?;
-        let Some(tag_id) = tags::resolve(vec![addition.tag]).await?.ids.first().copied() else {
+        let Some(tag_id) = tags::resolve(vec![addition.tag]).await?.first().copied() else {
             invalid!("tag.name" => "The name field is required.");
         };
         let outcome = monitor_selections::add_tag(monitors, tag_id).await?;

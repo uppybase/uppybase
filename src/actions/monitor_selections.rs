@@ -128,9 +128,10 @@ pub fn names(monitors: &[Monitor]) -> Vec<&str> {
 }
 
 pub async fn pause(monitors: Vec<Monitor>) -> laravel::Result<Outcome> {
+    let everyone = ids(&monitors);
     let outcome = Outcome::sort(monitors, |monitor| Ok(!monitor.paused));
 
-    update!(Monitor::query().filter(Monitor::id.is_in(ids(&outcome.changed))) { paused: true }).await?;
+    monitors::pause(&everyone).await?;
 
     Ok(outcome)
 }
@@ -377,6 +378,7 @@ pub async fn delete(monitors: &[Monitor]) -> laravel::Result<bool> {
 
     update!(Monitor::query().filter(Monitor::id.is_in(ids(monitors))) {
         paused: true,
+        pruned_at: None,
         deleting: true,
         key: None,
         managed_by: None,
@@ -389,6 +391,23 @@ pub async fn delete(monitors: &[Monitor]) -> laravel::Result<bool> {
     .await?;
 
     Ok(false)
+}
+
+/// Takes the monitors out of everything that names them, as deleting them would. For those that are to be deleted by the
+/// worker and may not be found anywhere until then.
+pub async fn take_out(monitors: &[Monitor]) -> laravel::Result<()> {
+    for table in [
+        "service_role_members",
+        "monitor_status_page",
+        "maintenance_window_monitor",
+    ] {
+        db::table(table)
+            .filter(db::col("monitor_id").is_in(ids(monitors)))
+            .delete()
+            .await?;
+    }
+
+    Ok(())
 }
 
 /// Deletes a few of the marked monitors at a time until this much time has passed, and gives back which are left. One
@@ -415,7 +434,8 @@ pub async fn delete_for(monitor_ids: Vec<Uuid>, limit: Duration) -> laravel::Res
     Ok(left)
 }
 
-async fn delete_together(ids: &[Uuid]) -> laravel::Result<()> {
+/// Deletes the monitors now, however many there are.
+pub async fn delete_together(ids: &[Uuid]) -> laravel::Result<()> {
     Monitor::query().filter(Monitor::id.is_in(ids)).delete().await?;
 
     flows::stop_runs_about_any(ids).await

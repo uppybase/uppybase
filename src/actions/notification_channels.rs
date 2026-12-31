@@ -3,8 +3,11 @@ use laravel::model::{create, update};
 use laravel::str::Uuid;
 use laravel::validation::invalid;
 
-use crate::actions::identity::{self, Identity, Saved, differing, differing_parts};
-use crate::models::{ChannelConfig, ChannelKind, NotificationChannel, RateLimit};
+use serde_json::{Value, json};
+
+use crate::actions::changes::{self, Change};
+use crate::actions::identity::{self, Identity, Saved};
+use crate::models::{ChannelConfig, ChannelKind, ManagedBy, NotificationChannel, RateLimit};
 
 /// Everything a person or API client chooses about a channel.
 pub struct ChannelSettings {
@@ -26,14 +29,14 @@ pub struct ChannelSettings {
 }
 
 /// What a new channel is limited to unless told otherwise: 30 alerts per 10 minutes, 3 attempts each.
-const STANDARD_LIMIT: RateLimit = RateLimit {
+pub const STANDARD_LIMIT: RateLimit = RateLimit {
     count: 30,
     window_seconds: 600,
 };
-const STANDARD_ATTEMPTS: i16 = 3;
+pub const STANDARD_ATTEMPTS: i16 = 3;
 
 /// The server a topic is on when none is given.
-const NTFY: &str = "https://ntfy.sh";
+pub const NTFY: &str = "https://ntfy.sh";
 
 /// Where a channel delivers. Which fields count depends on the channel's kind.
 #[derive(Default)]
@@ -60,50 +63,43 @@ pub struct Destination {
 }
 
 pub async fn create(settings: ChannelSettings) -> laravel::Result<NotificationChannel> {
-    db::transaction(async |_| {
+    let key = settings.identity.asked();
+    let created = db::transaction(async |_| {
         settings.identity.claim::<NotificationChannel>(None).await?;
 
         Box::pin(insert(settings)).await
     })
-    .await
+    .await;
+
+    identity::or_taken::<NotificationChannel, _>(created, key.as_deref()).await
 }
 
 pub async fn update(
     channel: NotificationChannel,
     settings: ChannelSettings,
 ) -> laravel::Result<Saved<NotificationChannel>> {
-    db::transaction(async |_| Box::pin(change(channel.id, settings)).await).await
+    let key = settings.identity.asked();
+    let saved = db::transaction(async |_| Box::pin(change(channel.id, settings)).await).await;
+
+    identity::or_taken::<NotificationChannel, _>(saved, key.as_deref()).await
 }
 
 /// Updates the channel with this key, or creates it when there is none.
 pub async fn put(key: &str, settings: ChannelSettings) -> laravel::Result<Saved<NotificationChannel>> {
-    db::transaction(async |_| match identity::reserve::<NotificationChannel>(key).await? {
+    let saved = db::transaction(async |_| match identity::reserve::<NotificationChannel>(key).await? {
         Some(id) => Box::pin(change(id, settings)).await,
         None => Ok(Saved::Created(Box::pin(insert(settings)).await?)),
     })
-    .await
+    .await;
+
+    identity::or_taken::<NotificationChannel, _>(saved, Some(key)).await
 }
 
 async fn insert(settings: ChannelSettings) -> laravel::Result<NotificationChannel> {
-    let config = settings.destination.unwrap_or_default().config(settings.kind)?;
+    let wanted = settings.wanted(None)?;
+    ensure_backup_fits(None, wanted.backup_channel_id).await?;
 
-    let limit = settings.rate_limit.unwrap_or(Some(STANDARD_LIMIT));
-    let backup_channel_id = settings.backup_channel_id.flatten();
-    ensure_backup_fits(None, backup_channel_id).await?;
-
-    create!(NotificationChannel {
-        name: settings.name,
-        kind: settings.kind,
-        config,
-        enabled: settings.enabled.unwrap_or(true),
-        rate_limit_count: limit.map(|limit| limit.count),
-        rate_limit_window_seconds: limit.map_or(STANDARD_LIMIT.window_seconds, |limit| limit.window_seconds),
-        retry_attempts: settings.retry_attempts.unwrap_or(STANDARD_ATTEMPTS),
-        backup_channel_id,
-        key: settings.identity.key_or(None),
-        managed_by: settings.identity.managed_by_or(None),
-    })
-    .await
+    add(laravel::str::uuid7(), wanted).await
 }
 
 async fn change(id: Uuid, settings: ChannelSettings) -> laravel::Result<Saved<NotificationChannel>> {
@@ -114,51 +110,281 @@ async fn change(id: Uuid, settings: ChannelSettings) -> laravel::Result<Saved<No
         .claim::<NotificationChannel>(channel.key.as_ref())
         .await?;
 
-    let stored = channel.clone();
-    let config = match settings.destination {
-        None if settings.kind == channel.kind => (*channel.config).clone(),
-        Some(destination) if settings.keeps_secrets => destination
-            .keeping_secrets_of(&channel.config, settings.kind)?
-            .config(settings.kind)?,
-        destination => destination.unwrap_or_default().config(settings.kind)?,
-    };
-    let enabled = settings.enabled.unwrap_or(channel.enabled);
-    let limit = settings.rate_limit.unwrap_or_else(|| channel.rate_limit());
-    let window = limit.map_or(channel.rate_limit_window_seconds, |limit| limit.window_seconds);
-    let retry_attempts = settings.retry_attempts.unwrap_or(channel.retry_attempts);
-    let backup_channel_id = settings.backup_channel_id.unwrap_or(channel.backup_channel_id);
-    ensure_backup_fits(Some(channel.id), backup_channel_id).await?;
+    let enabled = settings.enabled;
+    let wanted = settings.wanted(Some(&channel))?;
+    ensure_backup_fits(Some(channel.id), wanted.backup_channel_id).await?;
+    let mut changed = changes::logged(&compare(&channel, &wanted, &|id| id.to_string()));
 
-    update!(channel {
-        name: settings.name,
-        kind: settings.kind,
-        config,
-        enabled,
-        rate_limit_count: limit.map(|limit| limit.count),
-        rate_limit_window_seconds: window,
-        retry_attempts,
-        backup_channel_id,
-        key: settings.identity.key_or(channel.key.as_ref()),
-        managed_by: settings.identity.managed_by_or(channel.managed_by.as_ref()),
-    })
-    .await?;
-    let mut changed = differing!(
-        stored,
-        channel,
-        [
-            name,
-            enabled,
-            rate_limit_count,
-            rate_limit_window_seconds,
-            retry_attempts,
-            backup_channel_id,
-            key,
-            managed_by,
-        ]
-    );
-    changed.extend(differing_parts(&*stored.config, &*channel.config)?);
+    if enabled.is_some_and(|enabled| enabled != channel.enabled) {
+        changed.push("enabled".to_owned());
+    }
+    write(&mut channel, wanted).await?;
+    if let Some(enabled) = enabled {
+        switch(&mut channel, enabled).await?;
+    }
 
     Ok(Saved::changed(channel, changed))
+}
+
+/// Everything about a channel, with what its settings leave out filled in.
+pub struct Wanted {
+    pub name: String,
+    pub kind: ChannelKind,
+    pub config: ChannelConfig,
+    pub rate_limit: Option<RateLimit>,
+    pub retry_attempts: i16,
+    pub backup_channel_id: Option<Uuid>,
+    /// Only for a new channel: `switch` is what turns one on or off.
+    pub enabled: bool,
+    pub key: Option<String>,
+    pub managed_by: Option<ManagedBy>,
+}
+
+impl ChannelSettings {
+    /// What the channel becomes with these settings.
+    pub fn wanted(self, stored: Option<&NotificationChannel>) -> laravel::Result<Wanted> {
+        let config = match (self.destination, stored) {
+            (None, Some(stored)) if self.kind == stored.kind => (*stored.config).clone(),
+            (Some(destination), Some(stored)) if self.keeps_secrets => destination
+                .keeping_secrets_of(&stored.config, self.kind)?
+                .config(self.kind)?,
+            (destination, _) => destination.unwrap_or_default().config(self.kind)?,
+        };
+
+        Ok(Wanted {
+            name: self.name,
+            kind: self.kind,
+            config,
+            rate_limit: self
+                .rate_limit
+                .unwrap_or_else(|| stored.map_or(Some(STANDARD_LIMIT), NotificationChannel::rate_limit)),
+            retry_attempts: self
+                .retry_attempts
+                .unwrap_or_else(|| stored.map_or(STANDARD_ATTEMPTS, |stored| stored.retry_attempts)),
+            backup_channel_id: self
+                .backup_channel_id
+                .unwrap_or_else(|| stored.and_then(|stored| stored.backup_channel_id)),
+            enabled: self
+                .enabled
+                .unwrap_or_else(|| stored.is_none_or(|stored| stored.enabled)),
+            key: self.identity.key_or(stored.and_then(|stored| stored.key.as_ref())),
+            managed_by: self
+                .identity
+                .managed_by_or(stored.and_then(|stored| stored.managed_by.as_ref())),
+        })
+    }
+}
+
+/// The fields in which the channel differs, with a backup by the name `name_of` gives it. Whether it is on is not among
+/// them.
+pub fn compare(stored: &NotificationChannel, wanted: &Wanted, name_of: &dyn Fn(Uuid) -> String) -> Vec<Change> {
+    let mut changes = Vec::new();
+    macro_rules! compare_fields {
+        ($($field:literal: $from:expr, $to:expr;)+) => {
+            $(if $from != $to {
+                changes.push(Change::new($field, &$from, &$to));
+            })+
+        };
+    }
+    compare_fields! {
+        "name": stored.name, wanted.name;
+        "kind": stored.kind, wanted.kind;
+        "rate_limit": stored.rate_limit(), wanted.rate_limit;
+        "retry_attempts": stored.retry_attempts, wanted.retry_attempts;
+        "backup_channel": stored.backup_channel_id.map(name_of), wanted.backup_channel_id.map(name_of);
+        "key": stored.key, wanted.key;
+        "managed_by": stored.managed_by, wanted.managed_by;
+    }
+    let known = (stored.kind == wanted.kind).then(|| parts(&stored.config));
+    changes.extend(compare_parts(&known.unwrap_or_default(), &parts(&wanted.config)));
+
+    changes
+}
+
+/// One field of where a channel delivers: what may be shown of it, and all of it when some of that may not.
+pub struct Part {
+    pub field: &'static str,
+    /// Whether anything of it is ever shown.
+    pub is_open: bool,
+    pub shown: Value,
+    pub secret: Option<String>,
+}
+
+/// The fields of a destination, as every answer shows them.
+pub fn parts(config: &ChannelConfig) -> Vec<Part> {
+    let open = |field, value: Value| Part {
+        field,
+        is_open: true,
+        shown: value,
+        secret: None,
+    };
+    let secret = |field, value: &String| Part {
+        field,
+        is_open: false,
+        shown: Value::Null,
+        secret: Some(value.clone()),
+    };
+    let maybe = |field, value: &Option<String>| Part {
+        field,
+        is_open: false,
+        shown: Value::Null,
+        secret: value.clone(),
+    };
+    let server = |field, url: &String| {
+        let shown = without_credentials(url);
+
+        Part {
+            field,
+            is_open: true,
+            secret: (shown != *url).then(|| url.clone()),
+            shown: json!(shown),
+        }
+    };
+
+    match config {
+        ChannelConfig::Email { to } => vec![open("to", json!(to))],
+        ChannelConfig::Slack { webhook_url }
+        | ChannelConfig::Discord { webhook_url }
+        | ChannelConfig::Teams { webhook_url }
+        | ChannelConfig::Mattermost { webhook_url }
+        | ChannelConfig::GoogleChat { webhook_url } => vec![secret("webhook_url", webhook_url)],
+        ChannelConfig::Webhook { url } => vec![secret("url", url)],
+        ChannelConfig::Telegram { bot_token, chat_id } => {
+            vec![open("chat_id", json!(chat_id)), secret("bot_token", bot_token)]
+        }
+        ChannelConfig::Ntfy {
+            url,
+            topic,
+            access_token,
+        } => vec![
+            server("url", url),
+            open("topic", json!(topic)),
+            maybe("access_token", access_token),
+        ],
+        ChannelConfig::Pagerduty { routing_key } => vec![secret("routing_key", routing_key)],
+        ChannelConfig::Gotify { url, access_token } => vec![server("url", url), secret("access_token", access_token)],
+        ChannelConfig::Pushover {
+            access_token,
+            user_key,
+            device,
+            emergency,
+        } => vec![
+            open("device", json!(device)),
+            open("emergency", json!(emergency)),
+            secret("access_token", access_token),
+            secret("user_key", user_key),
+        ],
+        ChannelConfig::Matrix {
+            homeserver,
+            room_id,
+            access_token,
+        } => vec![
+            server("homeserver", homeserver),
+            open("room_id", json!(room_id)),
+            secret("access_token", access_token),
+        ],
+        ChannelConfig::Apprise {
+            url,
+            config_key,
+            tags,
+            username,
+            password,
+        } => vec![
+            server("url", url),
+            open("tags", json!(tags)),
+            open("username", json!(username)),
+            secret("config_key", config_key),
+            maybe("password", password),
+        ],
+    }
+}
+
+/// What differs between two destinations of the same kind, or all there is to a new one when nothing is known.
+pub fn compare_parts(before: &[Part], after: &[Part]) -> Vec<Change> {
+    let differing = |part: &Part| {
+        let known = before.iter().find(|known| known.field == part.field);
+        let shown = known.map_or(&Value::Null, |known| &known.shown);
+        let secret = known.and_then(|known| known.secret.as_ref());
+
+        if *shown != part.shown {
+            return Some(Change::new(part.field, shown, &part.shown));
+        }
+
+        (secret != part.secret.as_ref()).then(|| Change::secret(part.field))
+    };
+
+    after.iter().filter_map(differing).collect()
+}
+
+pub async fn add(id: Uuid, wanted: Wanted) -> laravel::Result<NotificationChannel> {
+    let window = wanted.rate_limit.unwrap_or(STANDARD_LIMIT).window_seconds;
+
+    create!(NotificationChannel {
+        id,
+        name: wanted.name,
+        kind: wanted.kind,
+        config: wanted.config,
+        enabled: wanted.enabled,
+        rate_limit_count: wanted.rate_limit.map(|limit| limit.count),
+        rate_limit_window_seconds: window,
+        retry_attempts: wanted.retry_attempts,
+        backup_channel_id: wanted.backup_channel_id,
+        key: wanted.key,
+        managed_by: wanted.managed_by,
+    })
+    .await
+}
+
+/// Saves everything but whether the channel is on.
+pub async fn write(channel: &mut NotificationChannel, wanted: Wanted) -> laravel::Result<()> {
+    let window = match wanted.rate_limit {
+        Some(limit) => limit.window_seconds,
+        None => channel.rate_limit_window_seconds,
+    };
+
+    // Encrypting the same destination again would make it look like a change...
+    if *channel.config != wanted.config {
+        update!(channel { config: wanted.config }).await?;
+    }
+
+    update!(channel {
+        name: wanted.name,
+        kind: wanted.kind,
+        rate_limit_count: wanted.rate_limit.map(|limit| limit.count),
+        rate_limit_window_seconds: window,
+        retry_attempts: wanted.retry_attempts,
+        backup_channel_id: wanted.backup_channel_id,
+        key: wanted.key,
+        managed_by: wanted.managed_by,
+    })
+    .await
+}
+
+pub async fn back_up(channel: &mut NotificationChannel, backup_channel_id: Uuid) -> laravel::Result<()> {
+    update!(channel {
+        backup_channel_id: Some(backup_channel_id)
+    })
+    .await
+}
+
+/// Turns the channel on or off. Whoever does decides so from now on, also when a configuration had turned it off.
+pub async fn switch(channel: &mut NotificationChannel, enabled: bool) -> laravel::Result<()> {
+    update!(channel {
+        enabled,
+        pruned_at: None
+    })
+    .await
+}
+
+/// Turns off channels that a configuration no longer names, and remembers that this is why.
+pub async fn prune(ids: &[Uuid]) -> laravel::Result<()> {
+    update!(NotificationChannel::query().filter(NotificationChannel::id.is_in(ids) & NotificationChannel::enabled.eq(true)) {
+        enabled: false,
+        pruned_at: laravel::now(),
+    })
+    .await?;
+
+    Ok(())
 }
 
 /// A backup must be another channel that exists, and must not lead back to the channel through the
@@ -256,7 +482,7 @@ impl Destination {
 
     /// Fills in the stored secrets that these fields leave out. They only go where they went before: with another
     /// server or username they have to be sent again, or whoever may edit a channel could have them sent to themselves.
-    fn keeping_secrets_of(mut self, stored: &ChannelConfig, kind: ChannelKind) -> laravel::Result<Self> {
+    pub fn keeping_secrets_of(mut self, stored: &ChannelConfig, kind: ChannelKind) -> laravel::Result<Self> {
         if stored.kind() != kind {
             return Ok(self);
         }

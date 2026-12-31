@@ -403,6 +403,28 @@ The API never returns secrets, and keeps the stored ones when a request leaves t
 
 [`uppy`](cli/README.md) is a command-line client that keeps monitors, services, status pages and channels in YAML files: `uppy plan` shows what would change and `uppy apply` does it. `uppy maintenance run --tag acme -- ./deploy.sh` holds maintenance around a command, which saves you the script below.
 
+#### Many monitors at once
+
+`POST /api/v1/apply` takes all monitors, services, status pages, notification channels and maintenance windows that a script keeps in one document, up to 5000, and changes what differs: all of it or nothing. Send the same document to `/api/v1/apply/preview` to see what that would do first, for which a read key is enough.
+
+```bash
+curl https://uptime.example.com/api/v1/apply/preview \
+  -H "Authorization: Bearer $UPPY_TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "version": 1,
+    "managed_by": {"tool": "deploy-script", "scope": "production"},
+    "defaults": {"monitors": {"interval_seconds": 300}},
+    "monitors": [
+      {"key": "shop", "name": "Shop", "probe": {"type": "http", "url": "https://shop.example.com"}},
+      {"key": "office", "name": "Office", "probe": {"type": "ping", "host": "office.example.com"}}
+    ]
+  }'
+```
+
+A document is about the records with its `managed_by` and leaves others alone. What it no longer names stays, and is mentioned in the answer; with `"options": {"prune": "pause"}` monitors are paused, channels disabled and status pages taken offline, and with `"delete"` it is deleted. What a monitor leaves out goes back to the default, except for its secrets and whether it is paused.
+
+To start with what is there already, `GET /api/v1/configuration?unmanaged=true` gives everything that no tool keeps as such a document. Add a `managed_by` and `"options": {"adopt": "unmanaged"}`, and applying it gives those records a key and changes nothing else.
+
 #### Maintenance around a deploy
 
 A deploy can silence the monitors it touches without knowing their ids, and without leaving them silenced when it breaks off. Give the machine that deploys a key with **Maintenance** access: it can start, renew and finish its own maintenance and nothing else.

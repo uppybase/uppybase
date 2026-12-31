@@ -393,7 +393,8 @@ async fn every_documented_guard_holds(app: Application) -> laravel::Result<()> {
 
         if operation["responses"].get("403").is_some() {
             // A viewer may read, so what is closed there is closed to a key for maintenance.
-            let refused = if method == "GET" { &for_deploys } else { &token };
+            let is_read = method == "GET" || path.ends_with("/apply/preview");
+            let refused = if is_read { &for_deploys } else { &token };
             send(&app, &method, &url, Some(refused), body.as_ref())
                 .await
                 .assert_forbidden()
@@ -797,6 +798,20 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
         assert_matches(&document, "MaintenanceWindow", &shown);
         assert_matches(&document, schema, &shown["recurrence"]);
     }
+
+    let sent = json!({
+        "version": 1,
+        "managed_by": { "tool": "uppy" },
+        "monitors": [{ "key": "shop", "name": "Shop", "probe": { "type": "ping", "host": "example.com" } }],
+    });
+    let planned = app
+        .post("/api/v1/apply/preview")
+        .token(&token)
+        .json(sent)
+        .await
+        .assert_ok()
+        .json();
+    assert_matches(&document, "ApplyResult", &planned);
 
     Ok(())
 }

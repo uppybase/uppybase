@@ -14,6 +14,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - `src/events/` & `src/listeners/` — Application events and listeners.
 - `database/migrations/` — SQL migrations.
 - `resources/js/pages/` — Inertia React page components.
+- `cli/` — `uppy`, the command-line client: a crate of its own with its own lockfile, so run its cargo commands there.
 - `tests/` — Feature and direct component tests (`#[laravel::test]`).
 - `docs/adr/` — Architecture decision records: what was decided, why, and what follows from it.
 - `docs/releases/` — Release notes per version, written before the release (see `CONTRIBUTING.md`, "Releasing").

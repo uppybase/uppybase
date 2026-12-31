@@ -6,7 +6,6 @@ use laravel::model::Model;
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::validation::{Field, RuleError, Sometimes, ValidationRule, invalid};
-use serde::Serialize;
 
 use crate::actions::logs::{self, Event, Subject};
 use crate::models::ManagedBy;
@@ -33,9 +32,9 @@ impl ValidationRule for Key {
     }
 }
 
-const PROBLEM: &str = "A key has at most 128 characters, starts with a letter or digit, and holds letters, digits, dots, dashes, underscores and colons.";
+pub const PROBLEM: &str = "A key has at most 128 characters, starts with a letter or digit, and holds letters, digits, dots, dashes, underscores and colons.";
 
-fn is_key(key: &str) -> bool {
+pub fn is_key(key: &str) -> bool {
     key.len() <= 128
         && key.starts_with(|first: char| first.is_ascii_alphanumeric())
         && key
@@ -75,6 +74,11 @@ impl Identity {
         })
     }
 
+    /// The key these settings ask for, when they do.
+    pub fn asked(&self) -> Option<String> {
+        self.key.clone().flatten()
+    }
+
     pub fn key_or(&self, stored: Option<&String>) -> Option<String> {
         self.key.clone().unwrap_or_else(|| stored.cloned())
     }
@@ -110,6 +114,24 @@ pub async fn reserve<M: Model<Key = Uuid>>(key: &str) -> laravel::Result<Option<
 
 pub async fn find<M: Model<Key = Uuid>>(key: &str) -> laravel::Result<Option<Uuid>> {
     db::table(M::META.table).filter(col("key").eq(key)).value("id").await
+}
+
+/// Answers that the key is taken when saving ran into the unique index. A configuration that is applied makes many records
+/// and reserves none of their keys, so one can turn up after this looked. Ask outside the transaction that failed.
+pub async fn or_taken<M: Model<Key = Uuid>, T>(saved: laravel::Result<T>, key: Option<&str>) -> laravel::Result<T> {
+    let (error, key) = match (saved, key) {
+        (Err(error), Some(key)) if db::is_unique_violation(&error) => (error, key),
+        (saved, _) => return saved,
+    };
+
+    match find::<M>(key).await? {
+        Some(id) => Err(KeyTaken {
+            key: key.to_owned(),
+            id,
+        }
+        .into()),
+        None => Err(error),
+    }
 }
 
 /// Keeps others from changing the row until this transaction ends. Rows that refer to it can still be added, or a
@@ -214,39 +236,4 @@ impl<T: Subject> Saved<T> {
             Saved::Unchanged(_) => Ok(()),
         }
     }
-}
-
-/// The names of the fields in which two versions of a record differ. Never their values: some of those are secret.
-macro_rules! differing {
-    ($before:expr, $after:expr, [$($field:ident),+ $(,)?]) => {{
-        let mut fields: Vec<String> = Vec::new();
-        $(if $before.$field != $after.$field {
-            fields.push(stringify!($field).trim_end_matches("_id").to_owned());
-        })+
-
-        fields
-    }};
-}
-
-pub(crate) use differing;
-
-/// The same for the parts of something kept in one column, such as what a monitor checks. One of another type has
-/// nothing to compare, so then only its type is named.
-pub fn differing_parts(before: &impl Serialize, after: &impl Serialize) -> laravel::Result<Vec<String>> {
-    let (before, after) = (serde_json::to_value(before)?, serde_json::to_value(after)?);
-
-    if before["type"] != after["type"] {
-        return Ok(vec!["type".to_owned()]);
-    }
-
-    let mut names: Vec<String> = [&before, &after]
-        .iter()
-        .filter_map(|value| value.as_object())
-        .flat_map(|parts| parts.keys().cloned())
-        .collect();
-    names.sort();
-    names.dedup();
-    names.retain(|name| before[name.as_str()] != after[name.as_str()]);
-
-    Ok(names)
 }

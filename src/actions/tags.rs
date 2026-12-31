@@ -15,14 +15,8 @@ pub struct TagChoice {
     pub color: Option<TagColor>,
 }
 
-/// The tags that were chosen, and whether choosing them gave one another color.
-pub struct Chosen {
-    pub ids: Vec<Uuid>,
-    pub recolored: bool,
-}
-
-/// The chosen tags, matched by name regardless of case. A chosen color recolors the tag everywhere.
-pub async fn resolve(choices: Vec<TagChoice>) -> laravel::Result<Chosen> {
+/// The ids of the chosen tags, matched by name regardless of case. A chosen color recolors the tag everywhere.
+pub async fn resolve(choices: Vec<TagChoice>) -> laravel::Result<Vec<Uuid>> {
     db::transaction(async |_| {
         let mut chosen: Vec<(Tag, Option<TagColor>)> = Vec::new();
 
@@ -36,7 +30,6 @@ pub async fn resolve(choices: Vec<TagChoice>) -> laravel::Result<Chosen> {
         }
 
         let ids = chosen.iter().map(|(tag, _)| tag.id).collect();
-        let mut recolored = false;
 
         // Always in the same order, so two who recolor the same tags never wait for each other...
         chosen.sort_by_key(|(tag, _)| tag.id);
@@ -44,11 +37,10 @@ pub async fn resolve(choices: Vec<TagChoice>) -> laravel::Result<Chosen> {
         for (mut tag, color) in chosen {
             if let Some(color) = color.filter(|color| *color != tag.color) {
                 update!(tag { color }).await?;
-                recolored = true;
             }
         }
 
-        Ok(Chosen { ids, recolored })
+        Ok(ids)
     })
     .await
 }

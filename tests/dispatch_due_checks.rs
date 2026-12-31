@@ -84,7 +84,7 @@ async fn monitors_that_became_due_together_are_spread_out_after_their_first_chec
     app: Application,
 ) -> laravel::Result<()> {
     let queue = queue::fake();
-    app.freeze_time();
+    app.freeze_second();
     let start = laravel::now().timestamp();
     for _ in 0..120 {
         create!(Monitor::factory() { interval_seconds: 60, next_check_at: start }).await?;
@@ -117,7 +117,7 @@ async fn monitors_that_became_due_together_are_spread_out_after_their_first_chec
 
 #[laravel::test]
 async fn a_check_that_changes_the_next_deadline_itself_keeps_it(app: Application) -> laravel::Result<()> {
-    app.freeze_time();
+    app.freeze_second();
     let _http = laravel::http::client::fake().with("*", 503);
     let monitor = create!(Monitor::factory() {
         interval_seconds: 600,

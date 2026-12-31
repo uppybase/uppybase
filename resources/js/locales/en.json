@@ -2853,7 +2853,12 @@
             "shared_pages": "Taken off status pages",
             "maintenance": "Maintenance windows",
             "emails": "Emails",
-            "left_alone": "Pages left as they were"
+            "left_alone": "Pages left as they were",
+            "tool": "Tool",
+            "scope": "Scope",
+            "created": "Created",
+            "updated": "Changed",
+            "pruned": "Cleared up"
         },
         "deleted": "deleted",
         "events": {
@@ -2901,6 +2906,9 @@
                 "offboarding_started": "Started offboarding {subject}: paused {count} monitors and unpublished its status pages",
                 "offboarding_taken_back": "Took back the offboarding of {subject} and resumed {count} monitors",
                 "offboarded": "Deleted {subject} with its {count} monitors and everything only it had"
+            },
+            "configuration": {
+                "applied": "Applied a configuration that changed {count} records"
             },
             "service": {
                 "down": "{subject} went down",
@@ -3173,7 +3181,15 @@
             "outage_mails_enabled": "outage emails",
             "monitors": "monitors",
             "services": "services",
+            "title": "title",
+            "starts_at": "start",
+            "ends_at": "end",
+            "recurrence": "recurrence",
+            "all_monitors": "coverage",
+            "selector": "selection",
             "enabled": "on or off",
+            "kind": "type",
+            "rate_limit": "alert limit",
             "rate_limit_count": "alert limit",
             "rate_limit_window_seconds": "limit period",
             "retry_attempts": "attempts",
