@@ -1,4 +1,5 @@
 //! `uppy maintenance`, against a server that keeps one window. A minute takes a tenth of a second here.
+#![cfg(unix)]
 
 mod common;
 
@@ -471,7 +472,6 @@ fn the_separate_steps_print_the_window() {
     assert_eq!(bodies[2], json!({"minutes": 5}));
 }
 
-#[cfg(unix)]
 mod signals {
     use super::*;
 

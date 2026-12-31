@@ -46,6 +46,7 @@ fn describe(window: &Value) -> String {
     let ends_at = window["ends_at"].as_str().unwrap_or("an unknown time");
 
     match (window["active"].as_bool(), window["monitor_count"].as_u64()) {
+        (Some(true), Some(1)) => format!("Maintenance {key} covers 1 monitor until {ends_at}."),
         (Some(true), Some(count)) => format!("Maintenance {key} covers {count} monitors until {ends_at}."),
         (Some(true), None) => format!("Maintenance {key} goes on until {ends_at}."),
         _ => format!("Maintenance {key} is over since {ends_at}."),

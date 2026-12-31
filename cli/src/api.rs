@@ -118,6 +118,7 @@ impl fmt::Display for Fault {
                 }
                 match status {
                     401 => write!(f, " (status 401; check {KEY})"),
+                    403 => write!(f, " (status 403; the access of the API key may not allow this)"),
                     status => write!(f, " (status {status})"),
                 }
             }
