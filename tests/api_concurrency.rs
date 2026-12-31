@@ -8,7 +8,7 @@ use app::actions::probes::Outcome;
 use app::actions::{identity, maintenance, monitors, names, offboarding};
 use app::models::{
     ApiKey, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus, NotificationChannel,
-    Tag, User,
+    Service, StatusPage, Tag, User,
 };
 use laravel::config::database::Source;
 use laravel::db::{self, AssertSqlSafe};
@@ -461,24 +461,71 @@ async fn a_group_is_not_deleted_while_its_offboarding_starts(_app: Application) 
 async fn a_key_that_something_else_uses_up_meanwhile_is_a_conflict(_app: Application) -> laravel::Result<()> {
     on_a_database_of_its_own("key_race", async |app| {
         let token = token().await?;
-        let request = async {
-            a_moment().await;
-            Ok(app
-                .put("/api/v1/monitors/by-key/shop")
-                .token(&token)
-                .json(json!({ "name": "Shop", "probe": { "type": "ping", "host": "example.com" } }))
-                .await)
-        };
+        let member = Monitor::factory().create().await?;
+
         // One that does not reserve the key, as a configuration does not...
-        let other = db::transaction(async |_| {
-            let monitor = create!(Monitor::factory() { key: "shop" }).await?;
-            someone_waits().await?;
+        macro_rules! race {
+            ($path:literal, $model:ident, $body:expr) => {
+                for (index, way) in ["post", "put", "patch"].into_iter().enumerate() {
+                    let key = format!("shop-{index}");
+                    let mut body = $body;
+                    let mine = $model::factory().create().await?;
+                    let url = match way {
+                        "post" => $path.to_owned(),
+                        "put" => format!("{}/by-key/{key}", $path),
+                        _ => format!("{}/{}", $path, mine.id),
+                    };
+                    body["key"] = json!(key);
+                    let request = async {
+                        a_moment().await;
+                        let request = match way {
+                            "post" => app.post(&url),
+                            // Only monitors know PATCH, the others take all of it again...
+                            "patch" if $path.ends_with("monitors") => app.patch(&url),
+                            _ => app.put(&url),
+                        };
 
-            Ok(monitor)
-        });
-        let (answer, monitor) = task::try_join!(request, other)?;
+                        Ok(request.token(&token).json(&body).await)
+                    };
+                    let other = db::transaction(async |_| {
+                        let record = create!($model::factory() { key: key.clone() }).await?;
+                        someone_waits().await?;
 
-        answer.assert_status(409).assert_json_path("id", monitor.id);
+                        Ok(record)
+                    });
+                    let (answer, record) = task::try_join!(request, other)?;
+
+                    assert_eq!(answer.status().as_u16(), 409, "{way} {}: {}", $path, answer.text());
+                    answer.assert_json_path("id", record.id);
+                }
+            };
+        }
+        let role = json!({ "kind": "other", "monitors": [{ "id": member.id }] });
+        race!(
+            "/api/v1/monitors",
+            Monitor,
+            json!({ "name": "Shop", "probe": { "type": "ping", "host": "example.com" } })
+        );
+        race!(
+            "/api/v1/services",
+            Service,
+            json!({ "name": "Shop", "roles": [role] })
+        );
+        race!(
+            "/api/v1/status-pages",
+            StatusPage,
+            json!({ "name": "Shop", "slug": "shop" })
+        );
+        race!(
+            "/api/v1/notification-channels",
+            NotificationChannel,
+            json!({ "name": "Ops", "kind": "email", "to": "ops@example.com" })
+        );
+        race!(
+            "/api/v1/maintenance-windows",
+            MaintenanceWindow,
+            json!({ "title": "Move", "starts_at": "2030-01-01T10:00:00Z", "ends_at": "2030-01-01T11:00:00Z", "all_monitors": true })
+        );
 
         Ok(())
     })

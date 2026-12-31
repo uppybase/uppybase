@@ -13,6 +13,7 @@ use super::fields::{Problem, Problems};
 use super::monitors::{self, MonitorItem, Purpose};
 use super::snapshot::{Record, Snapshot};
 use crate::actions::monitor_changes::{self, Change, Stored};
+use crate::actions::monitor_selections::DELETED_AT_ONCE;
 use crate::actions::monitors::MonitorSettings;
 use crate::models::{ManagedBy, Monitor};
 
@@ -41,6 +42,9 @@ pub struct Entry {
     pub action: Action,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<&'static str>,
+    /// Whether the worker deletes it, some time after the answer.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub queued: bool,
     pub changes: Vec<Change>,
     pub secrets_not_compared: Vec<String>,
 }
@@ -177,6 +181,7 @@ impl Plan {
             name: item.name.clone(),
             action,
             reason: None,
+            queued: false,
             changes,
             secrets_not_compared: not_compared.clone(),
         };
@@ -277,9 +282,15 @@ impl Plan {
                 name: monitor.name.clone(),
                 action,
                 reason: (action == Action::Keep).then_some("still_used"),
+                queued: false,
                 changes: Vec::new(),
                 secrets_not_compared: Vec::new(),
             });
+        }
+
+        let is_queued = self.monitors.delete.len() > DELETED_AT_ONCE;
+        for entry in self.entries.iter_mut().filter(|entry| entry.action == Action::Delete) {
+            entry.queued = is_queued;
         }
 
         let count = self.monitors.pause.len() + self.monitors.delete.len();
@@ -524,6 +535,7 @@ fn orphaned(record: &Record) -> Entry {
         name: record.name.clone(),
         action: Action::Orphaned,
         reason: None,
+        queued: false,
         changes: Vec::new(),
         secrets_not_compared: Vec::new(),
     }

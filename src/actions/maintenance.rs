@@ -173,12 +173,14 @@ pub struct Ahead {
 }
 
 pub async fn create(settings: MaintenanceSettings) -> laravel::Result<MaintenanceWindow> {
-    let window = db::transaction(async |_| {
+    let key = settings.identity.asked();
+    let created = db::transaction(async |_| {
         settings.identity.claim::<MaintenanceWindow>(None).await?;
 
         Box::pin(insert(settings)).await
     })
-    .await?;
+    .await;
+    let window = identity::or_taken::<MaintenanceWindow, _>(created, key.as_deref()).await?;
     status_pages::forget_all().await?;
 
     Ok(window)
@@ -188,9 +190,10 @@ pub async fn update(
     window: MaintenanceWindow,
     settings: MaintenanceSettings,
 ) -> laravel::Result<Saved<MaintenanceWindow>> {
-    let saved = db::transaction(async |_| Box::pin(change(window.id, settings)).await).await?;
+    let key = settings.identity.asked();
+    let saved = db::transaction(async |_| Box::pin(change(window.id, settings)).await).await;
 
-    show_changes(saved).await
+    show_changes(identity::or_taken::<MaintenanceWindow, _>(saved, key.as_deref()).await?).await
 }
 
 /// Updates the window with this key, or creates it when there is none.
@@ -199,9 +202,9 @@ pub async fn put(key: &str, settings: MaintenanceSettings) -> laravel::Result<Sa
         Some(id) => Box::pin(change(id, settings)).await,
         None => Ok(Saved::Created(Box::pin(insert(settings)).await?)),
     })
-    .await?;
+    .await;
 
-    show_changes(saved).await
+    show_changes(identity::or_taken::<MaintenanceWindow, _>(saved, Some(key)).await?).await
 }
 
 async fn show_changes(saved: Saved<MaintenanceWindow>) -> laravel::Result<Saved<MaintenanceWindow>> {
@@ -310,7 +313,8 @@ async fn held(id: Uuid) -> laravel::Result<MaintenanceWindow> {
 /// With the key of work in progress it goes on, for at least as long as asked: whoever starts counts on that time, also
 /// when an earlier run was broken off and left its window behind.
 pub async fn start(start: Start) -> laravel::Result<(Saved<MaintenanceWindow>, Option<Event>)> {
-    let (saved, event) = db::transaction(async |_| {
+    let key = start.identity.asked();
+    let started = db::transaction(async |_| {
         let stored = match &start.identity.key {
             Some(Some(key)) => identity::reserve::<MaintenanceWindow>(key).await?,
             _ => None,
@@ -334,7 +338,8 @@ pub async fn start(start: Start) -> laravel::Result<(Saved<MaintenanceWindow>, O
             }
         }
     })
-    .await?;
+    .await;
+    let (saved, event) = identity::or_taken::<MaintenanceWindow, _>(started, key.as_deref()).await?;
 
     Ok((show_changes(saved).await?, event))
 }

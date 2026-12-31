@@ -65,6 +65,23 @@ impl Refusal {
         Self::new(StatusCode::UNPROCESSABLE_ENTITY, "invalid_document", message)
     }
 
+    /// The same for a request that the framework refuses before a handler sees it.
+    pub fn of_status(status: StatusCode) -> Option<Self> {
+        match status {
+            StatusCode::BAD_REQUEST => Some(Self::new(
+                status,
+                "invalid_document",
+                "The body must be a document in JSON.",
+            )),
+            StatusCode::PAYLOAD_TOO_LARGE => Some(Self::new(
+                status,
+                "too_large",
+                "The document is larger than 10 megabytes.",
+            )),
+            _ => None,
+        }
+    }
+
     pub fn unreadable(why: &Unreadable, problems: Vec<Problem>) -> Self {
         let refuse = |code, message| Self::new(StatusCode::UNPROCESSABLE_ENTITY, code, message);
 

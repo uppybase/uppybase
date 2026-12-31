@@ -243,9 +243,12 @@ fn refuse_doubles(items: &[MonitorItem], problems: &Problems) {
 }
 
 pub fn key(place: &Place<'_>) -> Option<String> {
-    let key = place.value.as_str().filter(|key| identity::is_key(key));
+    let key = place.word(identity::PROBLEM)?;
 
-    key.map(str::to_owned).or_else(|| place.refuse(identity::PROBLEM))
+    match identity::is_key(key) {
+        true => Some(key.to_owned()),
+        false => place.refuse(identity::PROBLEM),
+    }
 }
 
 pub fn adopt_id(fields: &Fields<'_>) -> Option<Uuid> {
@@ -291,11 +294,11 @@ impl Default for Options {
 impl Options {
     fn read(fields: &Fields<'_>) -> Self {
         let kind = |place: &Place<'_>| {
-            let kind = Kind::ALL
-                .into_iter()
-                .find(|kind| place.value.as_str() == Some(kind.list()));
+            let message = format!("Must be one of {}.", Kind::ALL.map(Kind::list).join(", "));
+            let name = place.word(&message)?;
+            let kind = Kind::ALL.into_iter().find(|kind| name == kind.list());
 
-            kind.or_else(|| place.refuse(format!("Must be one of {}.", Kind::ALL.map(Kind::list).join(", "))))
+            kind.or_else(|| place.refuse(message))
         };
         let allow_empty = fields.optional("allow_empty", |place| {
             Some(place.list(Kind::ALL.len())?.iter().filter_map(kind).collect())

@@ -4,12 +4,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use app::actions::monitors;
+use app::jobs::DeleteMonitors;
 use app::models::{
     ApiAccess, ApiKey, CheckResult, HttpAuth, LogEntry, MaintenanceWindow, ManagedBy, Monitor, MonitorGroup,
     NotificationChannel, Probe, Service, StatusPage, Tag, User,
 };
 use laravel::db;
 use laravel::model::{create, update};
+use laravel::queue;
+use laravel::str::Uuid;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -163,6 +166,7 @@ fn everything() -> Value {
 
 #[laravel::test]
 async fn it_creates_what_the_preview_said_and_does_nothing_the_second_time(app: Application) -> laravel::Result<()> {
+    app.freeze_second();
     let client = Client::new(&app).await?;
     create!(NotificationChannel::factory() { key: "ops" }).await?;
     let document = everything();
@@ -940,6 +944,146 @@ async fn comparing_takes_as_many_queries_for_one_monitor_as_for_many(app: Applic
 
     assert!(counts[0] > 0);
     assert_eq!(counts[0], counts[1]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn many_monitors_are_let_go_at_once_and_deleted_by_the_worker(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake();
+    let client = Client::new(&app).await?;
+    let keys: Vec<String> = (0..12).map(|index| format!("m{index:02}")).collect();
+    let all: Vec<Value> = keys.iter().map(|key| ping(key)).collect();
+    client.apply(&document(json!(all))).await;
+    let ids: Vec<Uuid> = Monitor::query().order_by(Monitor::key.asc()).pluck(Monitor::id).await?;
+    // Work that is over does not count as using a monitor, and is where a deleted one would leave as well...
+    let past = create!(MaintenanceWindow::factory() {
+        starts_at: laravel::now() - 2.hours(),
+        ends_at: laravel::now() - 1.hours(),
+    })
+    .await?;
+    past.monitors().attach([ids[1], ids[2]]).await?;
+
+    let one = pruning(json!([ping("m00")]), json!({ "prune": "delete" }));
+    let preview = client.preview(&one).await;
+    let applied = client.apply(&one).await;
+    assert_eq!(applied["items"], preview["items"]);
+    assert_eq!(applied["summary"]["prune"], 11);
+    let items = applied["items"].as_array().unwrap();
+    assert!(
+        items
+            .iter()
+            .all(|item| item["action"] == "delete" && item["queued"] == true)
+    );
+
+    let doomed = Monitor::query().filter(Monitor::deleting.eq(true)).get().await?;
+    assert_eq!(doomed.len(), 11);
+    assert!(
+        doomed
+            .iter()
+            .all(|monitor| monitor.paused && monitor.key.is_none() && monitor.managed_by.is_none())
+    );
+    assert_eq!(past.monitors().count().await?, 0);
+    queue.assert_pushed_where::<DeleteMonitors>(|job| job.monitor_ids.len() == 11);
+
+    // The next run has nothing to do with them, and a key that returns is of a new monitor...
+    let again = client.apply(&one).await;
+    assert_eq!((&again["changed"], &again["items"]), (&json!(false), &json!([])));
+    let back = client.apply(&document(json!([ping("m00"), ping("m01")]))).await;
+    assert_eq!(back["summary"]["create"], 1);
+    assert_ne!(monitor("m01").await?.id, ids[1]);
+
+    drop(queue);
+    DeleteMonitors {
+        monitor_ids: ids[1..].to_vec(),
+    }
+    .dispatch_sync()
+    .await?;
+    assert_eq!(Monitor::query().count().await?, 2);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_few_monitors_are_gone_with_the_answer(app: Application) -> laravel::Result<()> {
+    let client = Client::new(&app).await?;
+    client.apply(&document(json!([ping("a"), ping("b")]))).await;
+
+    let applied = client
+        .apply(&pruning(json!([ping("a")]), json!({ "prune": "delete" })))
+        .await;
+    assert_eq!(applied["items"][0].get("queued"), None);
+    assert_eq!(Monitor::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_body_that_never_gets_read_is_refused_with_a_code_too(app: Application) -> laravel::Result<()> {
+    let client = Client::new(&app).await?;
+    let large = with(document(json!([])), "servers", json!("x".repeat(11 * 1024 * 1024)));
+
+    for path in [PREVIEW, APPLY] {
+        app.post(path)
+            .token(&client.write)
+            .header("content-type", "application/json")
+            .body("{ \"version\": 1,")
+            .await
+            .assert_status(400)
+            .assert_json_path("code", "invalid_document");
+        client
+            .send(path, &client.write, &large)
+            .await
+            .assert_status(413)
+            .assert_json_path("code", "too_large");
+    }
+    app.post("/api/v1/monitors")
+        .token(&client.write)
+        .header("content-type", "application/json")
+        .body("{")
+        .await
+        .assert_status(400)
+        .assert_json_missing_path("code");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_value_of_the_wrong_type_has_a_code_and_a_wrong_default_is_told_once(
+    app: Application,
+) -> laravel::Result<()> {
+    let client = Client::new(&app).await?;
+    let mut sent = document(json!([
+        ping("a"),
+        { "key": "b", "name": "b", "probe": { "type": "push" } },
+        { "key": "c", "name": 5, "probe": "ping", "tags": "x", "inverted": "yes", "retries": 99, "interval_seconds": 60 },
+    ]));
+    sent["defaults"] = json!({ "monitors": { "interval_seconds": "300" } });
+    let refusal = client.refused(422, "invalid_document", &sent).await;
+    let mut found: Vec<(&str, &Value)> = refusal["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|error| (error["path"].as_str().unwrap(), &error["code"]))
+        .collect();
+    found.sort_by_key(|(path, _)| *path);
+    let wrong = json!("wrong_type");
+    assert_eq!(
+        found,
+        [
+            ("defaults.monitors.interval_seconds", &wrong),
+            ("monitors[2].inverted", &wrong),
+            ("monitors[2].name", &wrong),
+            ("monitors[2].probe", &wrong),
+            ("monitors[2].retries", &Value::Null),
+            ("monitors[2].tags", &wrong),
+        ]
+    );
+
+    sent["defaults"] = json!({ "monitors": { "interval_seconds": 5 } });
+    let refusal = client.refused(422, "invalid_document", &sent).await;
+    let about_default = |path: &&str| path.starts_with("defaults");
+    assert_eq!(paths(&refusal).into_iter().filter(about_default).count(), 1);
 
     Ok(())
 }

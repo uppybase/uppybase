@@ -80,6 +80,14 @@ pub fn configure() -> ApplicationBuilder {
 
             errors.render(|error: &Refusal, _request, _status| Some(error.response()));
 
+            // Clients go by the codes of these, also when the body never got as far as a handler...
+            errors.respond(|response, _error, request| {
+                let applies = ["/api/v1/apply", "/api/v1/apply/preview"].contains(&request.path());
+                let refusal = Refusal::of_status(response.status()).filter(|_| applies);
+
+                refusal.map_or(response, |refusal| refusal.response())
+            });
+
             // A wrong method is refused before any route matches, so an API client would otherwise get an HTML page.
             // Custom status page domains keep their plain 404s, which say nothing about what the app serves...
             errors.respond(|response, _error, request| {

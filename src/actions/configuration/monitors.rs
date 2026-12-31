@@ -618,9 +618,9 @@ fn read_http(place: &Place<'_>) -> Option<(Probe, Vec<(Secret, Sent)>)> {
 }
 
 fn read_status(place: &Place<'_>) -> Option<StatusRange> {
-    let range = place.value.as_str().and_then(|range| range.parse().ok());
+    let message = "Must be a status code or range as text, such as \"401\" or \"200-299\".";
 
-    range.or_else(|| place.refuse("Must be a status code or range as text, such as \"401\" or \"200-299\"."))
+    place.word(message)?.parse().ok().or_else(|| place.refuse(message))
 }
 
 fn read_json(place: &Place<'_>) -> Option<JsonAssertion> {
@@ -702,7 +702,7 @@ fn read_secret(fields: &Fields<'_>, name: &str, is_optional: bool) -> (Option<St
             let is_unknown = sent.len() == 1 && sent.get("$secret").and_then(Value::as_str) == Some("unknown");
 
             if !is_unknown {
-                place.refuse::<()>("Must be text, or {\"$secret\": \"unknown\"} in a preview.");
+                place.refuse_type::<()>("Must be text, or {\"$secret\": \"unknown\"} in a preview.");
             }
 
             (None, Sent::Unknown)

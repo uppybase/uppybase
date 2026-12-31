@@ -60,26 +60,34 @@ pub struct MemberSettings {
 }
 
 pub async fn create(settings: ServiceSettings) -> laravel::Result<Service> {
-    db::transaction(async |_| {
+    let key = settings.identity.asked();
+    let created = db::transaction(async |_| {
         settings.identity.claim::<Service>(None).await?;
 
         Box::pin(insert(settings)).await
     })
-    .await
+    .await;
+
+    identity::or_taken::<Service, _>(created, key.as_deref()).await
 }
 
 /// Roles that stay keep their id, so whatever points at a role still does after an edit.
 pub async fn update(service: Service, settings: ServiceSettings) -> laravel::Result<Saved<Service>> {
-    db::transaction(async |_| Box::pin(change(service.id, settings)).await).await
+    let key = settings.identity.asked();
+    let saved = db::transaction(async |_| Box::pin(change(service.id, settings)).await).await;
+
+    identity::or_taken::<Service, _>(saved, key.as_deref()).await
 }
 
 /// Updates the service with this key, or creates it when there is none.
 pub async fn put(key: &str, settings: ServiceSettings) -> laravel::Result<Saved<Service>> {
-    db::transaction(async |_| match identity::reserve::<Service>(key).await? {
+    let saved = db::transaction(async |_| match identity::reserve::<Service>(key).await? {
         Some(id) => Box::pin(change(id, settings)).await,
         None => Ok(Saved::Created(Box::pin(insert(settings)).await?)),
     })
-    .await
+    .await;
+
+    identity::or_taken::<Service, _>(saved, Some(key)).await
 }
 
 async fn insert(settings: ServiceSettings) -> laravel::Result<Service> {

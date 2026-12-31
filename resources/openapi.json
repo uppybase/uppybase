@@ -3778,7 +3778,7 @@
                 },
                 "responses": {
                     "400": {
-                        "$ref": "#/components/responses/BadRequest"
+                        "$ref": "#/components/responses/ApplyUnreadable"
                     },
                     "200": {
                         "description": "What applying it would do.",
@@ -3800,7 +3800,7 @@
                         "$ref": "#/components/responses/ApplyConflict"
                     },
                     "413": {
-                        "description": "The body is larger than 10 MB."
+                        "$ref": "#/components/responses/ApplyTooLarge"
                     },
                     "422": {
                         "$ref": "#/components/responses/ApplyInvalid"
@@ -3873,7 +3873,7 @@
                 },
                 "responses": {
                     "400": {
-                        "$ref": "#/components/responses/BadRequest"
+                        "$ref": "#/components/responses/ApplyUnreadable"
                     },
                     "200": {
                         "description": "What was done.",
@@ -3895,7 +3895,7 @@
                         "$ref": "#/components/responses/ApplyConflict"
                     },
                     "413": {
-                        "description": "The body is larger than 10 MB."
+                        "$ref": "#/components/responses/ApplyTooLarge"
                     },
                     "422": {
                         "$ref": "#/components/responses/ApplyInvalid"
@@ -5142,6 +5142,34 @@
                     "application/json": {
                         "schema": {
                             "$ref": "#/components/schemas/ApplyConflict"
+                        }
+                    }
+                }
+            },
+            "ApplyUnreadable": {
+                "description": "The body is no JSON.",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/ApplyInvalid"
+                        },
+                        "example": {
+                            "message": "The body must be a document in JSON.",
+                            "code": "invalid_document"
+                        }
+                    }
+                }
+            },
+            "ApplyTooLarge": {
+                "description": "The body is larger than 10 MB.",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/ApplyInvalid"
+                        },
+                        "example": {
+                            "message": "The document is larger than 10 megabytes.",
+                            "code": "too_large"
                         }
                     }
                 }
@@ -8614,6 +8642,11 @@
                         "enum": ["still_used"],
                         "description": "Why it is kept."
                     },
+                    "queued": {
+                        "type": "boolean",
+                        "const": true,
+                        "description": "Said of a monitor that the worker deletes some time after the answer, as happens to more than 10 at once. It is paused, has no key and is in nothing else from now on, so the next run does not see it."
+                    },
                     "changes": {
                         "type": "array",
                         "items": {
@@ -8716,7 +8749,8 @@
                         "type": "string"
                     },
                     "code": {
-                        "type": "string"
+                        "type": "string",
+                        "description": "`wrong_type` for a value of the wrong JSON type, such as a number sent as text. With a `409` each problem has one of the codes of the answer."
                     },
                     "message": {
                         "type": "string"
@@ -8732,7 +8766,8 @@
                     },
                     "code": {
                         "type": "string",
-                        "enum": ["invalid_document", "unsupported_version", "too_large", "secret_unknown"]
+                        "enum": ["invalid_document", "unsupported_version", "too_large", "secret_unknown"],
+                        "description": "`too_large` is a document with more than 5000 items."
                     },
                     "errors": {
                         "type": "array",

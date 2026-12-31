@@ -30,12 +30,15 @@ pub struct Problems {
 }
 
 impl Problems {
-    /// A field that comes from the defaults is read for every item, and is one mistake all the same.
+    /// A field that comes from the defaults is read for every item, and is one mistake all the same: also when what is
+    /// allowed differs between those items.
     pub fn add(&self, problem: Problem) {
         let mut found = self.found.borrow_mut();
         self.times.set(self.times.get() + 1);
 
-        if problem.key.is_some() || !found.contains(&problem) {
+        let is_known = |known: &Problem| known.key.is_none() && known.path == problem.path;
+
+        if problem.key.is_some() || !found.iter().any(is_known) {
             found.push(problem);
         }
     }
@@ -90,14 +93,21 @@ impl<'a> Place<'a> {
 
     /// Notes what is wrong with the value. It is `None` for whoever reads on to find the rest.
     pub fn refuse<T>(&self, message: impl Into<String>) -> Option<T> {
-        report(self.problems, &self.path, self.item, message);
+        report(self.problems, &self.path, self.item, None, message);
+
+        None
+    }
+
+    /// The same for a value of the wrong type, such as a number that was sent as text.
+    pub fn refuse_type<T>(&self, message: impl Into<String>) -> Option<T> {
+        report(self.problems, &self.path, self.item, Some("wrong_type"), message);
 
         None
     }
 
     pub fn text(&self, most: usize) -> Option<String> {
         let Value::String(text) = self.value else {
-            return self.refuse("Must be text.");
+            return self.refuse_type("Must be text.");
         };
 
         if text.chars().count() > most {
@@ -129,39 +139,45 @@ impl<'a> Place<'a> {
 
     pub fn integer<T: TryFrom<i64>>(&self, range: RangeInclusive<i64>) -> Option<T> {
         let number = self.value.as_i64().filter(|number| range.contains(number));
+        let message = || format!("Must be a whole number between {} and {}.", range.start(), range.end());
 
         match number.and_then(|number| T::try_from(number).ok()) {
             Some(number) => Some(number),
-            None => self.refuse(format!(
-                "Must be a whole number between {} and {}.",
-                range.start(),
-                range.end()
-            )),
+            None if !self.value.is_number() => self.refuse_type(message()),
+            None => self.refuse(message()),
         }
     }
 
     pub fn boolean(&self) -> Option<bool> {
-        self.value.as_bool().or_else(|| self.refuse("Must be true or false."))
+        self.value
+            .as_bool()
+            .or_else(|| self.refuse_type("Must be true or false."))
     }
 
     pub fn id(&self) -> Option<Uuid> {
-        let id = self.value.as_str().and_then(|id| id.parse().ok());
+        let id = self.word("Must be the id of a record.")?.parse().ok();
 
         id.or_else(|| self.refuse("Must be the id of a record."))
     }
 
     /// One of a few words.
     pub fn choice<T: DeserializeOwned>(&self, among: &[&str]) -> Option<T> {
-        let known = self.value.as_str().filter(|word| among.contains(word));
-        let choice = known.and_then(|_| T::deserialize(self.value).ok());
+        let message = format!("Must be one of {}.", among.join(", "));
+        let is_known = among.contains(&self.word(&message)?);
+        let choice = is_known.then(|| T::deserialize(self.value).ok()).flatten();
 
-        choice.or_else(|| self.refuse(format!("Must be one of {}.", among.join(", "))))
+        choice.or_else(|| self.refuse(message))
+    }
+
+    /// Text that means something only when it is one of a few things, which `message` tells.
+    pub fn word(&self, message: &str) -> Option<&'a str> {
+        self.value.as_str().or_else(|| self.refuse_type(message))
     }
 
     /// The field that says which other fields an object may have.
     pub fn variant<T: DeserializeOwned>(&self, name: &str, among: &[&str]) -> Option<T> {
         let Value::Object(fields) = self.value else {
-            return self.refuse("Must be an object.");
+            return self.refuse_type("Must be an object.");
         };
         let place = Place {
             path: format!("{}.{name}", self.path),
@@ -176,7 +192,7 @@ impl<'a> Place<'a> {
 
     pub fn list(&self, most: usize) -> Option<Vec<Place<'a>>> {
         let Value::Array(values) = self.value else {
-            return self.refuse("Must be a list.");
+            return self.refuse_type("Must be a list.");
         };
 
         if values.len() > most {
@@ -195,7 +211,7 @@ impl<'a> Place<'a> {
     /// The fields of an object, which may have only these.
     pub fn object(&self, allowed: &'static [&'static str]) -> Option<Fields<'a>> {
         let Value::Object(own) = self.value else {
-            return self.refuse("Must be an object.");
+            return self.refuse_type("Must be an object.");
         };
         let fields = Fields {
             path: self.path.clone(),
@@ -258,7 +274,7 @@ impl<'a> Fields<'a> {
     }
 
     pub fn refuse<T>(&self, name: &str, message: impl Into<String>) -> Option<T> {
-        report(self.problems, &self.path_of(name), self.item, message);
+        report(self.problems, &self.path_of(name), self.item, None, message);
 
         None
     }
@@ -288,12 +304,18 @@ impl<'a> Fields<'a> {
     }
 }
 
-fn report(problems: &Problems, path: &str, item: Option<Item<'_>>, message: impl Into<String>) {
+fn report(
+    problems: &Problems,
+    path: &str,
+    item: Option<Item<'_>>,
+    code: Option<&'static str>,
+    message: impl Into<String>,
+) {
     problems.add(Problem {
         path: path.to_owned(),
         kind: item.map(|item| item.kind),
         key: item.and_then(|item| item.key).map(str::to_owned),
-        code: None,
+        code,
         message: message.into(),
     });
 }

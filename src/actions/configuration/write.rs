@@ -84,7 +84,11 @@ async fn prune(paused: &[Monitor], deleted: &[Monitor]) -> laravel::Result<()> {
     let ids = |monitors: &[Monitor]| monitors.iter().map(|monitor| monitor.id).collect::<Vec<Uuid>>();
 
     monitors::prune(&ids(paused)).await?;
-    monitor_selections::delete_together(&ids(deleted)).await?;
+
+    // Nobody can wait for the results of hundreds of them. The run after this one does not see them anymore...
+    if !monitor_selections::delete(deleted).await? {
+        monitor_selections::take_out(deleted).await?;
+    }
 
     for monitor in paused {
         logs::record(Event::MonitorPaused).on(monitor).await?;

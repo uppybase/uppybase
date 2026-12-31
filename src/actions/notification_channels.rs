@@ -60,28 +60,36 @@ pub struct Destination {
 }
 
 pub async fn create(settings: ChannelSettings) -> laravel::Result<NotificationChannel> {
-    db::transaction(async |_| {
+    let key = settings.identity.asked();
+    let created = db::transaction(async |_| {
         settings.identity.claim::<NotificationChannel>(None).await?;
 
         Box::pin(insert(settings)).await
     })
-    .await
+    .await;
+
+    identity::or_taken::<NotificationChannel, _>(created, key.as_deref()).await
 }
 
 pub async fn update(
     channel: NotificationChannel,
     settings: ChannelSettings,
 ) -> laravel::Result<Saved<NotificationChannel>> {
-    db::transaction(async |_| Box::pin(change(channel.id, settings)).await).await
+    let key = settings.identity.asked();
+    let saved = db::transaction(async |_| Box::pin(change(channel.id, settings)).await).await;
+
+    identity::or_taken::<NotificationChannel, _>(saved, key.as_deref()).await
 }
 
 /// Updates the channel with this key, or creates it when there is none.
 pub async fn put(key: &str, settings: ChannelSettings) -> laravel::Result<Saved<NotificationChannel>> {
-    db::transaction(async |_| match identity::reserve::<NotificationChannel>(key).await? {
+    let saved = db::transaction(async |_| match identity::reserve::<NotificationChannel>(key).await? {
         Some(id) => Box::pin(change(id, settings)).await,
         None => Ok(Saved::Created(Box::pin(insert(settings)).await?)),
     })
-    .await
+    .await;
+
+    identity::or_taken::<NotificationChannel, _>(saved, Some(key)).await
 }
 
 async fn insert(settings: ChannelSettings) -> laravel::Result<NotificationChannel> {

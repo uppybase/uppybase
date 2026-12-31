@@ -393,6 +393,23 @@ pub async fn delete(monitors: &[Monitor]) -> laravel::Result<bool> {
     Ok(false)
 }
 
+/// Takes the monitors out of everything that names them, as deleting them would. For those that are to be deleted by the
+/// worker and may not be found anywhere until then.
+pub async fn take_out(monitors: &[Monitor]) -> laravel::Result<()> {
+    for table in [
+        "service_role_members",
+        "monitor_status_page",
+        "maintenance_window_monitor",
+    ] {
+        db::table(table)
+            .filter(db::col("monitor_id").is_in(ids(monitors)))
+            .delete()
+            .await?;
+    }
+
+    Ok(())
+}
+
 /// Deletes a few of the marked monitors at a time until this much time has passed, and gives back which are left. One
 /// that someone resumed in the meantime has lost its mark and stays.
 pub async fn delete_for(monitor_ids: Vec<Uuid>, limit: Duration) -> laravel::Result<Vec<Uuid>> {

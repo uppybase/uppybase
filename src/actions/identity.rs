@@ -75,6 +75,11 @@ impl Identity {
         })
     }
 
+    /// The key these settings ask for, when they do.
+    pub fn asked(&self) -> Option<String> {
+        self.key.clone().flatten()
+    }
+
     pub fn key_or(&self, stored: Option<&String>) -> Option<String> {
         self.key.clone().unwrap_or_else(|| stored.cloned())
     }

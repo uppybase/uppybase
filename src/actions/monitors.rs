@@ -256,7 +256,7 @@ fn http_problem(http: &HttpProbe) -> Option<&'static str> {
 }
 
 pub async fn create(settings: MonitorSettings) -> laravel::Result<Monitor> {
-    let key = settings.identity.key_or(None);
+    let key = settings.identity.asked();
     let created = db::transaction(async |_| {
         settings.identity.claim::<Monitor>(None).await?;
 
@@ -273,7 +273,16 @@ pub async fn update(
     monitor: Monitor,
     settings: impl FnOnce(&Monitor) -> laravel::Result<MonitorSettings>,
 ) -> laravel::Result<Saved<Monitor>> {
-    db::transaction(async |_| Box::pin(change(monitor.id, settings)).await).await
+    let mut key = None;
+    let settings = |stored: &Monitor| {
+        let settings = settings(stored)?;
+        key = settings.identity.asked();
+
+        Ok(settings)
+    };
+    let saved = db::transaction(async |_| Box::pin(change(monitor.id, settings)).await).await;
+
+    identity::or_taken::<Monitor, _>(saved, key.as_deref()).await
 }
 
 /// Updates the monitor with this key, or creates it when there is none.

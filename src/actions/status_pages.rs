@@ -422,18 +422,22 @@ pub struct StatusPageSettings {
 }
 
 pub async fn create(settings: StatusPageSettings) -> laravel::Result<StatusPage> {
-    db::transaction(async |_| {
+    let key = settings.identity.asked();
+    let created = db::transaction(async |_| {
         settings.identity.claim::<StatusPage>(None).await?;
 
         Box::pin(insert(settings)).await
     })
-    .await
+    .await;
+
+    identity::or_taken::<StatusPage, _>(created, key.as_deref()).await
 }
 
 pub async fn update(page: StatusPage, settings: StatusPageSettings) -> laravel::Result<Saved<StatusPage>> {
-    let saved = db::transaction(async |_| Box::pin(change(page.id, settings)).await).await?;
+    let key = settings.identity.asked();
+    let saved = db::transaction(async |_| Box::pin(change(page.id, settings)).await).await;
 
-    show_changes(saved).await
+    show_changes(identity::or_taken::<StatusPage, _>(saved, key.as_deref()).await?).await
 }
 
 /// Updates the page with this key, or creates it when there is none.
@@ -442,9 +446,9 @@ pub async fn put(key: &str, settings: StatusPageSettings) -> laravel::Result<Sav
         Some(id) => Box::pin(change(id, settings)).await,
         None => Ok(Saved::Created(Box::pin(insert(settings)).await?)),
     })
-    .await?;
+    .await;
 
-    show_changes(saved).await
+    show_changes(identity::or_taken::<StatusPage, _>(saved, Some(key)).await?).await
 }
 
 /// Forgets what visitors saw, once the changes are there for the next visitor to read.
