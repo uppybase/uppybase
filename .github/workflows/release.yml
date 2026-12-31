@@ -1,6 +1,6 @@
 name: Release
 
-# Pushing a tag such as v1.2.0 publishes the Docker image and a GitHub release with Linux builds, after
+# Pushing a tag such as v1.2.0 publishes the Docker image and a GitHub release with Linux builds and uppy, after
 # the commit is checked and the image and the builds are installed and upgraded for real. Started by hand
 # it is a rehearsal: everything is built and tried, and nothing gets a tag or a release.
 on:
@@ -75,7 +75,7 @@ jobs:
 
     manifest:
         name: Image tags
-        needs: [check, image, binary]
+        needs: [check, image, binary, uppy]
         if: github.event_name == 'push'
         runs-on: ubuntu-latest
         permissions:
@@ -198,9 +198,93 @@ jobs:
                   if-no-files-found: error
                   retention-days: 1
 
+    uppy:
+        name: uppy (${{ matrix.name }})
+        needs: check
+        runs-on: ${{ matrix.runner }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    # musl is part of the binary, so it runs on every distribution.
+                    - name: linux-x86_64
+                      runner: ubuntu-22.04
+                      target: x86_64-unknown-linux-musl
+                    - name: linux-aarch64
+                      runner: ubuntu-22.04-arm
+                      target: aarch64-unknown-linux-musl
+                    - name: macos-aarch64
+                      runner: macos-latest
+                      target: aarch64-apple-darwin
+                    - name: macos-x86_64
+                      runner: macos-latest
+                      target: x86_64-apple-darwin
+                    - name: windows-x86_64
+                      runner: windows-latest
+                      target: x86_64-pc-windows-msvc
+        defaults:
+            run:
+                shell: bash
+                working-directory: cli
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+            # The Windows runner has no assembler for the cryptography.
+            AWS_LC_SYS_PREBUILT_NASM: 1
+            MACOSX_DEPLOYMENT_TARGET: '11.0'
+            NAME: uppy-${{ needs.check.outputs.version }}-${{ matrix.name }}
+            TARGET: ${{ matrix.target }}
+            VERSION: ${{ needs.check.outputs.version }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+              with:
+                  toolchain: stable
+                  targets: ${{ matrix.target }}
+
+            - name: Install musl
+              if: runner.os == 'Linux'
+              run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+            - name: Build
+              run: cargo build --release --locked --target "$TARGET"
+
+            - name: Package
+              run: |
+                  mkdir -p "../dist/$NAME"
+                  program=uppy
+                  [ "$RUNNER_OS" != Windows ] || program=uppy.exe
+                  cp "target/$TARGET/release/$program" README.md ../LICENSE.md schema/uppy.schema.json "../dist/$NAME/"
+                  cd ../dist
+                  if [ "$RUNNER_OS" = Windows ]; then
+                      7z a "$NAME.zip" "$NAME"
+                  else
+                      tar -czf "$NAME.tar.gz" "$NAME"
+                  fi
+
+            # Also shows that the binary starts, and on Linux that it needs no library of the system.
+            - name: Try the build
+              run: |
+                  [ "$("../dist/$NAME/uppy" version)" = "uppy $VERSION" ]
+                  if [ "$RUNNER_OS" = Linux ] && readelf --dynamic "../dist/$NAME/uppy" | grep NEEDED; then
+                      echo "::error::The binary is not static."
+                      exit 1
+                  fi
+
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: binary-uppy-${{ matrix.name }}
+                  path: |
+                      dist/*.tar.gz
+                      dist/*.zip
+                  if-no-files-found: error
+                  retention-days: 1
+
     release:
         name: GitHub release
-        needs: [check, manifest, binary]
+        needs: [check, manifest, binary, uppy]
         runs-on: ubuntu-latest
         permissions:
             attestations: write
@@ -217,7 +301,9 @@ jobs:
 
             - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
               with:
-                  subject-path: dist/*.tar.gz
+                  subject-path: |
+                      dist/*.tar.gz
+                      dist/*.zip
 
             # The notes come first and GitHub's list of pull requests follows. gh keeps the release a draft
             # until every file is attached.
@@ -227,8 +313,8 @@ jobs:
                   LATEST: ${{ needs.check.outputs.latest }}
                   NOTES: ${{ needs.check.outputs.notes }}
               run: |
-                  (cd dist && sha256sum -- *.tar.gz > checksums.txt)
+                  (cd dist && sha256sum -- *.tar.gz *.zip > checksums.txt)
                   options=(--verify-tag --generate-notes "--latest=$LATEST")
                   [ -z "$NOTES" ] || options+=(--notes-file "$NOTES")
                   case "$GITHUB_REF_NAME" in *-*) options+=(--prerelease) ;; esac
-                  gh release create "$GITHUB_REF_NAME" "${options[@]}" dist/*.tar.gz dist/checksums.txt
+                  gh release create "$GITHUB_REF_NAME" "${options[@]}" dist/*.tar.gz dist/*.zip dist/checksums.txt
