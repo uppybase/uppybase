@@ -270,6 +270,13 @@ jobs:
                   last="$(.github/scripts/last-release.sh)"
                   .github/scripts/try-install.sh "$IMAGE" "$last"
 
+            - name: Manage it with uppy
+              env:
+                  CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+              run: |
+                  cargo build --locked --manifest-path cli/Cargo.toml
+                  .github/scripts/try-uppy.sh "$IMAGE" cli/target/debug/uppy
+
             - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
                   node-version-file: .nvmrc

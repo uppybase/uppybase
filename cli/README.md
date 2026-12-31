@@ -136,7 +136,7 @@ uppy leaves alone what is no longer in the files, and reports it. To clean up:
 | `--prune` | paused | unpublished | switched off | only reported | deleted |
 | `--prune=delete` | deleted with their history | deleted with their subscribers | deleted | deleted | deleted |
 
-Two things protect you from half a file: a run that would prune more than 20 is refused (`--max-prunes`), and so is one that would prune all of a kind (`--allow-empty monitors`).
+Two things protect you from half a file: a run that would prune more than 20 is refused (`--max-prunes`), and so is one that would prune all of a kind (`--allow-empty monitors`). A kind the files have no list of at all is never pruned: to remove the last status page, write `status_pages: []` and use `--allow-empty status_pages`.
 
 ### Things of others
 

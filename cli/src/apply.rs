@@ -1,5 +1,6 @@
 //! `uppy plan` and `uppy apply`. The server compares; this only sends the files and shows the answer.
 
+use std::collections::BTreeSet;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -35,6 +36,7 @@ pub fn plan(args: &PlanArgs, connection: &Connection) -> Outcome {
         }
     }
     plan::warnings(&answer);
+    request.warn_of_missing_lists(&answer);
 
     Ok(match answer["changed"] == true && args.detailed_exitcode {
         true => CHANGES,
@@ -58,12 +60,14 @@ pub fn apply(args: &ApplyArgs, connection: &Connection) -> Outcome {
     let is_done = planned["changed"] != true && !has_uncompared_secrets(&planned);
     if is_done {
         report(&planned, args.output);
+        request.warn_of_missing_lists(&planned);
         return Ok(FINE);
     }
 
     if args.output == Output::Text {
         plan::show(&planned);
         plan::warnings(&planned);
+        request.warn_of_missing_lists(&planned);
     }
     if args.expect.as_deref().is_some_and(|expected| expected != fingerprint) {
         return Err(Failure::new(
@@ -174,6 +178,27 @@ impl Request {
             document,
             body: body.into(),
         })
+    }
+
+    /// Pruning passes over a kind without a list, which is hard to tell from a prune that did not work.
+    fn warn_of_missing_lists(&self, answer: &Value) {
+        let prune = self.body["options"]["prune"].as_str().unwrap_or("none");
+        let lists: BTreeSet<String> = answer["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|item| item["action"] == "orphaned")
+            // Pausing is nothing a service can do, with a list or without...
+            .filter(|item| prune == "delete" || prune == "pause" && item["kind"] != "service")
+            .filter_map(|item| Some(format!("{}s", item["kind"].as_str()?)))
+            .filter(|list| self.body.get(list).is_none())
+            .collect();
+
+        for list in lists {
+            console::warn(&format!(
+                "the files have no `{list}`, so nothing of it is pruned. If that is meant, write `{list}: []` and use --allow-empty {list}"
+            ));
+        }
     }
 
     fn expect(&mut self, fingerprint: &str) {

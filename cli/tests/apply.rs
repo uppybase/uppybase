@@ -63,6 +63,34 @@ fn the_exit_code_of_a_plan_follows_the_server() {
 }
 
 #[test]
+fn pruning_tells_which_lists_the_files_do_not_have() {
+    let files = Directory::with("uppy.yaml", SHOP);
+    let orphans = json!([
+        {"kind": "monitor", "key": "old", "action": "orphaned"},
+        {"kind": "service", "key": "old", "action": "orphaned"},
+        {"kind": "status_page", "key": "old", "action": "orphaned"},
+    ]);
+    let server = Server::new(move |_| reply(200, planned(orphans.clone(), false)));
+    let said = |arguments: &[&str]| {
+        run(&mut uppy_at(&server, &files, arguments))
+            .ends_with(0)
+            .stderr
+            .clone()
+    };
+
+    let pages = "the files have no `status_pages`";
+    let services = "the files have no `services`";
+    assert!(!said(&["plan"]).contains("the files have no"));
+    let paused = said(&["plan", "--prune"]);
+    assert!(paused.contains(pages) && !paused.contains(services), "{paused}");
+    for arguments in [&["plan", "--prune=delete"][..], &["apply", "--yes", "--prune=delete"]] {
+        let deleted = said(arguments);
+        assert!(deleted.contains(pages) && deleted.contains(services), "{deleted}");
+        assert!(!deleted.contains("no `monitors`"), "{deleted}");
+    }
+}
+
+#[test]
 fn options_go_before_those_in_the_file() {
     let files = Directory::with(
         "uppy.yaml",
