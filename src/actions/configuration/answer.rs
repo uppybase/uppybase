@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::document::{MOST_ITEMS, Unreadable, VERSION};
 use super::fields::Problem;
+use super::fields::{UNKNOWN_FIELD, UNKNOWN_VALUE};
 use super::plan::{Entry, Plan, Summary, Warning};
 
 #[derive(Debug, Serialize)]
@@ -88,7 +89,10 @@ impl Refusal {
         match why {
             Unreadable::Version => refuse(
                 "unsupported_version",
-                "This version of uppybase only knows version 1 of the document.".to_owned(),
+                format!(
+                    "uppybase {} only knows version {VERSION} of the document.",
+                    env!("CARGO_PKG_VERSION")
+                ),
             ),
             Unreadable::TooLarge(count) => refuse(
                 "too_large",
@@ -158,6 +162,13 @@ impl Refusal {
         }
         if self.code == "unsupported_version" {
             body["supported"] = Value::from(vec![VERSION]);
+        }
+        let is_unknown = |problem: &Problem| matches!(problem.code, Some(UNKNOWN_FIELD | UNKNOWN_VALUE));
+        if self.errors.iter().any(is_unknown) {
+            body["hint"] = json!(format!(
+                "This is uppybase {}. What came with a newer version is unknown to it until it is upgraded.",
+                env!("CARGO_PKG_VERSION")
+            ));
         }
 
         let answer = Json(body).with_status(self.status);
