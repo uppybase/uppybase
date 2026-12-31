@@ -25,8 +25,8 @@ import { useState, type ReactNode } from 'react';
 import { bucketLength } from '@/components/bucket-summary';
 import { CheckList, PhaseBar, phases } from '@/components/check-list';
 import { EnvironmentLabel } from '@/components/environment-label';
+import { ManagedByBadge } from '@/components/managed-by';
 import { DeleteMonitorDialog, checkNow, duplicateHref, togglePause, visitUrl } from '@/components/monitor-actions';
-import { filterHref } from '@/components/monitor-filters';
 import { ResponseChart } from '@/components/response-chart';
 import { logActor, LogSentence } from '@/components/log-entry';
 import { Segmented } from '@/components/segmented';
@@ -64,6 +64,7 @@ import type {
     CheckResult,
     Incident,
     LogEntry,
+    ManagedBy,
     MonitorSettings,
     MonitorSummary,
     PushSettings,
@@ -77,6 +78,7 @@ import type { ChannelKind } from '@/types';
 
 interface Props {
     monitor: MonitorSummary;
+    managedBy: ManagedBy | null;
     range: Range;
     results: CheckResult[];
     /** The bucket picked in the chart and its checks; null while nothing is picked. */
@@ -99,6 +101,7 @@ const SELECTED_LIMIT = 200;
 
 export default function Show({
     monitor,
+    managedBy,
     range,
     results,
     selected,
@@ -186,7 +189,7 @@ export default function Show({
                             />
                         )}
                     </h1>
-                    <p className="mt-1 flex min-w-0 items-center gap-1.5 font-mono text-sm text-muted-foreground">
+                    <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 font-mono text-sm text-muted-foreground sm:flex-nowrap">
                         {monitor.service && (
                             <>
                                 <Link
@@ -205,14 +208,14 @@ export default function Show({
                         {monitor.group && (
                             <>
                                 <Link
-                                    href={filterHref({ group: monitor.group.name })}
-                                    aria-label={t('monitors.group.show', { name: monitor.group.name })}
+                                    href={`/groups/${monitor.group.id}`}
+                                    aria-label={t('monitors.group.openNamed', { name: monitor.group.name })}
                                     className="flex max-w-[45%] min-w-0 shrink-0 items-center gap-1 rounded-sm font-sans text-foreground outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
                                 >
                                     <FolderClosed className="size-3.5 shrink-0 text-muted-foreground" />
                                     <span className="truncate">{monitor.group.name}</span>
                                 </Link>
-                                <span aria-hidden className="text-subtle">
+                                <span aria-hidden className="text-subtle max-sm:hidden">
                                     ·
                                 </span>
                             </>
@@ -222,6 +225,7 @@ export default function Show({
                         )}
                         <Target monitor={monitor} />
                     </p>
+                    <ManagedByBadge managedBy={managedBy} className="mt-2" />
                     <TagList tags={monitor.tags} className="mt-2" />
                 </div>
                 {isAdmin && (
@@ -261,7 +265,11 @@ export default function Show({
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
-                        <DeleteMonitorDialog monitor={monitor} open={isDeleting} onOpenChange={setIsDeleting} />
+                        <DeleteMonitorDialog
+                            monitor={{ ...monitor, managed_by: managedBy }}
+                            open={isDeleting}
+                            onOpenChange={setIsDeleting}
+                        />
                     </div>
                 )}
             </div>
@@ -808,7 +816,7 @@ function Details({ monitor, settings }: { monitor: MonitorSummary; settings: Mon
     return (
         <section className="rounded-xl border bg-card">
             <h2 className="border-b px-5 py-3 text-sm font-semibold">{t('monitors.show.details.title')}</h2>
-            <dl className="grid gap-2.5 px-5 py-4 text-sm">
+            <dl className="grid grid-cols-1 gap-2.5 px-5 py-4 text-sm">
                 <Detail label={t('monitors.show.details.kind')}>{t(`monitors.kind.${monitor.kind}`)}</Detail>
                 {monitor.target && (
                     <Detail label={t('monitors.show.details.target')}>
@@ -855,7 +863,13 @@ function Details({ monitor, settings }: { monitor: MonitorSummary; settings: Mon
                         </Link>
                     </Detail>
                 )}
-                {monitor.group && <Detail label={t('monitors.show.details.group')}>{monitor.group.name}</Detail>}
+                {monitor.group && (
+                    <Detail label={t('monitors.show.details.group')}>
+                        <Link href={`/groups/${monitor.group.id}`} className="hover:underline">
+                            {monitor.group.name}
+                        </Link>
+                    </Detail>
+                )}
                 {monitor.environment && (
                     <Detail label={t('monitors.show.details.environment')}>{monitor.environment.name}</Detail>
                 )}

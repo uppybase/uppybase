@@ -1,15 +1,19 @@
+use std::collections::HashMap;
+
 use laravel::db;
-use laravel::model::{create, update};
+use laravel::model::{SyncChanges, create, update};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
 use crate::actions::heartbeats::{self, Rhythm};
+use crate::actions::identity::{self, Identity, Saved, differing, differing_parts};
 use crate::actions::logs::{self, Event};
+use crate::actions::maintenance::Maintenance;
 use crate::actions::probes::Outcome;
-use crate::actions::tags::{self, TagChoice};
+use crate::actions::tags::{self, Chosen, TagChoice};
 use crate::actions::{
-    domains, engine, environments, groups, installation, maintenance, rollups, service_incidents, services,
+    domains, engine, environments, groups, installation, maintenance, offboarding, rollups, service_incidents, services,
 };
 use crate::automations::events::{self, EventType};
 use crate::automations::flows;
@@ -18,6 +22,9 @@ use crate::jobs::CheckMonitor;
 use crate::models::{
     CheckResult, HttpAuth, HttpProbe, Incident, Monitor, MonitorStatus, NotificationChannel, Probe, ProbeKind,
 };
+
+/// How often a monitor that is checked from here may be checked, in seconds.
+pub const CHECK_INTERVALS: std::ops::RangeInclusive<i32> = 20..=24 * 60 * 60;
 
 /// Everything a person or API client chooses about a monitor.
 pub struct MonitorSettings {
@@ -41,6 +48,9 @@ pub struct MonitorSettings {
     pub alert_all_channels: Option<bool>,
     /// The channels alerted when not all of them are. `None` keeps the current selection.
     pub notification_channel_ids: Option<Vec<Uuid>>,
+    /// `None` leaves a paused monitor paused and a running one running.
+    pub paused: Option<bool>,
+    pub identity: Identity,
 }
 
 impl MonitorSettings {
@@ -55,7 +65,7 @@ impl MonitorSettings {
             ));
         }
 
-        if !is_push && !(20..=86_400).contains(&self.interval_seconds) {
+        if !is_push && !CHECK_INTERVALS.contains(&self.interval_seconds) {
             return Some(("interval_seconds", "The interval must be between 20 and 86400 seconds."));
         }
 
@@ -143,14 +153,51 @@ impl MonitorSettings {
     fn first_expectation(&self) -> (Option<Timestamp>, Timestamp) {
         let now = laravel::now().timestamp();
 
-        match &self.probe {
-            Probe::Push(push) => {
-                let next = Rhythm::new(push, self.interval_seconds, self.timeout_seconds).after(now);
+        match self.rhythm() {
+            Some(rhythm) => {
+                let next = rhythm.after(now);
 
                 (Some(next.expected_at), next.deadline)
             }
-            _ => (None, now),
+            None => (None, now),
         }
+    }
+
+    fn rhythm(&self) -> Option<Rhythm> {
+        match &self.probe {
+            Probe::Push(push) => Some(Rhythm::new(push, self.interval_seconds, self.timeout_seconds)),
+            _ => None,
+        }
+    }
+
+    /// Whether these settings leave alone what is checked and when, so the next check can stay where it is.
+    fn keeps_schedule_of(&self, stored: &Monitor) -> bool {
+        match (self.rhythm(), Rhythm::of(stored)) {
+            (None, None) => {
+                self.probe == *stored.probe
+                    && self.interval_seconds == stored.interval_seconds
+                    && self.timeout_seconds == stored.timeout_seconds
+            }
+            (rhythm, stored) => rhythm == stored,
+        }
+    }
+
+    /// When a stored monitor is expected and checked next under these settings, and since when its job runs.
+    fn next_expectation(&self, stored: &Monitor) -> (Option<Timestamp>, Timestamp, Option<Timestamp>) {
+        if self.keeps_schedule_of(stored) {
+            return (stored.expected_at, stored.next_check_at, stored.run_started_at);
+        }
+
+        let Some(rhythm) = self.rhythm() else {
+            return (None, laravel::now().timestamp(), None);
+        };
+        let next = rhythm.after_a_change(stored);
+        // A job that is running does not start over because a setting changed.
+        let deadline = stored
+            .run_started_at
+            .map_or(next.deadline, |started_at| rhythm.run_deadline(started_at));
+
+        (Some(next.expected_at), deadline, stored.run_started_at)
     }
 }
 
@@ -208,10 +255,53 @@ fn http_problem(http: &HttpProbe) -> Option<&'static str> {
 }
 
 pub async fn create(settings: MonitorSettings) -> laravel::Result<Monitor> {
+    db::transaction(async |_| {
+        settings.identity.claim::<Monitor>(None).await?;
+
+        Box::pin(insert(settings)).await
+    })
+    .await
+}
+
+/// Saves what differs from the stored monitor and nothing else. The settings are made from the monitor as it is once
+/// nobody else can change it.
+pub async fn update(
+    monitor: Monitor,
+    settings: impl FnOnce(&Monitor) -> laravel::Result<MonitorSettings>,
+) -> laravel::Result<Saved<Monitor>> {
+    db::transaction(async |_| Box::pin(change(monitor.id, settings)).await).await
+}
+
+/// Updates the monitor with this key, or creates it when there is none.
+pub async fn put(
+    key: &str,
+    settings: impl FnOnce(Option<&Monitor>) -> laravel::Result<MonitorSettings>,
+) -> laravel::Result<Saved<Monitor>> {
+    db::transaction(async |_| {
+        let known = match identity::reserve::<Monitor>(key).await? {
+            Some(id) => {
+                // A large delete that was holding it takes its key away, and then it is not the one anymore...
+                identity::hold_all::<Monitor>(&[id]).await?;
+                identity::find::<Monitor>(key).await?
+            }
+            None => None,
+        };
+
+        match known {
+            Some(id) => Box::pin(change(id, |stored| settings(Some(stored)))).await,
+            None => Ok(Saved::Created(Box::pin(insert(settings(None)?)).await?)),
+        }
+    })
+    .await
+}
+
+// Boxed where it is called, like the other steps of a save: in place a debug build overflows the stack of its thread...
+async fn insert(settings: MonitorSettings) -> laravel::Result<Monitor> {
     let push_token = (settings.probe.kind() == ProbeKind::Push).then(|| laravel::str::random(32));
     let (expected_at, next_check_at) = settings.first_expectation();
     let group_id = groups::resolve(settings.group.flatten().as_deref()).await?;
     let environment_id = environments::resolve(settings.environment.flatten().as_deref()).await?;
+    let tags = chosen_tags(settings.tags).await?;
 
     let monitor = create!(Monitor {
         name: settings.name,
@@ -224,42 +314,47 @@ pub async fn create(settings: MonitorSettings) -> laravel::Result<Monitor> {
         degraded_after_ms: settings.degraded_after_ms,
         certificate_warning_days: settings.certificate_warning_days,
         inverted: settings.inverted,
+        paused: settings.paused.unwrap_or(false),
         push_token,
         next_check_at,
         expected_at,
         alert_all_channels: settings.alert_all_channels.unwrap_or(true),
         group_id,
         environment_id,
+        key: settings.identity.key_or(None),
+        managed_by: settings.identity.managed_by_or(None),
     })
     .await?;
 
-    relate(&monitor, settings.tags, settings.notification_channel_ids).await?;
+    Box::pin(relate(&monitor, tags, settings.notification_channel_ids)).await?;
 
     Ok(monitor)
 }
 
-pub async fn update(mut monitor: Monitor, settings: MonitorSettings) -> laravel::Result<Monitor> {
-    let push_token = match (&settings.probe, monitor.push_token.take()) {
+async fn change(
+    id: Uuid,
+    settings: impl FnOnce(&Monitor) -> laravel::Result<MonitorSettings>,
+) -> laravel::Result<Saved<Monitor>> {
+    identity::hold::<Monitor>(id).await?;
+    let mut monitor = Monitor::find_or_fail(id).await?;
+    let settings = settings(&monitor)?;
+    settings.identity.claim::<Monitor>(monitor.key.as_ref()).await?;
+
+    let stored = monitor.clone();
+    let push_token = match (&settings.probe, monitor.push_token.clone()) {
         (Probe::Push(_), None) => Some(laravel::str::random(32)),
         (_, existing) => existing,
     };
-    let (expected_at, mut next_check_at) = settings.first_expectation();
-    // A job that is running does not start over because a setting changed.
-    let run_started_at = match &settings.probe {
-        Probe::Push(push) => monitor.run_started_at.inspect(|started_at| {
-            next_check_at =
-                Rhythm::new(push, settings.interval_seconds, settings.timeout_seconds).run_deadline(*started_at);
-        }),
-        _ => None,
-    };
-    let group_id = match settings.group {
+    let (expected_at, next_check_at, run_started_at) = settings.next_expectation(&monitor);
+    let group_id = match &settings.group {
         Some(name) => groups::resolve(name.as_deref()).await?,
         None => monitor.group_id,
     };
-    let environment_id = match settings.environment {
+    let environment_id = match &settings.environment {
         Some(name) => environments::resolve(name.as_deref()).await?,
         None => monitor.environment_id,
     };
+    let tags = chosen_tags(settings.tags).await?;
 
     // A warning was about the old threshold; under a new one the next check decides afresh, without a renewal notice...
     let certificate_warned_at = monitor
@@ -285,12 +380,54 @@ pub async fn update(mut monitor: Monitor, settings: MonitorSettings) -> laravel:
         alert_all_channels: settings.alert_all_channels.unwrap_or(monitor.alert_all_channels),
         group_id,
         environment_id,
+        key: settings.identity.key_or(monitor.key.as_ref()),
+        managed_by: settings.identity.managed_by_or(monitor.managed_by.as_ref()),
     })
     .await?;
 
-    relate(&monitor, settings.tags, settings.notification_channel_ids).await?;
+    let mut changed = differing!(
+        stored,
+        monitor,
+        [
+            name,
+            interval_seconds,
+            timeout_seconds,
+            retries,
+            retry_interval_seconds,
+            reminder_minutes,
+            degraded_after_ms,
+            certificate_warning_days,
+            inverted,
+            group_id,
+            environment_id,
+            alert_all_channels,
+            key,
+            managed_by,
+        ]
+    );
+    changed.extend(differing_parts(&*stored.probe, &*monitor.probe)?);
+    changed.extend(Box::pin(relate(&monitor, tags, settings.notification_channel_ids)).await?);
 
-    Ok(monitor)
+    if let Some(paused) = settings.paused.filter(|paused| *paused != monitor.paused) {
+        set_paused(&mut monitor, paused).await?;
+    }
+
+    Ok(Saved::changed(monitor, changed))
+}
+
+async fn set_paused(monitor: &mut Monitor, paused: bool) -> laravel::Result<()> {
+    let event = if paused {
+        update!(monitor { paused: true }).await?;
+
+        Event::MonitorPaused
+    } else {
+        resume(&[monitor.id]).await?;
+        monitor.refresh().await?;
+
+        Event::MonitorResumed
+    };
+
+    logs::record(event).on(&*monitor).await
 }
 
 pub async fn delete(monitor: Monitor) -> laravel::Result<()> {
@@ -300,13 +437,29 @@ pub async fn delete(monitor: Monitor) -> laravel::Result<()> {
     flows::stop_runs_about(id).await
 }
 
+/// Comes before the monitor is written, like the group and the environment. A written monitor holds on to its group, and
+/// a new tag waits for whoever is changing a name, who may be waiting for that group.
+async fn chosen_tags(choices: Option<Vec<TagChoice>>) -> laravel::Result<Option<Chosen>> {
+    match choices {
+        Some(choices) => tags::resolve(choices).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+/// Says which of the tags and channels changed.
 async fn relate(
     monitor: &Monitor,
-    tag_choices: Option<Vec<TagChoice>>,
+    tags: Option<Chosen>,
     channel_ids: Option<Vec<Uuid>>,
-) -> laravel::Result<()> {
-    if let Some(choices) = tag_choices {
-        monitor.tags().sync(&tags::resolve(choices).await?).await?;
+) -> laravel::Result<Vec<String>> {
+    let mut changed = Vec::new();
+
+    if let Some(chosen) = tags {
+        let changes = monitor.tags().sync(&chosen.ids).await?;
+
+        if chosen.recolored || changes != SyncChanges::default() {
+            changed.push("tags".to_owned());
+        }
     }
 
     // Ids of channels deleted while the form was open are dropped instead of failing the save...
@@ -317,33 +470,46 @@ async fn relate(
             .map(|channel| channel.id)
             .collect();
 
-        monitor.notification_channels().sync(&ids).await?;
+        if monitor.notification_channels().sync(&ids).await? != SyncChanges::default() {
+            changed.push("notification_channels".to_owned());
+        }
     }
 
-    Ok(())
+    Ok(changed)
 }
 
 /// Resumes the paused monitors among these and says how many that were. They are checked right away, except that a
 /// push monitor gets its full time to report in: nobody listened while it was paused.
 pub async fn resume(ids: &[Uuid]) -> laravel::Result<u64> {
-    let (push, checked): (Vec<Monitor>, Vec<Monitor>) = Monitor::query()
-        .filter(Monitor::id.is_in(ids) & Monitor::paused.eq(true))
-        .get()
-        .await?
-        .into_iter()
-        .partition(|monitor| monitor.probe.kind() == ProbeKind::Push);
-    let of = |monitors: &[Monitor]| monitors.iter().map(|monitor| monitor.id).collect::<Vec<Uuid>>();
-    let (push_ids, checked_ids) = (of(&push), of(&checked));
+    db::transaction(async |_| {
+        identity::hold_all::<Monitor>(ids).await?;
+        let (push, checked): (Vec<Monitor>, Vec<Monitor>) = Monitor::query()
+            .filter(Monitor::id.is_in(ids) & Monitor::paused.eq(true))
+            .get()
+            .await?
+            .into_iter()
+            .partition(|monitor| monitor.probe.kind() == ProbeKind::Push);
+        let of = |monitors: &[Monitor]| monitors.iter().map(|monitor| monitor.id).collect::<Vec<Uuid>>();
+        let (push_ids, checked_ids) = (of(&push), of(&checked));
 
-    heartbeats::wait_afresh(push).await?;
-    let resumed = update!(Monitor::query().filter(Monitor::id.is_in(&push_ids)) { paused: false }).await?;
-    let checked = update!(Monitor::query().filter(Monitor::id.is_in(&checked_ids)) {
-        paused: false,
-        next_check_at: laravel::now(),
+        heartbeats::wait_afresh(push).await?;
+        let resumed = update!(Monitor::query().filter(Monitor::id.is_in(&push_ids)) {
+            paused: false,
+            deleting: false,
+        })
+        .await?;
+        let checked = update!(Monitor::query().filter(Monitor::id.is_in(&checked_ids)) {
+            paused: false,
+            deleting: false,
+            next_check_at: laravel::now(),
+        })
+        .await?;
+
+        Box::pin(offboarding::forget_monitors(&[push_ids, checked_ids].concat())).await?;
+
+        Ok(resumed + checked)
     })
-    .await?;
-
-    Ok(resumed + checked)
+    .await
 }
 
 pub async fn dispatch_due() -> laravel::Result<()> {
@@ -356,28 +522,114 @@ pub async fn dispatch_due() -> laravel::Result<()> {
     let maintenance = maintenance::current().await?;
     maintenance::hold_due(&maintenance).await?;
 
-    let due = Monitor::query()
-        .filter(Monitor::paused.eq(false) & Monitor::next_check_at.le(laravel::now().timestamp()))
-        .get()
-        .await?;
-
-    for monitor in due {
-        if maintenance.covers(monitor.id) {
-            continue;
-        }
-
-        let is_claimed = match monitor.probe.kind() {
-            ProbeKind::Push => heartbeats::claim(&monitor).await?,
-            _ => claim(&monitor).await?,
-        };
-
-        if is_claimed {
-            CheckMonitor { monitor_id: monitor.id }.dispatch().await?;
-        }
-    }
+    check_due(&maintenance).await?;
 
     // Pauses, maintenance and edits move a service without a check, so those are caught up with here...
     Box::pin(service_incidents::sync()).await
+}
+
+/// Queues a check of every monitor whose time has come. One whose last check has not run yet is passed over and stays
+/// due, so a worker that cannot keep up finds each monitor on the queue once, however far behind it gets.
+async fn check_due(maintenance: &Maintenance) -> laravel::Result<()> {
+    let now = laravel::now().timestamp();
+    let Some(covered) = maintenance.monitor_ids() else {
+        return Ok(());
+    };
+    let due = Monitor::query()
+        .filter(Monitor::paused.eq(false) & Monitor::next_check_at.le(now))
+        .filter(Monitor::id.is_not_in(covered))
+        .get()
+        .await?;
+    let mut queued = Vec::new();
+
+    for monitor in due {
+        let is_queued = CheckMonitor { monitor_id: monitor.id }.dispatch().await?.is_some();
+
+        // The deadline of a push monitor stays until its check has looked at it, so a heartbeat that comes in first
+        // still counts.
+        if is_queued && monitor.probe.kind() != ProbeKind::Push {
+            queued.push(monitor);
+        }
+    }
+
+    schedule_next(&queued, now).await
+}
+
+/// How often the scheduler looks for monitors that are due.
+const TICK_SECONDS: usize = 5;
+
+/// So many monitors at once are no burden, whatever their share.
+const FEW: usize = 5;
+
+/// Moves monitors that were just queued to their next check. This comes after the queueing: a scheduler that is killed
+/// in between checks a monitor twice, and the other way around it would skip one, which for some takes a day.
+async fn schedule_next(queued: &[Monitor], now: Timestamp) -> laravel::Result<()> {
+    let crowded = crowded_intervals(queued).await?;
+    let (crowded, steady): (Vec<&Monitor>, Vec<&Monitor>) = queued
+        .iter()
+        .partition(|monitor| crowded.contains(&monitor.interval_seconds));
+    let ids = |monitors: Vec<&Monitor>| monitors.iter().map(|monitor| monitor.id).collect::<Vec<Uuid>>();
+    let (crowded, steady) = (ids(crowded), ids(steady));
+
+    db::transaction(async |_| {
+        // In the order a change to many monitors takes them, or the two could wait for each other...
+        identity::hold_all::<Monitor>(&[&*crowded, &*steady].concat()).await?;
+
+        // Both leave a monitor alone whose next check was set in the meantime, by an edit or by the check itself.
+        // Counting from the previous deadline keeps a monitor on its rhythm; counting from "now" would let every late
+        // tick push it back for good...
+        if !steady.is_empty() {
+            db::query!(
+                "UPDATE monitors SET next_check_at = CASE
+                    WHEN next_check_at + make_interval(secs => interval_seconds) > {now}
+                    THEN next_check_at + make_interval(secs => interval_seconds)
+                    ELSE {now} + make_interval(secs => interval_seconds)
+                 END
+                 WHERE id IN ({...steady}) AND next_check_at <= {now}"
+            )
+            .update()
+            .await?;
+        }
+
+        // Sooner than their interval and never later, and not so soon that two failures in a row say little.
+        if !crowded.is_empty() {
+            db::query!(
+                "UPDATE monitors
+                 SET next_check_at = {now} + make_interval(secs => interval_seconds * (0.5 + random() / 2))
+                 WHERE id IN ({...crowded}) AND next_check_at <= {now}"
+            )
+            .update()
+            .await?;
+        }
+
+        Ok(())
+    })
+    .await
+}
+
+/// The intervals with far more monitors due at once than their share. An import, a resume or the end of maintenance
+/// lines monitors up, and without this they would all be checked in the same second from then on.
+async fn crowded_intervals(queued: &[Monitor]) -> laravel::Result<Vec<i32>> {
+    let mut due: HashMap<i32, usize> = HashMap::new();
+    for monitor in queued {
+        *due.entry(monitor.interval_seconds).or_default() += 1;
+    }
+    due.retain(|_, count| *count > FEW);
+
+    let mut crowded = Vec::new();
+    for (interval, count) in due {
+        let running = Monitor::query()
+            .filter(Monitor::paused.eq(false) & Monitor::interval_seconds.eq(interval))
+            .count()
+            .await?;
+        let share = usize::try_from(running)? * TICK_SECONDS / usize::try_from(interval)?.max(TICK_SECONDS);
+
+        if count > FEW + share + share / 2 {
+            crowded.push(interval);
+        }
+    }
+
+    Ok(crowded)
 }
 
 pub async fn record(mut monitor: Monitor, outcome: Outcome) -> laravel::Result<Monitor> {
@@ -588,25 +840,4 @@ async fn track_incident(
         }
         _ => Ok(None),
     }
-}
-
-// Only the runner whose update still matches the loaded deadline may dispatch, so concurrent schedulers never double-check a monitor...
-async fn claim(monitor: &Monitor) -> laravel::Result<bool> {
-    let claimed = update!(Monitor::query().filter(
-        Monitor::id.eq(monitor.id) & Monitor::next_check_at.eq(monitor.next_check_at)
-    ) {
-        next_check_at: next_deadline(monitor),
-    })
-    .await?;
-
-    Ok(claimed == 1)
-}
-
-// Counting from the previous deadline keeps a monitor on its rhythm; counting from "now" would let every late tick push it back for good...
-fn next_deadline(monitor: &Monitor) -> laravel::time::Timestamp {
-    let now = laravel::now().timestamp();
-    let interval = monitor.interval_seconds.seconds();
-    let on_rhythm = monitor.next_check_at.plus(interval);
-
-    if on_rhythm > now { on_rhythm } else { now.plus(interval) }
 }

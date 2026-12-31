@@ -201,7 +201,7 @@ async fn deleting_a_selection_is_one_entry_that_outlives_the_monitors(app: Appli
     app.delete("/monitor-selection")
         .acting_as(&admin)
         .from("/")
-        .json(json!({ "monitor_ids": [first.id, second.id] }))
+        .json(json!({ "selection": { "monitor_ids": [first.id, second.id] } }))
         .await
         .assert_redirect_to("/");
 
@@ -223,19 +223,19 @@ async fn pausing_a_selection_says_which_monitors_it_was(app: Application) -> lar
     app.post("/monitor-selection/pause")
         .acting_as(&admin)
         .from("/")
-        .json(json!({ "monitor_ids": [website.id, api.id] }))
+        .json(json!({ "selection": { "monitor_ids": [website.id, api.id] } }))
         .await
         .assert_redirect_to("/");
     app.delete("/monitor-selection/pause")
         .acting_as(&admin)
         .from("/")
-        .json(json!({ "monitor_ids": [website.id] }))
+        .json(json!({ "selection": { "monitor_ids": [website.id] } }))
         .await
         .assert_redirect_to("/");
 
     let entries = entries().await?;
     assert_eq!(entries[0].event, "monitors.paused");
-    assert_eq!(entries[0].context["names"].as_array().map(Vec::len), Some(2));
+    assert_eq!(entries[0].context["names"], json!(["Website"]));
     assert_eq!(entries[1].event, "monitors.resumed");
     assert_eq!(entries[1].context["names"], json!(["Website"]));
 
@@ -302,6 +302,8 @@ async fn the_log_lists_newest_first_and_can_be_narrowed(app: Application) -> lar
         ("level=error", "monitor.down"),
         ("search=api", "monitor.paused"),
         ("period=24h", "auth.signed_in"),
+        ("actor=system", "monitor.down"),
+        ("actor=user&tab=team", "auth.signed_in"),
     ] {
         app.get(format!("/logs?{query}"))
             .acting_as(&admin)

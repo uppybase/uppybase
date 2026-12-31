@@ -1,4 +1,7 @@
-use app::models::{AlertDelivery, ChannelKind, CheckResult, DeliveryKind, DeliveryStatus, Incident, Monitor, User};
+use app::models::{
+    AlertDelivery, ChannelKind, CheckResult, DeliveryKind, DeliveryStatus, Incident, Monitor, MonitorEnvironment,
+    MonitorGroup, Service, Tag, User,
+};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -76,9 +79,8 @@ async fn incidents_can_be_narrowed_to_one_monitor_and_a_period(app: Application)
         .assert_inertia()
         .has_count("incidents", 2)
         .equals("incidents.0.monitor.name", "Website")
-        .equals("monitor", website.id.to_string())
-        .has_count("monitors", 2)
-        .equals("monitors.0.name", "API");
+        .equals("monitor.id", website.id.to_string())
+        .equals("monitor.name", "Website");
 
     app.get(format!("/incidents?monitor={}&period=7d", website.id))
         .acting_as(&viewer)
@@ -367,6 +369,101 @@ async fn an_incident_that_is_not_about_one_monitor_is_listed_shown_and_downloade
         .await
         .assert_ok()
         .assert_see("\r\n,,The load balancer is down,");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn incidents_can_be_narrowed_by_group_tag_and_environment(app: Application) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    let acme = create!(MonitorGroup::factory() { name: "Acme" }).await?;
+    let production = create!(MonitorEnvironment::factory() { name: "Production" }).await?;
+    let host = create!(Tag::factory() { name: "host-ams1" }).await?;
+    let website = create!(Monitor::factory() { name: "Website", group_id: Some(acme.id) }).await?;
+    let api = create!(Monitor::factory() {
+        name: "API",
+        group_id: Some(acme.id),
+        environment_id: Some(production.id),
+    })
+    .await?;
+    let other = create!(Monitor::factory() { name: "Elsewhere" }).await?;
+    host.monitors().attach([&api, &other]).await?;
+    for (monitor, minutes, resolved_at) in [
+        (&website, 3, None),
+        (&api, 2, None),
+        (&other, 1, Some(laravel::now().timestamp())),
+    ] {
+        create!(Incident {
+            monitor_id: monitor.id,
+            started_at: laravel::now().minus(minutes.minutes()),
+            resolved_at,
+        })
+        .await?;
+    }
+
+    for (filters, names, open) in [
+        ("group=Acme", vec!["API", "Website"], 2),
+        ("tag=host-ams1", vec!["Elsewhere", "API"], 1),
+        ("environment=Production", vec!["API"], 1),
+        ("group=Acme&tag=host-ams1", vec!["API"], 1),
+        ("tag=host-ams1&open=true", vec!["API"], 1),
+        // Someone renamed or deleted it since the link was made.
+        ("group=Gone", vec!["Elsewhere", "API", "Website"], 2),
+    ] {
+        let page = app
+            .get(format!("/incidents?{filters}"))
+            .acting_as(&viewer)
+            .await
+            .assert_inertia();
+        page.has_count("incidents", names.len())
+            .equals("openCount", open)
+            .missing("monitors");
+        let export = app.get(format!("/incidents/export?{filters}")).acting_as(&viewer).await;
+
+        for (index, name) in names.iter().enumerate() {
+            page.equals(&format!("incidents.{index}.monitor.name"), *name);
+        }
+        for name in ["API", "Website", "Elsewhere"] {
+            match names.contains(&name) {
+                true => export.assert_see(&format!("{name},")),
+                false => export.assert_dont_see(&format!("{name},")),
+            };
+        }
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_service_incident_is_found_by_the_monitors_in_it_and_the_group_of_its_service(
+    app: Application,
+) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    let acme = create!(MonitorGroup::factory() { name: "Acme" }).await?;
+    create!(MonitorGroup::factory() { name: "Empty" }).await?;
+    let host = create!(Tag::factory() { name: "host-ams1" }).await?;
+    let monitor = Monitor::factory().create().await?;
+    monitor.tags().attach(&host).await?;
+    let service = create!(Service::factory() { name: "Shop", group_id: Some(acme.id) }).await?;
+    let incident = create!(Incident {
+        service_id: service.id,
+        started_at: laravel::now()
+    })
+    .await?;
+    create!(Incident {
+        monitor_id: monitor.id,
+        parent_incident_id: incident.id,
+        started_at: laravel::now(),
+    })
+    .await?;
+
+    for (filter, found) in [("tag=host-ams1", 1), ("group=Acme", 1), ("group=Empty", 0)] {
+        app.get(format!("/incidents?{filter}"))
+            .acting_as(&viewer)
+            .await
+            .assert_inertia()
+            .has_count("incidents", found);
+    }
 
     Ok(())
 }

@@ -3,6 +3,7 @@ mod handle_inertia_requests;
 mod job_output;
 
 use laravel::auth::Auth;
+use laravel::http::middleware::Throttle;
 use laravel::http::{Method, Next, StatusCode, middleware};
 use laravel::inertia::Inertia;
 use laravel::prelude::*;
@@ -15,9 +16,10 @@ use crate::actions::heartbeats::Report;
 use crate::actions::installation;
 use crate::actions::logs::Actor;
 use crate::actions::relay::{self, Passed};
+use crate::config::api::Api;
 use crate::http::handlers::heartbeats::told;
 use crate::http::handlers::subscriptions;
-use crate::models::{ApiKey, User};
+use crate::models::{ApiAccess, ApiKey, User};
 
 /// Encrypts the pages kept in the browser history, so they cannot be read back after signing out.
 ///
@@ -56,6 +58,35 @@ pub async fn require_write_access(auth: Auth<ApiKey>, request: Request, next: Ne
     Ok(next.run(request).await)
 }
 
+/// Keeps API keys that may only do maintenance out. It covers every route of the API, so one that is added later is
+/// closed to them until it says otherwise.
+#[middleware]
+pub async fn refuse_maintenance_keys(auth: Auth<ApiKey>, request: Request, next: Next) -> laravel::Result<Response> {
+    if auth
+        .user()
+        .await?
+        .is_none_or(|key| key.access == ApiAccess::Maintenance)
+    {
+        laravel::abort!(403);
+    }
+
+    Ok(next.run(request).await)
+}
+
+/// Lets through API keys that may do maintenance. What a limited one may do there is up to the handler.
+#[middleware]
+pub async fn require_maintenance_access(auth: Auth<ApiKey>, request: Request, next: Next) -> laravel::Result<Response> {
+    let Some(key) = auth.user().await? else {
+        laravel::abort!(403);
+    };
+
+    if !key.can_maintain().await? {
+        laravel::abort!(403);
+    }
+
+    Ok(next.run(request).await)
+}
+
 /// Notes who is signed in, so the log entries this request leads to say who did it. It runs after authentication.
 #[middleware]
 pub async fn identify_user(auth: Auth<User>, request: Request, next: Next) -> laravel::Result<Response> {
@@ -76,6 +107,20 @@ pub async fn identify_api_key(auth: Auth<ApiKey>, request: Request, next: Next) 
     Ok(next.run(request).await)
 }
 
+/// Holds each API key to a number of requests per minute, counted apart for reads and writes, so a
+/// script that creates a thousand monitors can still read back what it did. It runs after the API key guard.
+#[middleware]
+pub async fn throttle_api_key(request: Request, next: Next) -> laravel::Result<Response> {
+    let config = laravel::config();
+    let limits = config.section::<Api>();
+    let throttle = match *request.method() {
+        Method::GET | Method::HEAD => Throttle::per_minute(limits.reads_per_minute.get()).bucket("api-reads"),
+        _ => Throttle::per_minute(limits.writes_per_minute.get()).bucket("api-writes"),
+    };
+
+    throttle.handle(request, next).await
+}
+
 /// What still answers while this server's database is being replaced by a copy.
 const OPEN_DURING_A_COPY: [&str; 4] = ["/up", "/api/move/progress", "/build/", "/favicon"];
 
@@ -89,12 +134,19 @@ pub async fn wait_out_a_copy(request: Request, next: Next) -> laravel::Result<Re
         return Ok(next.run(request).await);
     }
 
-    Ok(
-        "This server is copying an installation from another server. Try again in a moment.\n"
+    let message = "This server is copying an installation from another server. Try again in a moment.";
+
+    if request.path().starts_with("/api/v1/") {
+        return Ok(Json(serde_json::json!({ "message": message }))
             .with_status(StatusCode::SERVICE_UNAVAILABLE)
             .with_headers([("Retry-After", "5")])
-            .into_response(),
-    )
+            .into_response());
+    }
+
+    Ok(format!("{message}\n")
+        .with_status(StatusCode::SERVICE_UNAVAILABLE)
+        .with_headers([("Retry-After", "5")])
+        .into_response())
 }
 
 /// On a server that was left by a move, sends on what still reaches it while DNS changes: heartbeats

@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
 import { ChannelForm } from '@/components/channel-form';
+import { ManagedByNotice } from '@/components/managed-by';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -17,18 +18,21 @@ import { Button } from '@/components/ui/button';
 import { AppLayout } from '@/layouts/app-layout';
 import { FormPage } from '@/layouts/form-page';
 import { t } from '@/lib/i18n';
-import type { BackupChoice, ChannelFormData } from '@/types';
+import type { BackupChoice, ChannelFormData, ManagedBy } from '@/types';
 
 export default function Edit({
     channel,
     backups,
+    managedBy,
 }: {
     channel: ChannelFormData & { id: string };
     backups: BackupChoice[];
+    managedBy: ManagedBy | null;
 }) {
     return (
         <FormPage
             title={t('notifications.edit_.title')}
+            managedBy={managedBy}
             back={{ href: '/notifications', label: t('notifications.back') }}
         >
             <div className="grid gap-6">
@@ -57,6 +61,7 @@ export default function Edit({
                                     {t('notifications.danger.confirmDescription')}
                                 </AlertDialogDescription>
                             </AlertDialogHeader>
+                            <ManagedByNotice managedBy={managedBy} />
                             <AlertDialogFooter>
                                 <AlertDialogCancel>{t('notifications.cancel')}</AlertDialogCancel>
                                 <AlertDialogAction onClick={() => router.delete(`/notifications/${channel.id}`)}>

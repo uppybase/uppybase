@@ -8,17 +8,23 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::actions::coverage::Coverage;
 use crate::actions::engine;
-use crate::actions::maintenance::{self, Maintenance};
+use crate::actions::maintenance::{self, Ahead};
 use crate::actions::notification_channels;
 use crate::actions::onboarding;
-use crate::actions::services;
-use crate::actions::uptime::{self, Bucket};
+use crate::actions::outages;
+use crate::actions::recent_history;
+use crate::actions::services::{self, Overview};
+use crate::actions::uptime;
 use crate::models::{DisplayStatus, Incident, Monitor, ServiceStatus, User};
 
-const DAY_BUCKET_SECONDS: i64 = 30 * 60;
-const DAY_BUCKETS: i64 = 48;
+const DAY_SECONDS: i64 = 24 * 60 * 60;
 const MONTH_DAYS: i64 = 30;
+/// A large outage can take hundreds of monitors down. Once more are down than this list holds, the page also sums the
+/// outage up; the overview lists them all.
+const ATTENTION: usize = 10;
+const SERVICES: usize = 10;
 const RECENT_EVENTS: usize = 10;
 const MAINTENANCE_AHEAD: usize = 3;
 
@@ -82,7 +88,6 @@ pub async fn show(
     }
 
     let monitors = Monitor::query().order_by(Monitor::name.asc()).get().await?;
-    let ids: Vec<Uuid> = monitors.iter().map(|monitor| monitor.id).collect();
     let current = maintenance::current().await?;
     let statuses: Vec<DisplayStatus> = monitors
         .iter()
@@ -102,10 +107,16 @@ pub async fn show(
         .filter_map(|incident| Some((incident.monitor_id?, incident)))
         .collect();
 
-    let attention: Vec<Attention> = monitors
+    let mut alarming: Vec<(&Monitor, &DisplayStatus)> = monitors
         .iter()
         .zip(&statuses)
         .filter(|(_, status)| matches!(status, DisplayStatus::Down | DisplayStatus::Degraded))
+        .collect();
+    alarming.sort_by_key(|(_, status)| std::cmp::Reverse(**status));
+
+    let attention: Vec<Attention> = alarming
+        .into_iter()
+        .take(ATTENTION)
         .map(|(monitor, status)| Attention {
             id: monitor.id,
             name: monitor.name.clone(),
@@ -118,27 +129,32 @@ pub async fn show(
         })
         .collect();
 
-    let day = uptime::history(&ids, DAY_BUCKET_SECONDS, DAY_BUCKETS).await?;
-    let month = uptime::daily_history(&ids, MONTH_DAYS).await?;
-    let all_day: Vec<Bucket> = day.values().flatten().cloned().collect();
+    let overview = services::overview(&current).await?;
+    let outage = match counts.get(&DisplayStatus::Down) {
+        Some(down) if *down > ATTENTION => Some(outages::summary(&monitors, &statuses, &overview, &current).await?),
+        _ => None,
+    };
+    let services = services_needing_attention(&overview);
+
+    let events = recent_events(&monitors).await?;
+    let total = monitors.len();
 
     Ok(inertia::render(
         "dashboard/Show",
         props! {
             engine => engine::health().await?,
             onboarding => onboarding::progress(&user).await?,
-            total => monitors.len(),
+            total,
             counts,
+            outage,
             attention,
-            uptime => json!({
-                "day": average_uptime(&monitors, &day).await?,
-                "month": average_uptime(&monitors, &month).await?,
-            }),
-            avgResponseMs => uptime::totals(&all_day).avg_response_ms,
-            events => recent_events(&monitors).await?,
+            uptime => inertia::lazy(async move || average_uptime(&monitors).await),
+            avgResponseMs => inertia::defer(average_response),
+            events,
             maintenance => maintenance_ahead().await?,
             channelsWithoutBackup => channels_without_backup(&user).await?,
-            services => services_needing_attention(&current).await?,
+            servicesTotal => services.len(),
+            services => services.into_iter().take(SERVICES).collect::<Vec<_>>(),
         },
     )
     .into_response())
@@ -157,21 +173,22 @@ async fn channels_without_backup(user: &User) -> laravel::Result<Vec<Value>> {
         .collect())
 }
 
-/// The mean of every monitor's uptime over its buckets, leaving out monitors without checks there.
-async fn average_uptime(monitors: &[Monitor], history: &HashMap<Uuid, Vec<Bucket>>) -> laravel::Result<Option<f64>> {
-    let ids: Vec<Uuid> = monitors.iter().map(|monitor| monitor.id).collect();
-    let downtime = uptime::downtime(&ids, uptime::starts_at(history)).await?;
+/// The mean uptime of all monitors over the last day and the last 30, leaving out those without a check in them.
+async fn average_uptime(monitors: &[Monitor]) -> laravel::Result<Value> {
+    let today = laravel::now().timestamp().as_second().div_euclid(DAY_SECONDS);
+    let month_starts_at = (today - MONTH_DAYS + 1) * DAY_SECONDS;
 
-    let shares: Vec<f64> = monitors
-        .iter()
-        .filter_map(|monitor| {
-            let buckets = history.get(&monitor.id)?;
+    Ok(json!({
+        "day": uptime::average(monitors, recent_history::starts_at()).await?,
+        "month": uptime::average(monitors, month_starts_at).await?,
+    }))
+}
 
-            uptime::share(monitor, buckets, downtime.get(&monitor.id).copied().unwrap_or(0))
-        })
-        .collect();
+/// The average response time of every passing check in the last day.
+async fn average_response() -> laravel::Result<Option<i64>> {
+    let history = recent_history::all().await?;
 
-    Ok((!shares.is_empty()).then(|| shares.iter().sum::<f64>() / shares.len() as f64))
+    Ok(uptime::totals(history.values().flatten()).avg_response_ms)
 }
 
 async fn recent_events(monitors: &[Monitor]) -> laravel::Result<Vec<Event>> {
@@ -219,11 +236,16 @@ async fn recent_events(monitors: &[Monitor]) -> laravel::Result<Vec<Event>> {
 async fn maintenance_ahead() -> laravel::Result<Vec<Value>> {
     let now = laravel::now().timestamp();
 
-    Ok(maintenance::ahead()
+    Ok(maintenance::ahead(None)
         .await?
         .into_iter()
         .take(MAINTENANCE_AHEAD)
-        .map(|(window, next)| {
+        .map(|Ahead { window, next, coverage }| {
+            let monitors = match coverage {
+                Coverage::All => 0,
+                Coverage::Only(ids) => ids.len(),
+            };
+
             json!({
                 "id": window.id,
                 "title": window.title,
@@ -231,15 +253,14 @@ async fn maintenance_ahead() -> laravel::Result<Vec<Value>> {
                 "ends_at": next.ends_at,
                 "active": next.starts_at <= now,
                 "all_monitors": window.all_monitors,
-                "monitors": window.monitors.len(),
+                "monitors": monitors,
             })
         })
         .collect())
 }
 
 /// The services that are not simply up, most alarming first. A paused or unchecked service asks for nothing.
-async fn services_needing_attention(maintenance: &Maintenance) -> laravel::Result<Vec<Value>> {
-    let overview = services::overview(maintenance).await?;
+fn services_needing_attention(overview: &Overview) -> Vec<Value> {
     let mut services: Vec<(ServiceStatus, Value)> = overview
         .services
         .iter()
@@ -259,5 +280,5 @@ async fn services_needing_attention(maintenance: &Maintenance) -> laravel::Resul
         .collect();
     services.sort_by_key(|(status, _)| std::cmp::Reverse(*status));
 
-    Ok(services.into_iter().map(|(_, service)| service).collect())
+    services.into_iter().map(|(_, service)| service).collect()
 }

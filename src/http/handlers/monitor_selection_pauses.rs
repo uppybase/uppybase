@@ -1,41 +1,33 @@
-use laravel::model::update;
+use laravel::db;
 use laravel::prelude::*;
 
 use crate::actions::logs::{self, Event};
-use crate::actions::monitors;
-use crate::http::handlers::monitor_selections::{self, MonitorSelection};
+use crate::actions::monitor_selections;
+use crate::http::handlers::monitor_selections::SelectionForm;
 use crate::http::toast;
-use crate::models::Monitor;
 
-pub async fn store(Valid(selection): Valid<MonitorSelection>) -> laravel::Result<Redirect> {
-    let monitors = Monitor::query()
-        .filter(Monitor::id.is_in(&selection.monitor_ids))
-        .get()
-        .await?;
-    let paused = update!(Monitor::query().filter(Monitor::id.is_in(&selection.monitor_ids)) { paused: true }).await?;
+pub async fn store(Valid(form): Valid<SelectionForm>) -> laravel::Result<Redirect> {
+    let outcome = db::transaction(async |_| {
+        let outcome = monitor_selections::pause(form.selection.hold().await?).await?;
+        outcome.log(logs::record(Event::MonitorsPaused)).await?;
 
-    logs::record(Event::MonitorsPaused)
-        .with("count", paused)
-        .with("names", monitor_selections::names(&monitors))
-        .await?;
-    toast::warning("monitors_paused", &paused.to_string())?;
+        Ok(outcome)
+    })
+    .await?;
+    toast::outcome("monitors_paused", &outcome)?;
 
     Ok(Redirect::back())
 }
 
-/// Only monitors that were paused are checked right away, so running ones keep their rhythm.
-pub async fn destroy(Valid(selection): Valid<MonitorSelection>) -> laravel::Result<Redirect> {
-    let paused = Monitor::query()
-        .filter(Monitor::id.is_in(&selection.monitor_ids) & Monitor::paused.eq(true))
-        .get()
-        .await?;
-    let resumed = monitors::resume(&selection.monitor_ids).await?;
+pub async fn destroy(Valid(form): Valid<SelectionForm>) -> laravel::Result<Redirect> {
+    let outcome = db::transaction(async |_| {
+        let outcome = monitor_selections::resume(form.selection.hold().await?).await?;
+        outcome.log(logs::record(Event::MonitorsResumed)).await?;
 
-    logs::record(Event::MonitorsResumed)
-        .with("count", resumed)
-        .with("names", monitor_selections::names(&paused))
-        .await?;
-    toast::success("monitors_resumed", &resumed.to_string())?;
+        Ok(outcome)
+    })
+    .await?;
+    toast::outcome("monitors_resumed", &outcome)?;
 
     Ok(Redirect::back())
 }

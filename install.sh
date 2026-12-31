@@ -10,6 +10,11 @@
 #   UPPYBASE_IMAGE   Docker image to run              (default: ghcr.io/uppybase/uppybase:latest)
 #   UPPYBASE_SOURCE  path to a uppybase checkout: build the image from it instead of pulling
 #
+# To create the first admin without opening /setup (set both; nothing happens once someone has an account):
+#   UPPYBASE_ADMIN_EMAIL     the address the admin signs in with
+#   UPPYBASE_ADMIN_PASSWORD  their password
+#   UPPYBASE_ADMIN_NAME      the name the team sees      (default: Admin)
+#
 # Moving an existing installation to this server:
 #
 #   curl -fsSL https://raw.githubusercontent.com/uppybase/uppybase/main/install.sh | sh -s -- --move-from https://old.example.com
@@ -30,6 +35,7 @@ REPOSITORY_RAW_URL="${UPPYBASE_REPOSITORY_RAW_URL:-}"
 INSTALL_DIR="${UPPYBASE_DIR:-$HOME/uppybase}"
 SOURCE="${UPPYBASE_SOURCE:-}"
 MOVE_FROM="${UPPYBASE_MOVE_FROM:-}"
+ADMIN_EMAIL="${UPPYBASE_ADMIN_EMAIL:-}"
 VERSION=""
 WITH_BACKUP=yes
 
@@ -156,6 +162,7 @@ done
 MOVE_FROM="${MOVE_FROM%/}"
 case "$MOVE_FROM" in '' | http://?* | https://?*) ;; *) fail "The address of the old server must start with http:// or https://." ;; esac
 
+[ -z "$ADMIN_EMAIL" ] || [ -n "${UPPYBASE_ADMIN_PASSWORD:-}" ] || fail "UPPYBASE_ADMIN_EMAIL needs UPPYBASE_ADMIN_PASSWORD too."
 VERSION="${VERSION#v}"
 case "$VERSION" in *[!A-Za-z0-9._-]*) fail "'$VERSION' is not a version. Give one such as 1.2.3." ;; esac
 [ -z "$VERSION" ] || [ -z "$SOURCE" ] || fail "--version and UPPYBASE_SOURCE do not go together: a checkout is a version of its own."
@@ -295,6 +302,16 @@ fi
 PORT="$(env_value APP_PORT)"
 URL="$(env_value APP_URL)"
 
+# Before the app listens, so nobody else can get to /setup first. A move brings its own accounts.
+if [ -n "$ADMIN_EMAIL" ] && [ -z "$MOVE_FROM" ]; then
+    say "Creating the first admin, unless someone has an account already"
+    export UPPYBASE_ADMIN_PASSWORD
+    # Without </dev/null this would read the rest of the script when it is piped from curl.
+    docker compose run --rm -T -e UPPYBASE_ADMIN_PASSWORD app \
+        admin:create --first --email "$ADMIN_EMAIL" --name "${UPPYBASE_ADMIN_NAME:-Admin}" </dev/null \
+        || not_working "Could not create the admin."
+fi
+
 say "Starting uppybase"
 docker compose up -d --remove-orphans || not_working "uppybase did not start."
 
@@ -342,11 +359,17 @@ EOF
     exit 0
 fi
 
+if [ -n "$ADMIN_EMAIL" ]; then
+    NEXT="Open $URL and sign in."
+else
+    NEXT="First time? Open $URL/setup to create your admin account."
+fi
+
 cat <<EOF
 
 uppybase is running at $URL
 
-  First time? Open $URL/setup to create your admin account.
+  $NEXT
   Opening it on another address, such as a server IP or a domain? Set APP_URL in
   $INSTALL_DIR/.env to that address and run: docker compose up -d
 

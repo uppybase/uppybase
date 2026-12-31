@@ -4,10 +4,11 @@ use laravel::str::Uuid;
 use laravel::validation::Sometimes;
 use serde_json::{Value, json};
 
+use crate::actions::identity::{Identity, Key};
 use crate::actions::logs::{self, Event};
 use crate::actions::notification_channels::{self as channel_actions, ChannelSettings, Destination};
 use crate::http::toast;
-use crate::models::{ChannelKind, NotificationChannel, RateLimit};
+use crate::models::{ChannelKind, ManagedBy, NotificationChannel, RateLimit};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -30,7 +31,7 @@ pub struct ChannelForm {
     #[validate(max_length(64), regex(r"\A[A-Za-z0-9_-]+\z").message("A topic holds letters, digits, dashes and underscores."))]
     topic: Option<String>,
     #[validate(max_length(255))]
-    access_token: Option<String>,
+    access_token: Sometimes<Option<String>>,
     #[validate(max_length(255))]
     routing_key: Option<String>,
     #[validate(max_length(255))]
@@ -49,7 +50,7 @@ pub struct ChannelForm {
     #[validate(max_length(255), not_regex(":").message("A username cannot hold a colon."))]
     username: Option<String>,
     #[validate(max_length(255))]
-    password: Option<String>,
+    password: Sometimes<Option<String>>,
 
     /// Left out, a channel keeps its limit; sent as null, it has none.
     rate_limit: Sometimes<Option<RateLimitForm>>,
@@ -57,6 +58,10 @@ pub struct ChannelForm {
     retry_attempts: Option<i16>,
     /// Left out, a channel keeps its backup; sent as null, it has none.
     backup_channel_id: Sometimes<Option<Uuid>>,
+    /// What scripts and tools find it by. Omitted keeps it, `null` clears it.
+    #[validate(Key)]
+    key: Sometimes<Option<String>>,
+    managed_by: Sometimes<Option<ManagedBy>>,
 }
 
 #[laravel::input]
@@ -84,6 +89,7 @@ pub async fn index() -> laravel::Result<Page> {
         .map(|channel| {
             let mut listing = channel.listing();
             listing["needs_backup"] = json!(stranded.contains(&channel.id));
+            listing["managed_by"] = json!(channel.managed_by);
 
             listing
         })
@@ -121,14 +127,15 @@ pub async fn store(Valid(form): Valid<ChannelForm>) -> laravel::Result<Redirect>
 pub async fn edit(channel: NotificationChannel) -> laravel::Result<Page> {
     Ok(inertia::render(
         "notifications/Edit",
-        props! { channel => form_values(&channel), backups => backup_options(Some(channel.id)).await? },
+        props! { channel => form_values(&channel), managedBy => &channel.managed_by, backups => backup_options(Some(channel.id)).await? },
     ))
 }
 
 pub async fn update(channel: NotificationChannel, Valid(form): Valid<ChannelForm>) -> laravel::Result<Redirect> {
-    let channel = channel_actions::update(channel, form.settings()).await?;
+    let saved = channel_actions::update(channel, form.settings()).await?;
 
-    logs::record(Event::ChannelUpdated).on(&channel).await?;
+    saved.log(Event::ChannelCreated, Event::ChannelUpdated).await?;
+    let channel = saved.into_inner();
     toast::success("channel_updated", &channel.name)?;
 
     Ok(redirect!(index))
@@ -146,6 +153,8 @@ pub async fn destroy(channel: NotificationChannel) -> laravel::Result<Redirect> 
 impl ChannelForm {
     pub fn settings(self) -> ChannelSettings {
         ChannelSettings {
+            keeps_secrets: false,
+            identity: Identity::new(&self.key, &self.managed_by),
             name: self.name,
             kind: self.kind,
             enabled: self.enabled,
@@ -156,7 +165,7 @@ impl ChannelForm {
                 bot_token: self.bot_token,
                 chat_id: self.chat_id,
                 topic: self.topic,
-                access_token: self.access_token,
+                access_token: self.access_token.present().cloned(),
                 routing_key: self.routing_key,
                 user_key: self.user_key,
                 device: self.device,
@@ -166,7 +175,7 @@ impl ChannelForm {
                 config_key: self.config_key,
                 tags: self.tags,
                 username: self.username,
-                password: self.password,
+                password: self.password.present().cloned(),
             }),
             rate_limit: self.rate_limit.present().map(|limit| {
                 limit.as_ref().map(|limit| RateLimit {

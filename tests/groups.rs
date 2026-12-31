@@ -130,10 +130,10 @@ async fn the_overview_shows_a_section_per_group_with_ungrouped_monitors_last(app
     let billing = create!(MonitorGroup::factory() { name: "billing" }).await?;
     let acme = create!(MonitorGroup::factory() { name: "Acme" }).await?;
     create!(MonitorGroup::factory() { name: "Empty" }).await?;
-    let invoices = create!(Monitor::factory() { name: "Invoices", group_id: Some(billing.id) }).await?;
-    let website = create!(Monitor::factory() { name: "Website", group_id: Some(acme.id) }).await?;
-    let api = create!(Monitor::factory() { name: "API", group_id: Some(acme.id) }).await?;
-    let backup = create!(Monitor::factory() { name: "Backup" }).await?;
+    create!(Monitor::factory() { name: "Invoices", group_id: Some(billing.id) }).await?;
+    create!(Monitor::factory() { name: "Website", group_id: Some(acme.id) }).await?;
+    create!(Monitor::factory() { name: "API", group_id: Some(acme.id) }).await?;
+    create!(Monitor::factory() { name: "Backup" }).await?;
 
     app.get("/monitors")
         .acting_as(&viewer)
@@ -148,11 +148,8 @@ async fn the_overview_shows_a_section_per_group_with_ungrouped_monitors_last(app
         .equals("group", json!(null))
         .has_count("sections", 3)
         .equals("sections.0.group.name", "Acme")
-        .equals("sections.0.monitor_ids", json!([api.id, website.id]))
         .equals("sections.1.group.name", "billing")
-        .equals("sections.1.monitor_ids", json!([invoices.id]))
-        .equals("sections.2.group", json!(null))
-        .equals("sections.2.monitor_ids", json!([backup.id]));
+        .equals("sections.2.group", json!(null));
 
     Ok(())
 }
@@ -160,8 +157,8 @@ async fn the_overview_shows_a_section_per_group_with_ungrouped_monitors_last(app
 #[laravel::test]
 async fn an_installation_without_groups_has_a_single_unnamed_section(app: Application) -> laravel::Result<()> {
     let viewer = User::factory().viewer().create().await?;
-    let api = create!(Monitor::factory() { name: "API", status: MonitorStatus::Up }).await?;
-    let web = create!(Monitor::factory() { name: "Website", status: MonitorStatus::Up }).await?;
+    create!(Monitor::factory() { name: "API", status: MonitorStatus::Up }).await?;
+    create!(Monitor::factory() { name: "Website", status: MonitorStatus::Up }).await?;
 
     app.get("/monitors")
         .acting_as(&viewer)
@@ -170,8 +167,7 @@ async fn an_installation_without_groups_has_a_single_unnamed_section(app: Applic
         .has_count("groups", 0)
         .has_count("sections", 1)
         .equals("sections.0.group", json!(null))
-        .equals("sections.0.status", "up")
-        .equals("sections.0.monitor_ids", json!([api.id, web.id]));
+        .equals("sections.0.status", "up");
 
     Ok(())
 }

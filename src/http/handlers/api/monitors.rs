@@ -4,12 +4,14 @@ use laravel::time::Timestamp;
 use laravel::validation::{Sometimes, invalid};
 use serde::Serialize;
 
+use crate::actions::identity::{Identity, Key, Saved};
 use crate::actions::logs::{self, Event};
 use crate::actions::monitors::{self as monitor_actions, MonitorSettings};
 use crate::actions::tags::TagChoice;
+use crate::http::handlers::api::filters;
 use crate::http::handlers::heartbeats;
 use crate::models::{
-    Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus, NotificationChannel, Probe, ProbeKind, Tag,
+    ManagedBy, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus, NotificationChannel, Probe, ProbeKind, Tag,
 };
 
 #[derive(Serialize)]
@@ -44,6 +46,9 @@ pub struct MonitorResource {
     /// When false, only `notification_channel_ids` are alerted, and an empty list alerts nobody.
     alert_all_channels: bool,
     notification_channel_ids: Vec<Uuid>,
+    /// What scripts and tools find it by.
+    key: Option<String>,
+    managed_by: Option<ManagedBy>,
     created_at: Timestamp,
     updated_at: Timestamp,
 }
@@ -88,6 +93,8 @@ impl MonitorResource {
             environment: (*monitor.environment).clone(),
             alert_all_channels: monitor.alert_all_channels,
             notification_channel_ids: monitor.notification_channels.iter().map(|channel| channel.id).collect(),
+            key: monitor.key,
+            managed_by: monitor.managed_by,
             created_at: monitor.created_at,
             updated_at: monitor.updated_at,
         })
@@ -120,10 +127,89 @@ pub struct MonitorInput {
     alert_all_channels: Option<bool>,
     #[validate(max_items(100), each(exists(NotificationChannel::id)))]
     notification_channel_ids: Option<Vec<Uuid>>,
+    /// Omitted leaves a paused monitor paused.
+    paused: Option<bool>,
+    /// Omitted keeps the monitor's key, `null` clears it.
+    #[validate(Key)]
+    key: Sometimes<Option<String>>,
+    managed_by: Sometimes<Option<ManagedBy>>,
 }
 
-pub async fn index() -> laravel::Result<Json<Vec<MonitorResource>>> {
+/// The fields of a monitor to change; every field left out stays as it is.
+#[laravel::input]
+#[validate(authenticated)]
+pub struct MonitorPatch {
+    #[validate(required, max_length(255))]
+    name: Sometimes<String>,
+    /// Replaces the whole probe. Secrets it leaves out are kept, as in an update.
+    probe: Sometimes<Probe>,
+    interval_seconds: Sometimes<i32>,
+    timeout_seconds: Sometimes<i32>,
+    retries: Sometimes<i32>,
+    retry_interval_seconds: Sometimes<Option<i32>>,
+    reminder_minutes: Sometimes<Option<i32>>,
+    degraded_after_ms: Sometimes<Option<i32>>,
+    certificate_warning_days: Sometimes<Option<i32>>,
+    inverted: Sometimes<bool>,
+    #[validate(max_items(20))]
+    tags: Option<Vec<TagChoice>>,
+    #[validate(max_length(64))]
+    group: Sometimes<Option<String>>,
+    #[validate(max_length(32))]
+    environment: Sometimes<Option<String>>,
+    alert_all_channels: Option<bool>,
+    #[validate(max_items(100), each(exists(NotificationChannel::id)))]
+    notification_channel_ids: Option<Vec<Uuid>>,
+    paused: Option<bool>,
+    #[validate(Key)]
+    key: Sometimes<Option<String>>,
+    managed_by: Sometimes<Option<ManagedBy>>,
+}
+
+/// Which monitors to list: those that match every filter that is given.
+#[laravel::query]
+pub struct MonitorFilters {
+    name: Sometimes<Option<String>>,
+    tag: Sometimes<Option<String>>,
+    group: Sometimes<Option<String>>,
+    environment: Sometimes<Option<String>>,
+    key: Sometimes<Option<String>>,
+    managed_by: Sometimes<Option<String>>,
+}
+
+pub async fn index(Query(filters): Query<MonitorFilters>) -> laravel::Result<Json<Vec<MonitorResource>>> {
+    let managed_by = filters::managed_by(&filters.managed_by)?;
     let monitors = Monitor::query()
+        .filter(filters::text("name", &filters.name)?.map(|name| Monitor::name.eq(name)))
+        .filter(filters::text("key", &filters.key)?.map(|key| Monitor::key.eq(key)))
+        .filter(managed_by.map(|by| by.matches(Monitor::managed_by)));
+    let monitors = match filters::text("tag", &filters.tag)? {
+        Some(name) => {
+            let tags = filters::ids_named(Tag::all().await?, name, |tag| (tag.id, &tag.name));
+
+            monitors.has_where(Monitor::tags, Tag::id.is_in(tags))
+        }
+        None => monitors,
+    };
+    let monitors = match filters::text("group", &filters.group)? {
+        Some(name) => {
+            let groups = filters::ids_named(MonitorGroup::all().await?, name, |group| (group.id, &group.name));
+
+            monitors.filter(Monitor::group_id.is_in(groups))
+        }
+        None => monitors,
+    };
+    let monitors = match filters::text("environment", &filters.environment)? {
+        Some(name) => {
+            let environments = MonitorEnvironment::all().await?;
+            let environments =
+                filters::ids_named(environments, name, |environment| (environment.id, &environment.name));
+
+            monitors.filter(Monitor::environment_id.is_in(environments))
+        }
+        None => monitors,
+    };
+    let monitors = monitors
         .with((
             Monitor::tags,
             Monitor::notification_channels,
@@ -155,11 +241,22 @@ pub async fn show(monitor: Monitor) -> laravel::Result<Json<MonitorResource>> {
 }
 
 pub async fn update(monitor: Monitor, Valid(input): Valid<MonitorInput>) -> laravel::Result<Json<MonitorResource>> {
-    let settings = input.settings(Some(&monitor.probe))?;
-    let monitor = monitor_actions::update(monitor, settings).await?;
-    logs::record(Event::MonitorUpdated).on(&monitor).await?;
+    let saved = monitor_actions::update(monitor, |stored| input.settings(Some(&stored.probe))).await?;
 
-    Ok(Json(MonitorResource::new(monitor).await?))
+    logged(saved).await
+}
+
+/// Changes only the fields that are sent.
+pub async fn patch(monitor: Monitor, Valid(patch): Valid<MonitorPatch>) -> laravel::Result<Json<MonitorResource>> {
+    let saved = monitor_actions::update(monitor, |stored| patch.settings(stored)).await?;
+
+    logged(saved).await
+}
+
+async fn logged(saved: Saved<Monitor>) -> laravel::Result<Json<MonitorResource>> {
+    saved.log(Event::MonitorCreated, Event::MonitorUpdated).await?;
+
+    Ok(Json(MonitorResource::new(saved.into_inner()).await?))
 }
 
 pub async fn destroy(monitor: Monitor) -> laravel::Result<StatusCode> {
@@ -172,15 +269,9 @@ pub async fn destroy(monitor: Monitor) -> laravel::Result<StatusCode> {
 
 impl MonitorInput {
     // Responses leave a probe's secrets out, so a probe sent back without them keeps the stored ones...
-    fn settings(self, stored: Option<&Probe>) -> laravel::Result<MonitorSettings> {
-        let probe = match stored {
-            // Without this the new login would be stored, and sent, with no password at all...
-            Some(stored) if self.probe.drops_password_of(stored) => {
-                invalid!("probe.auth.password".to_string() => "Send the password again when the username changes.")
-            }
-            Some(stored) => self.probe.keeping_secrets_of(stored),
-            None => self.probe,
-        };
+    pub fn settings(self, stored: Option<&Probe>) -> laravel::Result<MonitorSettings> {
+        let identity = Identity::new(&self.key, &self.managed_by);
+        let probe = with_stored_secrets(self.probe, stored)?;
 
         // A push monitor alerts at the first failure: a retry of a daily job is a day later.
         let is_push = probe.kind() == ProbeKind::Push;
@@ -207,12 +298,66 @@ impl MonitorInput {
             environment: self.environment.present().cloned(),
             alert_all_channels: self.alert_all_channels,
             notification_channel_ids: self.notification_channel_ids,
+            paused: self.paused,
+            identity,
         };
 
-        if let Some((field, problem)) = settings.problem() {
-            invalid!(field.to_string() => problem);
-        }
-
-        Ok(settings)
+        checked(settings)
     }
+}
+
+impl MonitorPatch {
+    fn settings(self, stored: &Monitor) -> laravel::Result<MonitorSettings> {
+        let probe = match self.probe.present() {
+            Some(probe) => with_stored_secrets(probe.clone(), Some(&stored.probe))?,
+            None => (*stored.probe).clone(),
+        };
+        let or = |sent: Sometimes<i32>, stored: i32| sent.present().copied().unwrap_or(stored);
+        let or_none = |sent: Sometimes<Option<i32>>, stored: Option<i32>| sent.present().copied().unwrap_or(stored);
+
+        checked(MonitorSettings {
+            name: self.name.present().unwrap_or(&stored.name).clone(),
+            probe,
+            interval_seconds: or(self.interval_seconds, stored.interval_seconds),
+            timeout_seconds: or(self.timeout_seconds, stored.timeout_seconds),
+            retries: or(self.retries, stored.retries),
+            retry_interval_seconds: or_none(self.retry_interval_seconds, stored.retry_interval_seconds),
+            reminder_minutes: or_none(self.reminder_minutes, stored.reminder_minutes),
+            degraded_after_ms: or_none(self.degraded_after_ms, stored.degraded_after_ms),
+            certificate_warning_days: or_none(self.certificate_warning_days, stored.certificate_warning_days),
+            inverted: self.inverted.present().copied().unwrap_or(stored.inverted),
+            tags: self.tags,
+            group: self.group.present().cloned(),
+            environment: self.environment.present().cloned(),
+            alert_all_channels: self.alert_all_channels,
+            notification_channel_ids: self.notification_channel_ids,
+            paused: self.paused,
+            identity: Identity::new(&self.key, &self.managed_by),
+        })
+    }
+}
+
+fn with_stored_secrets(probe: Probe, stored: Option<&Probe>) -> laravel::Result<Probe> {
+    match stored {
+        // Without this the new login would be stored, and sent, with no password at all...
+        Some(stored) if probe.drops_password_of(stored) => {
+            invalid!("probe.auth.password".to_string() => "Send the password again when the username changes.")
+        }
+        Some(stored) => {
+            if let Some(field) = probe.secret_for_another_server(stored) {
+                invalid!(field.to_string() => "Send this secret again when the scheme, host or port of the URL changes, or leave the header or login out.");
+            }
+
+            Ok(probe.keeping_secrets_of(stored))
+        }
+        None => Ok(probe),
+    }
+}
+
+fn checked(settings: MonitorSettings) -> laravel::Result<MonitorSettings> {
+    if let Some((field, problem)) = settings.problem() {
+        invalid!(field.to_string() => problem);
+    }
+
+    Ok(settings)
 }

@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::models::{
     ActorKind, Announcement, ApiKey, Flow, Invitation, LogCategory, LogEntry, LogLevel, MaintenanceWindow, Monitor,
-    MonitorEnvironment, MonitorGroup, NotificationChannel, Service, StatusPage, Tag, User,
+    MonitorEnvironment, MonitorGroup, NotificationChannel, Service, SharedAnnouncement, StatusPage, Tag, User,
 };
 
 const ACTOR: &str = "log_actor";
@@ -93,10 +93,15 @@ events! {
     MonitorResumed => "monitor.resumed", Change, Info;
     MonitorChecked => "monitor.checked", Change, Info;
     MonitorsDeleted => "monitors.deleted", Change, Warning;
+    MonitorsDeleteFailed => "monitors.delete_failed", System, Error;
     MonitorsPaused => "monitors.paused", Change, Info;
     MonitorsResumed => "monitors.resumed", Change, Info;
     MonitorsGrouped => "monitors.grouped", Change, Info;
     MonitorsTagged => "monitors.tagged", Change, Info;
+    MonitorsUntagged => "monitors.untagged", Change, Info;
+    MonitorsIntervalChanged => "monitors.interval_changed", Change, Info;
+    MonitorsEnvironmentChanged => "monitors.environment_changed", Change, Info;
+    MonitorsChannelsChanged => "monitors.channels_changed", Change, Info;
     MonitorsImported => "monitors.imported", Change, Info;
     MonitorsExported => "monitors.exported", Change, Info;
     GroupCreated => "group.created", Change, Info;
@@ -104,6 +109,9 @@ events! {
     GroupDeleted => "group.deleted", Change, Warning;
     GroupPaused => "group.paused", Change, Info;
     GroupResumed => "group.resumed", Change, Info;
+    GroupOffboardingStarted => "group.offboarding_started", Change, Warning;
+    GroupOffboardingTakenBack => "group.offboarding_taken_back", Change, Info;
+    GroupOffboarded => "group.offboarded", Change, Warning;
     ServiceDown => "service.down", Check, Error;
     ServiceRecovered => "service.recovered", Check, Info;
     ServiceCreated => "service.created", Change, Info;
@@ -121,6 +129,7 @@ events! {
     TagCreated => "tag.created", Change, Info;
     TagUpdated => "tag.updated", Change, Info;
     TagDeleted => "tag.deleted", Change, Warning;
+    EnvironmentCreated => "environment.created", Change, Info;
     EnvironmentUpdated => "environment.updated", Change, Info;
     EnvironmentDeleted => "environment.deleted", Change, Warning;
     StatusPageCreated => "status_page.created", Change, Info;
@@ -132,11 +141,17 @@ events! {
     AnnouncementCreated => "announcement.created", Change, Info;
     AnnouncementUpdated => "announcement.updated", Change, Info;
     AnnouncementDeleted => "announcement.deleted", Change, Warning;
+    SharedAnnouncementCreated => "shared_announcement.created", Change, Info;
+    SharedAnnouncementUpdated => "shared_announcement.updated", Change, Info;
+    SharedAnnouncementResolved => "shared_announcement.resolved", Change, Info;
+    SharedAnnouncementReopened => "shared_announcement.reopened", Change, Info;
+    SharedAnnouncementDeleted => "shared_announcement.deleted", Change, Warning;
     ChannelCreated => "channel.created", Change, Info;
     ChannelUpdated => "channel.updated", Change, Info;
     ChannelDeleted => "channel.deleted", Change, Warning;
     ChannelTested => "channel.tested", Change, Info;
     MaintenanceCreated => "maintenance.created", Change, Info;
+    MaintenanceStarted => "maintenance.started", Change, Info;
     MaintenanceUpdated => "maintenance.updated", Change, Info;
     MaintenanceDeleted => "maintenance.deleted", Change, Warning;
     MaintenanceFinished => "maintenance.finished", Change, Info;
@@ -163,6 +178,7 @@ events! {
     InvitationResent => "invitation.resent", Team, Info;
     InvitationRevoked => "invitation.revoked", Team, Info;
     InvitationAccepted => "invitation.accepted", Team, Info;
+    AdminCreated => "user.admin_created", Team, Warning;
     UserRoleChanged => "user.role_changed", Team, Warning;
     UserRemoved => "user.removed", Team, Warning;
     ApiKeyCreated => "api_key.created", Team, Info;
@@ -299,6 +315,7 @@ subjects! {
     Tag => "tag", name;
     StatusPage => "status_page", name;
     Announcement => "announcement", title;
+    SharedAnnouncement => "shared_announcement", title;
     NotificationChannel => "channel", name;
     MaintenanceWindow => "maintenance", title;
     User => "user", name;

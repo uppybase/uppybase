@@ -7,19 +7,22 @@ use crate::http::handlers::{
     accepted_invitations, alerting_settings, announcements, api_key_rotations, api_keys, api_reference,
     automation_activations, automation_publications, automation_rules, automation_runs, automation_test_runs,
     automation_version_restorations, automations, backup_bucket_tests, backup_downloads, backup_recovery_keys,
-    backup_settings, backups, command_palette, command_palette_services, dashboard, display_preferences, environments,
-    group_pauses, groups, heartbeat_schedules, incident_exports, incident_resolutions, incident_updates, incidents,
-    invitation_resends, invitations, log_exports, logs, mail_messages, mail_settings, mail_settings_tests,
-    mail_webhook_receipts, mail_webhooks, maintenance_completions, maintenance_extensions, maintenance_windows,
-    monitor_checks, monitor_exports, monitor_import_previews, monitor_imports, monitor_pauses,
-    monitor_selection_groups, monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors,
-    notification_channel_tests, notification_channels, onboarding_dismissals, page_subscribers, password_reset_links,
-    password_resets, passwords, profile, public_page_subscribers, public_status_pages, recovery_codes, security,
-    server_move_arrivals, server_move_closures, server_move_copies, server_move_rehearsals, server_move_takeovers,
-    server_moves, service_checks, service_incidents, service_mutes, service_pauses, services, sessions, settings,
-    setup, setup_backups, setup_mail, setup_moves, status_page_badges, status_page_feeds, status_page_monitor_badges,
-    status_pages, subscription_cancellations, subscription_confirmations, subscriptions, tags, two_factor,
-    two_factor_challenges, two_factor_confirmations, user_two_factor, users,
+    backup_settings, backups, command_palette, dashboard, display_preferences, environments,
+    group_offboarding_completions, group_offboardings, group_pauses, groups, heartbeat_schedules, incident_exports,
+    incident_resolutions, incident_updates, incidents, invitation_resends, invitations, log_exports, logs,
+    mail_messages, mail_settings, mail_settings_tests, mail_webhook_receipts, mail_webhooks, maintenance_completions,
+    maintenance_extensions, maintenance_monitors, maintenance_previews, maintenance_windows, monitor_checks,
+    monitor_exports, monitor_import_previews, monitor_imports, monitor_list_preferences, monitor_pauses,
+    monitor_selection_channels, monitor_selection_environments, monitor_selection_groups, monitor_selection_intervals,
+    monitor_selection_pauses, monitor_selection_tags, monitor_selections, monitors, notification_channel_tests,
+    notification_channels, onboarding_dismissals, page_subscribers, password_reset_links, password_resets, passwords,
+    profile, public_page_subscribers, public_status_pages, recovery_codes, security, server_move_arrivals,
+    server_move_closures, server_move_copies, server_move_rehearsals, server_move_takeovers, server_moves,
+    service_checks, service_incidents, service_mutes, service_pauses, services, sessions, settings, setup,
+    setup_backups, setup_mail, setup_moves, shared_announcement_previews, shared_announcement_resolutions,
+    shared_announcements, status_page_badges, status_page_feeds, status_page_monitor_badges, status_pages,
+    subscription_cancellations, subscription_confirmations, subscriptions, tags, two_factor, two_factor_challenges,
+    two_factor_confirmations, user_two_factor, users,
 };
 use crate::http::middleware::{identify_user, require_admin};
 
@@ -52,13 +55,19 @@ pub fn routes(route: &mut Router) {
         route.get("/services", services::index);
         route.get("/services/{service}", services::show);
         route.get("/incidents", incidents::index);
+        route.get("/groups/{monitor_group}", groups::show);
         route.get("/incidents/export", incident_exports::show);
         route.get("/incidents/{incident}", incidents::show);
         route.get("/maintenance", maintenance_windows::index);
+        route.get(
+            "/maintenance/{maintenance_window}/monitors",
+            maintenance_monitors::index,
+        );
         route.get("/settings", settings::show);
         route.get("/settings/profile", profile::edit);
         route.put("/settings/profile", profile::update);
         route.put("/settings/profile/display", display_preferences::update);
+        route.put("/settings/profile/monitor-list", monitor_list_preferences::update);
         route.get("/settings/api-keys", api_keys::index);
         route.post("/settings/api-keys", api_keys::store);
         route.delete("/settings/api-keys/{api_key}", api_keys::destroy);
@@ -73,8 +82,8 @@ pub fn routes(route: &mut Router) {
             two_factor_confirmations::store,
         );
         route.post("/settings/security/recovery-codes", recovery_codes::store);
-        route.get("/command-palette", command_palette::show);
-        route.get("/command-palette/services", command_palette_services::show);
+        // Not at the address of before, where a page still open from an older version expects another shape.
+        route.get("/command-palette/results", command_palette::show);
         route.post("/logout", sessions::destroy);
 
         route.middleware(require_admin).group(admin_routes);
@@ -156,6 +165,13 @@ fn admin_routes(route: &mut Router) {
     route.delete("/monitors/{monitor}/pause", monitor_pauses::destroy);
     route.post("/groups/{monitor_group}/pause", group_pauses::store);
     route.delete("/groups/{monitor_group}/pause", group_pauses::destroy);
+    route.get("/groups/{monitor_group}/offboarding", group_offboardings::show);
+    route.post("/groups/{monitor_group}/offboarding", group_offboardings::store);
+    route.delete("/groups/{monitor_group}/offboarding", group_offboardings::destroy);
+    route.post(
+        "/groups/{monitor_group}/offboarding/completion",
+        group_offboarding_completions::store,
+    );
     route.get("/services/create", services::create);
     route.post("/services", services::store);
     route.get("/services/{service}/edit", services::edit);
@@ -178,6 +194,12 @@ fn admin_routes(route: &mut Router) {
     route.delete("/monitor-selection/pause", monitor_selection_pauses::destroy);
     route.put("/monitor-selection/group", monitor_selection_groups::update);
     route.post("/monitor-selection/tags", monitor_selection_tags::store);
+    route.delete("/monitor-selection/tags", monitor_selection_tags::destroy);
+    route.put("/monitor-selection/environment", monitor_selection_environments::update);
+    route.put("/monitor-selection/interval", monitor_selection_intervals::update);
+    route.post("/monitor-selection/channels", monitor_selection_channels::store);
+    route.put("/monitor-selection/channels", monitor_selection_channels::update);
+    route.delete("/monitor-selection/channels", monitor_selection_channels::destroy);
 
     route.get("/logs", logs::index);
     route.get("/logs/export", log_exports::show);
@@ -238,8 +260,25 @@ fn admin_routes(route: &mut Router) {
         announcements::destroy,
     );
 
+    route.get("/announcements", shared_announcements::index);
+    route.get("/announcements/create", shared_announcements::create);
+    route.post("/announcements", shared_announcements::store);
+    route.post("/announcements/preview", shared_announcement_previews::store);
+    route.get("/announcements/{shared_announcement}", shared_announcements::show);
+    route.put("/announcements/{shared_announcement}", shared_announcements::update);
+    route.delete("/announcements/{shared_announcement}", shared_announcements::destroy);
+    route.post(
+        "/announcements/{shared_announcement}/resolution",
+        shared_announcement_resolutions::store,
+    );
+    route.delete(
+        "/announcements/{shared_announcement}/resolution",
+        shared_announcement_resolutions::destroy,
+    );
+
     route.get("/maintenance/create", maintenance_windows::create);
     route.post("/maintenance", maintenance_windows::store);
+    route.post("/maintenance/preview", maintenance_previews::store);
     route.get("/maintenance/{maintenance_window}/edit", maintenance_windows::edit);
     route.put("/maintenance/{maintenance_window}", maintenance_windows::update);
     route.delete("/maintenance/{maintenance_window}", maintenance_windows::destroy);

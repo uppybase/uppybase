@@ -38,6 +38,7 @@ async fn the_overview_summarizes_the_last_day(app: Application) -> laravel::Resu
     })
     .await?;
 
+    let day = format!("history.monitors.{}", monitor.id);
     app.get("/monitors")
         .acting_as(&user)
         .await
@@ -47,11 +48,14 @@ async fn the_overview_summarizes_the_last_day(app: Application) -> laravel::Resu
         .equals("monitors.0.name", "API")
         .equals("monitors.0.kind", "http")
         .equals("monitors.0.target", "https://example.com/health")
-        .equals("monitors.0.status", "up")
-        .equals("monitors.0.uptime", 1.0)
-        .equals("monitors.0.avg_response_ms", 200)
-        .has_count("monitors.0.buckets", 48)
-        .missing("monitors.0.push_token");
+        .missing("monitors.0.push_token")
+        .equals(&format!("statuses.{}.0", monitor.id), "up")
+        .missing("history")
+        .load_deferred_props()
+        .await
+        .equals(&format!("{day}.uptime"), 1.0)
+        .equals(&format!("{day}.avg_response_ms"), 200)
+        .has_count(&format!("{day}.buckets"), 48);
 
     Ok(())
 }
@@ -59,16 +63,19 @@ async fn the_overview_summarizes_the_last_day(app: Application) -> laravel::Resu
 #[laravel::test]
 async fn a_monitor_without_results_still_has_empty_buckets(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
-    Monitor::factory().push().create().await?;
+    let monitor = Monitor::factory().push().create().await?;
 
+    let day = format!("history.monitors.{}", monitor.id);
     app.get("/monitors")
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("monitors.0.uptime", json!(null))
         .equals("monitors.0.target", json!(null))
-        .has_count("monitors.0.buckets", 48)
-        .equals("monitors.0.buckets.47.checks", 0);
+        .load_deferred_props()
+        .await
+        .equals(&format!("{day}.uptime"), json!(null))
+        .has_count(&format!("{day}.buckets"), 48)
+        .equals(&format!("{day}.buckets.47"), json!([0, 0, null]));
 
     Ok(())
 }
@@ -789,7 +796,7 @@ async fn a_slow_threshold_is_saved_prefilled_and_validated(app: Application) -> 
 #[laravel::test]
 async fn a_slow_monitor_shows_as_degraded_on_the_overview(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
-    create!(Monitor::factory() {
+    let monitor = create!(Monitor::factory() {
         status: MonitorStatus::Up,
         degraded_after_ms: 500,
         degraded: true,
@@ -800,8 +807,7 @@ async fn a_slow_monitor_shows_as_degraded_on_the_overview(app: Application) -> l
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("monitors.0.degraded", true)
-        .equals("monitors.0.degraded_after_ms", 500);
+        .equals(&format!("statuses.{}.0", monitor.id), "degraded");
 
     Ok(())
 }

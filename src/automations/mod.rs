@@ -11,6 +11,7 @@ pub mod matching;
 pub mod messages;
 pub mod notices;
 pub mod options;
+pub mod reach;
 pub mod rules;
 pub mod runtime;
 pub mod scope;

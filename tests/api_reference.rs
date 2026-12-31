@@ -2,12 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use app::actions::services;
 use app::models::{
-    Announcement, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, IncidentMessage, MaintenanceWindow,
-    Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, PageService, PageServiceRole, Recurrence, Service,
-    ServiceRole, ServiceRoleMember, StatusPage, User,
+    Announcement, ApiAccess, ApiKey, Backup, CheckResult, DayOfWeek, Frequency, Incident, IncidentMessage, Label,
+    MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, PageService, PageServiceRole,
+    Recurrence, Selector, Service, ServiceRole, ServiceRoleMember, StatusPage, Tag, User,
 };
 use laravel::http::client;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -189,7 +189,15 @@ async fn the_document_describes_every_api_route_and_nothing_else(app: Applicatio
         let operation = &documented[key];
         let responses = &operation["responses"];
         let needs_key = middleware.iter().any(|name| name.contains("AuthenticateVia"));
-        let needs_admin = middleware.iter().any(|name| name.ends_with("require_write_access"));
+        let is_closed_to_some = middleware.iter().any(|name| {
+            [
+                "require_write_access",
+                "require_maintenance_access",
+                "refuse_maintenance_keys",
+            ]
+            .iter()
+            .any(|guard| name.ends_with(guard))
+        });
 
         assert_eq!(
             !is_public(operation),
@@ -202,13 +210,18 @@ async fn the_document_describes_every_api_route_and_nothing_else(app: Applicatio
             "{key:?}: 401 does not match the route"
         );
         assert_eq!(
+            responses.get("503").is_some(),
+            needs_key,
+            "{key:?}: 503 during a move does not match the route"
+        );
+        assert_eq!(
             responses.get("403").is_some(),
-            needs_admin,
+            is_closed_to_some,
             "{key:?}: 403 does not match the route"
         );
         assert_eq!(
             responses.get("429").is_some(),
-            middleware.iter().any(|name| name.ends_with("Throttle")),
+            middleware.iter().any(|name| name.ends_with("throttle_api_key")),
             "{key:?}: 429 does not match the route"
         );
     }
@@ -337,6 +350,16 @@ async fn every_documented_guard_holds(app: Application) -> laravel::Result<()> {
     let document = document(&app).await;
     let viewer = User::factory().viewer().create().await?;
     let token = token_for(&viewer).await?;
+    let for_deploys = ApiKey::generate_token();
+    create!(ApiKey {
+        user_id: None::<laravel::str::Uuid>,
+        created_by_id: User::factory().create().await?.id,
+        name: "Deploys",
+        token_hash: ApiKey::hash(&for_deploys),
+        token_prefix: ApiKey::prefix(&for_deploys),
+        access: ApiAccess::Maintenance,
+    })
+    .await?;
     let ids = BTreeMap::from([
         ("monitor", UNKNOWN_ID.to_string()),
         ("status_page", UNKNOWN_ID.to_string()),
@@ -346,9 +369,15 @@ async fn every_documented_guard_holds(app: Application) -> laravel::Result<()> {
         ("service", UNKNOWN_ID.to_string()),
         ("incident", UNKNOWN_ID.to_string()),
         ("incident_message", UNKNOWN_ID.to_string()),
+        ("tag", UNKNOWN_ID.to_string()),
+        ("monitor_group", UNKNOWN_ID.to_string()),
+        ("monitor_environment", UNKNOWN_ID.to_string()),
+        ("key", "nothing-has-this-key".to_string()),
     ]);
 
     for ((method, path), operation) in operations(&document) {
+        // So many requests without a valid key would otherwise be told to slow down...
+        app.travel(1.minutes());
         let url = fill(&path, &ids);
         let body = operation.get("requestBody").map(|_| json!({}));
 
@@ -363,11 +392,15 @@ async fn every_documented_guard_holds(app: Application) -> laravel::Result<()> {
         }
 
         if operation["responses"].get("403").is_some() {
-            send(&app, &method, &url, Some(&token), body.as_ref())
+            // A viewer may read, so what is closed there is closed to a key for maintenance.
+            let refused = if method == "GET" { &for_deploys } else { &token };
+            send(&app, &method, &url, Some(refused), body.as_ref())
                 .await
                 .assert_forbidden()
                 .assert_json_path("message", "Forbidden");
-        } else if operation["responses"].get("404").is_some() && path.contains("{monitor}") {
+        }
+
+        if method == "GET" && operation["responses"].get("404").is_some() && path.contains("{monitor}") {
             send(&app, &method, &url, Some(&token), None)
                 .await
                 .assert_not_found()
@@ -401,6 +434,10 @@ async fn errors_are_json_everywhere_under_the_api(app: Application) -> laravel::
         ("/api/v1/notification-channels", UNKNOWN_ID),
         ("/api/v1/maintenance-windows", UNKNOWN_ID),
         ("/api/v1/services", UNKNOWN_ID),
+        ("/api/v1/tags", UNKNOWN_ID),
+        ("/api/v1/groups", UNKNOWN_ID),
+        ("/api/v1/environments", UNKNOWN_ID),
+        ("/api/v1/incidents", UNKNOWN_ID),
     ] {
         app.get(format!("{url}/{id}"))
             .token(&token)
@@ -447,7 +484,14 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
     })
     .await?;
     let ids = BTreeMap::from([
+        ("key", "an-example".to_string()),
         ("incident", incident.id.to_string()),
+        ("tag", Tag::factory().create().await?.id.to_string()),
+        ("monitor_group", MonitorGroup::factory().create().await?.id.to_string()),
+        (
+            "monitor_environment",
+            MonitorEnvironment::factory().create().await?.id.to_string(),
+        ),
         (
             "service",
             service_with(&Monitor::factory().create().await?).await?.id.to_string(),
@@ -487,6 +531,13 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
             .unwrap_or_else(|| panic!("{method} {path} has no examples"))
             .clone();
 
+        // Whatever other examples create at the key is removed again, so there is no work to renew...
+        let to_renew = if path.ends_with("/by-key/{key}/renewal") {
+            Some(create!(MaintenanceWindow::factory().covering_all() { key: Some("an-example") }).await?)
+        } else {
+            None
+        };
+
         for (name, example) in examples {
             let body: Value = serde_json::from_str(&example["value"].to_string().replace(EXAMPLE_ID, &free_monitor))?;
             let response = send(&app, &method, &fill(&path, &ids), Some(&token), Some(&body)).await;
@@ -504,18 +555,23 @@ async fn the_request_examples_work(app: Application) -> laravel::Result<()> {
             }
 
             // Created examples are removed again, so examples that share a unique slug don't collide...
-            if method == "POST" && response.status() == 201 {
+            if response.status() == 201 {
+                let collection = path.trim_end_matches("/by-key/{key}");
                 let id = response.json()["id"].as_str().unwrap().to_string();
                 send(
                     &app,
                     "DELETE",
-                    &format!("{}/{id}", fill(&path, &ids)),
+                    &format!("{}/{id}", fill(collection, &ids)),
                     Some(&token),
                     None,
                 )
                 .await
                 .assert_no_content();
             }
+        }
+
+        if let Some(window) = to_renew {
+            window.delete().await?;
         }
     }
 
@@ -582,6 +638,11 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
     assert_matches(&document, "Monitor", &shown);
     assert_matches(&document, "Group", &shown["group"]);
     assert_matches(&document, "Environment", &shown["environment"]);
+    Tag::factory().create().await?;
+    for (path, schema) in [("tags", "Tag"), ("groups", "Group"), ("environments", "Environment")] {
+        let listed = app.get(format!("/api/v1/{path}")).token(&token).await.json();
+        assert_matches(&document, schema, &listed[0]);
+    }
 
     let results = app
         .get(format!("/api/v1/monitors/{}/results", monitor.id))
@@ -594,6 +655,15 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
     let incidents = app.get("/api/v1/incidents").token(&token).await.json();
     assert_matches(&document, "IncidentPage", &incidents);
     assert_matches(&document, "Incident", &incidents["data"][0]);
+    let shown = app
+        .get(format!(
+            "/api/v1/incidents/{}",
+            incidents["data"][0]["id"].as_str().unwrap()
+        ))
+        .token(&token)
+        .await
+        .json();
+    assert_eq!(shown, incidents["data"][0]);
 
     let of_service = create!(Incident {
         service_id: on_page.id,
@@ -650,6 +720,18 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
 
     let once = MaintenanceWindow::factory().create().await?;
     once.monitors().attach(&monitor).await?;
+    let mut once = once;
+    let tag = Tag::factory().create().await?;
+    update!(once {
+        selector: Some(Selector {
+            tags: Some(vec![Label {
+                id: tag.id,
+                name: tag.name
+            }]),
+            ..Selector::default()
+        }),
+    })
+    .await?;
     let shown = app
         .get(format!("/api/v1/maintenance-windows/{}", once.id))
         .token(&token)
@@ -657,6 +739,7 @@ async fn responses_have_exactly_the_documented_fields(app: Application) -> larav
         .json();
     assert_matches(&document, "MaintenanceWindow", &shown);
     assert_matches(&document, "Occurrence", &shown["next_occurrence"]);
+    assert_matches(&document, "MaintenanceSelector", &shown["selector"]);
 
     let service = service_with(&monitor).await?;
     let needed = Service::factory().create().await?;

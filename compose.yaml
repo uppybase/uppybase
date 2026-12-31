@@ -14,6 +14,8 @@ x-uppybase: &uppybase
         SERVER_PORT: '8000'
         DB_CONNECTION: postgres
         DATABASE_URL: postgres://uppybase:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/uppybase
+        # Of each process. PostgreSQL allows 100 in all.
+        DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-20}
         REDIS_URL: redis://redis:6379
         QUEUE_CONNECTION: redis
         CACHE_STORE: redis
@@ -44,8 +46,9 @@ services:
 
     worker:
         <<: *uppybase
-        # Checks mostly wait on the network, so one worker process can run many of them side by side.
-        command: queue:work --queue=default,subscribers --concurrency=${WORKER_CONCURRENCY:-8}
+        # Checks mostly wait on the network, so one worker process can run many of them side by side. It starts a second
+        # process for alerts by itself. See "Many monitors" in README.md.
+        command: queue:work --queue=default,subscribers --concurrency=${WORKER_CONCURRENCY:-128}
         stop_grace_period: 2m
         healthcheck:
             disable: true

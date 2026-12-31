@@ -169,7 +169,7 @@ async fn a_missed_deadline_is_handed_out_once_and_again_when_the_job_got_lost(ap
     monitors::dispatch_due().await?;
     queue.assert_pushed_times::<CheckMonitor>(1);
 
-    app.travel(6.minutes());
+    app.travel(16.minutes());
     monitors::dispatch_due().await?;
     queue.assert_pushed_times::<CheckMonitor>(2);
 
@@ -426,7 +426,9 @@ async fn a_run_is_timed_from_its_start(app: Application) -> laravel::Result<()> 
         .acting_as(&admin)
         .await
         .assert_inertia()
-        .equals("monitors.0.avg_response_ms", Value::Null);
+        .load_deferred_props()
+        .await
+        .equals(&format!("history.monitors.{}.avg_response_ms", monitor.id), Value::Null);
 
     // Without a start, the job's own word for it counts.
     app.get(push_url(&monitor, "?status=up&ping=1234.4")).await.assert_ok();

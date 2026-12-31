@@ -110,7 +110,7 @@ async fn a_window_can_be_created_updated_and_deleted(app: Application) -> larave
                 "duration_minutes": 60,
                 "timezone": "America/New_York",
             },
-            "monitor_ids": [api.id, "01a23667-f4a3-79b4-9c4d-36eaba60ccf6"],
+            "monitor_ids": [api.id],
         }))
         .await
         .assert_created()
@@ -286,8 +286,13 @@ async fn work_in_progress_is_extended_and_finished_through_the_api(app: Applicat
         .await;
     }
 
-    // Over now, so there is nothing left to end or stretch.
-    app.post(&completion).token(&token).await.assert_status(409);
+    // Over now: ending it again does no harm, and there is nothing left to stretch.
+    app.travel(1.minute());
+    app.post(&completion)
+        .token(&token)
+        .await
+        .assert_ok()
+        .assert_json_path("ends_at", json!(at("2027-01-05T12:00:00Z")));
     app.post(&extension)
         .token(&token)
         .json(json!({ "minutes": 30 }))

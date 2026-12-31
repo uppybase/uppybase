@@ -35,7 +35,7 @@ The script asks for a port and your public URL, starts uppybase and waits until 
 - **Retries before an alert**: a monitor is down only after its retries are used up, so one slow response doesn't wake anyone.
 - **Uptime counted from outages**: uptime is the time outside incidents, and a failed check that recovers on a retry doesn't lower it.
 - **Inverted monitors** for something that should stay unreachable, such as a closed port or a retired URL.
-- **Groups, environments and tags** to keep many monitors in order.
+- **Groups, environments and tags** to keep many monitors in order. A group has a page with everything of one customer or project, and offboarding from there pauses it first, which you can take back, before anything is deleted.
 
 ### Services
 
@@ -52,6 +52,8 @@ A service bundles the monitors that keep one thing running, so you see whether t
 - **Mute a service** to stop the messages about it while its checks, incidents and uptime go on, and its monitors still alert.
 - **Uptime per service**, counted from those incidents and from outages elsewhere that took it down.
 
+**Many sites on one server?** Make a service of each server, with a monitor on the server itself, such as a ping or a TCP port, as its critical role. Then make the sites or their services depend on it. When the server goes down, everything on it reads as down because of that server. uppybase never guesses this itself: during a large outage the dashboard shows what the monitors that are down have in common, such as a tag, and leaves the conclusion to you. With hundreds of sites, let a script make these services [through the API](#rest-api).
+
 Alerts are still per monitor.
 
 ### Alerts
@@ -59,7 +61,7 @@ Alerts are still per monitor.
 - **Fourteen channels**: email, Slack, Microsoft Teams, Discord, Telegram, Google Chat, Mattermost, Matrix, Pushover, ntfy, Gotify, PagerDuty, a webhook, or your own [Apprise](https://github.com/caronc/apprise-api) server for everything else.
 - **Routing per monitor**: alert every channel, or only the ones a monitor picks.
 - **Reminders** while a monitor stays down, at an interval you set.
-- **Maintenance windows**, once or on a schedule, that pause checks and alerts. Finish one early when the work is done, or extend it when it takes longer.
+- **Maintenance windows**, once or on a schedule, that pause checks and alerts for all monitors, some of them, or whatever has a tag, group, environment or service. Finish one early when the work is done, or extend it when it takes longer.
 
 ### Status pages
 
@@ -67,7 +69,7 @@ Alerts are still per monitor.
 
 - **Public pages** with the current state and 90 days of history for each monitor.
 - **Services on a page**: show "Webshop" as one line, under a public name if you like. What is inside stays hidden, except the roles you choose to show.
-- **Announcements** for an outage or planned work.
+- **Announcements** for an outage or planned work. When it concerns many pages, write one, pick the pages by hand or by the tag, group or environment of what they show, and later change or resolve it on all of them together. Visitors of a page never see that others got it too.
 - **Subscribers**: visitors follow a page by RSS, or by email when you turn that on. They get the announcements and incident updates you choose to email, and outages automatically if you want that for the page.
 - **Your own look**: a logo, a theme and a footer text.
 - **Your own domain**, such as `status.example.com`.
@@ -91,6 +93,33 @@ uppybase runs as five containers: the web app, a queue worker, the scheduler (wh
 The [install script](install.sh) installs into `~/uppybase`, asks for the port (default `8000`) and the public URL, writes a `.env` with a fresh `APP_KEY` and a random database password, starts the stack and waits until it responds. Then open `<your URL>/setup` to create the admin account.
 
 To skip the questions, set `UPPYBASE_PORT`, `UPPYBASE_URL` and `UPPYBASE_DIR` (pipe into `sh` with the variables after it: `... | UPPYBASE_PORT=9000 sh`). `UPPYBASE_IMAGE` picks another image, and `UPPYBASE_SOURCE=/path/to/checkout` builds the image from a local checkout instead of pulling it.
+
+### Unattended install
+
+Everything can be set up without a browser, for example from Ansible or cloud-init. Give the install script the first admin, and it creates that account before the app starts to listen, so `/setup` is never open to anyone else:
+
+```shell
+export UPPYBASE_PORT=8000 UPPYBASE_URL=https://status.example.com
+export UPPYBASE_ADMIN_EMAIL=you@example.com UPPYBASE_ADMIN_PASSWORD='a long password'
+curl -fsSL https://raw.githubusercontent.com/uppybase/uppybase/main/install.sh | sh
+```
+
+Then, in the install directory, make a [team key](#rest-api) and script the rest through the REST API:
+
+```shell
+TOKEN="$(docker compose exec -T app uppybase api-key:create Terraform --access write --lifetime 1_year --if-missing)"
+```
+
+Only the token goes to standard output, once; everything else goes to standard error. Store it right away in your secret manager.
+
+| Command | What it does |
+| --- | --- |
+| `admin:create --email <address>` | Creates an admin. `--name` sets their name, and `--first` does nothing once anybody has an account. |
+| `api-key:create <name>` | Creates a team key. `--access` is `read`, `write` or `maintenance`, and `--lifetime` is `30_days`, `90_days`, `1_year` or `never`. |
+
+Both are safe to run again. An admin who exists keeps their password, and a viewer is not made an admin. A team key that works is never replaced: the command fails, or with `--if-missing` succeeds and prints nothing. An expired key does not count as existing. `--if-missing` still fails when the key that exists has other access.
+
+The password is read from `UPPYBASE_ADMIN_PASSWORD` or asked for, never taken as an argument. Don't keep it in `.env`, which every container gets. On a server that is on [standby or retired](#moving-to-another-server) both commands refuse to make anything, because it would be lost.
 
 ### Manual install
 
@@ -122,6 +151,24 @@ Outgoing mail (alert emails, invitations and password resets) is set up in the a
 The database, Redis and driver settings are fixed in `compose.yaml`. The app speaks plain HTTP: put a reverse proxy such as Caddy or nginx in front of it for HTTPS. Then set `TRUSTED_PROXIES` in `.env` to the proxy's address or network (for example `172.16.0.0/12` for a proxy on the same Docker host, or `*` if the proxy overwrites `X-Forwarded-For`), so the app sees the real client address and generates `https://` links.
 
 Ping monitors use unprivileged ICMP sockets, so the containers run with every Linux capability dropped. `compose.yaml` sets `net.ipv4.ping_group_range` for this.
+
+### Many monitors
+
+Checks mostly wait for an answer, so the worker runs several side by side. When many sites stop answering at once, each of those checks lasts until its timeout. With too few places, the other checks then run late. Alerts do not wait for that: the worker starts a second process that handles nothing but alerts.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `WORKER_CONCURRENCY` | `128` | How many checks run side by side. Read by `compose.yaml`; without Docker, pass `--concurrency` to `queue:work`. |
+| `ALERT_WORKER_CONCURRENCY` | `4` | How many jobs about alerts run side by side, on top of the checks. |
+| `DB_MAX_CONNECTIONS` | `20` | The most database connections each process opens. Without Docker the default is 10. |
+
+A check that waits holds no database connection and little memory, so many places cost little. What matters is how many sites can hang at once: with 300 of 1000 sites that stopped answering, a timeout of 10 seconds and a check every minute, 32 places were not enough. Checks ran more than a minute late, and it took over six minutes until all 300 were marked down. With 128 places nothing ran late and all 300 were down in under two and a half. With 4000 sites, of which 400 hung, 128 was still enough, and 512 hardly helped. Held to one processor core and 2 GB of memory in Docker, 128 places also kept up with 1000 sites of which 300 hung. This was measured on a fast laptop with made-up sites on the same machine, so take it as a comparison, not as a promise for your server.
+
+If checks run late, raise `WORKER_CONCURRENCY` first. An older `compose.yaml` runs 8 checks side by side unless `.env` says otherwise; re-run the install command, or set `WORKER_CONCURRENCY=128` yourself. Each check can use two network connections at once, so without Docker the worker needs a limit on open files (`ulimit -n`) well above twice that number.
+
+Four processes use the database: the web app, the worker, its process for alerts and the scheduler. Keep four times `DB_MAX_CONNECTIONS` below the 100 connections PostgreSQL allows by default, with some room for backups and migrations.
+
+The scheduler and the worker have to share one cache. With `CACHE_STORE=memory`, the default when nothing is set, they do not: monitors are then checked only once every 15 minutes, and the scheduler and the worker log an error when they start. `compose.yaml` uses Redis for it; without Docker, set `CACHE_STORE` to `redis` or `database`.
 
 ### Custom status page domains
 
@@ -175,6 +222,8 @@ docker compose up -d
 
 Migrations run automatically on start.
 
+A `compose.yaml` that stays behind also keeps its old number of checks side by side: 8, where a new one has 128. Set `WORKER_CONCURRENCY=128` in `.env` to have the same without replacing the file. A number you set yourself always stays.
+
 Every release is published as `ghcr.io/uppybase/uppybase:<version>`, such as `:1.2.3`, with `:1.2` following the newest patch release and `:latest` the newest release. To stay on one version, set it in `.env` and run `docker compose up -d`:
 
 ```ini
@@ -199,7 +248,7 @@ What you find is welcome as an [issue](https://github.com/uppybase/uppybase/issu
 
 ### Running without Docker
 
-Each [release](https://github.com/uppybase/uppybase/releases) also has Linux builds for x86_64 and aarch64, with a `checksums.txt` to verify them. An archive holds the `uppybase` binary and the `public/`, `resources/views/` and `storage/` directories it reads, so start it from the extracted directory. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12) and the system's time zone data, the `tzdata` package, which minimal container images leave out. You bring PostgreSQL and its client tools for [backups](#without-docker), Redis if your `.env` uses it for the queue, cache or sessions, a `.env` based on the included `.env.example`, and a process manager such as systemd that keeps three processes running: `./uppybase`, `./uppybase queue:work --queue=default,subscribers` and `./uppybase schedule:work`. Run `./uppybase migrate --force` on every upgrade before starting them.
+Each [release](https://github.com/uppybase/uppybase/releases) also has Linux builds for x86_64 and aarch64, with a `checksums.txt` to verify them. An archive holds the `uppybase` binary and the `public/`, `resources/views/` and `storage/` directories it reads, so start it from the extracted directory. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12) and the system's time zone data, the `tzdata` package, which minimal container images leave out. You bring PostgreSQL and its client tools for [backups](#without-docker), Redis if your `.env` uses it for the queue, cache or sessions, a `.env` based on the included `.env.example`, and a process manager such as systemd that keeps three processes running: `./uppybase`, `./uppybase queue:work --queue=default,subscribers --concurrency=128` and `./uppybase schedule:work`. The worker starts the process for alerts itself and has to keep running: with `--stop-when-empty`, from cron for example, alerts can stay behind. When you stop it, give it two minutes to finish (`TimeoutStopSec=120` and `KillMode=mixed` in systemd). Run `./uppybase migrate --force` on every upgrade before starting them.
 
 ### Backups
 
@@ -330,7 +379,65 @@ Everything an admin sets up can also be scripted through the REST API at `/api/v
 - A **team key** belongs to the team, not to a person, so CI, Terraform and other automations keep working when the person who made it leaves. Only admins create and revoke them.
 - A **personal key** belongs to you, is deleted with your account and can never do more than your role allows.
 
-Each key is either read-only or read & write, and expires after 30 days, 90 days, a year, or never. A week before a key expires, the admins (for a team key) or its owner get an email; rotating the key gives it a new token and keeps its name and access. Admins can also revoke a teammate's personal key, for example when it leaked. The API reference is linked from that page; the OpenAPI 3.1 document is [`resources/openapi.json`](resources/openapi.json), also served at `/api/v1/openapi.json`.
+Each key is read-only, read & write, or for maintenance only, and expires after 30 days, 90 days, a year, or never. A week before a key expires, the admins (for a team key) or its owner get an email; rotating the key gives it a new token and keeps its name and access. Admins can also revoke a teammate's personal key, for example when it leaked.
+
+[Commands](#unattended-install) make the first team key without a browser.
+
+Each key may make 600 reads and 300 writes per minute, counted apart; `API_READS_PER_MINUTE` and `API_WRITES_PER_MINUTE` in `.env` change that. The whole limit can be used at once, after which room returns evenly, so 1000 single reads take under a minute and 1000 single writes about two and a half. Past the limit the API answers `429` with `Retry-After`. Requests without a valid key are limited by address, which never holds up a valid key from that address. Behind a reverse proxy, set `TRUSTED_PROXIES` so uppybase sees those addresses.
+
+The API reference is linked from that page; the OpenAPI 3.1 document is [`resources/openapi.json`](resources/openapi.json), also served at `/api/v1/openapi.json`.
+
+To keep many sites from a script, give each record a `key` of your own. This creates the monitor the first time and updates it after that, and does nothing when nothing changed, so it is safe to run again:
+
+```bash
+curl -X PUT https://uptime.example.com/api/v1/monitors/by-key/shop.production \
+  -H "Authorization: Bearer $UPPY_TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "Shop", "probe": {"type": "http", "url": "https://shop.example.com"}, "managed_by": {"tool": "deploy-script"}}'
+```
+
+Services, status pages, notification channels and maintenance windows work the same way. `GET /api/v1/monitors?managed_by=deploy-script` lists what a script keeps.
+
+The API never returns secrets, and keeps the stored ones when a request leaves them out. They do stay with the server they were given for: when the scheme, host or port of a monitor's URL changes, send its header values, password or token again, or the API answers `422`. Earlier versions passed them on to the new address.
+
+#### Maintenance around a deploy
+
+A deploy can silence the monitors it touches without knowing their ids, and without leaving them silenced when it breaks off. Give the machine that deploys a key with **Maintenance** access: it can start, renew and finish its own maintenance and nothing else.
+
+```sh
+#!/bin/sh
+set -eu
+
+window="https://uptime.example.com/api/v1/maintenance-windows/by-key/deploy-acme"
+renewal=""
+
+api() {
+    curl -fsS --retry 3 -X "$1" "$window$2" -o /dev/null \
+        -H "Authorization: Bearer $UPPYBASE_TOKEN" -H "Content-Type: application/json" -d "$3"
+}
+
+finish() {
+    [ -z "$renewal" ] || kill "$renewal" 2>/dev/null || true
+    api POST /completion '{}' || true
+}
+
+trap finish EXIT
+trap 'exit 1' INT TERM
+
+# Fifteen minutes from now, for everything of this customer in production.
+api PUT "" '{
+    "title": "Deploy",
+    "duration_minutes": 15,
+    "selector": { "tags": ["acme"], "environments": ["production"] }
+}'
+
+# Keeps at least fifteen minutes ahead for as long as this script lives.
+while sleep 300 && kill -0 $$; do api POST /renewal '{"minutes": 15}' || true; done >/dev/null 2>&1 &
+renewal=$!
+
+./deploy.sh
+```
+
+When the script ends, for whatever reason, the monitors are checked right away and a site that is still down alerts as usual. When the machine disappears the maintenance runs out by itself. Every deploy can use the same key; two deploys that may run at the same time need one each.
 
 ## Contributing
 

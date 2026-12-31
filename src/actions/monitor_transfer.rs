@@ -6,6 +6,7 @@ use laravel::time::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::actions::identity::Identity;
 use crate::actions::maintenance;
 use crate::actions::monitors::{self, MonitorSettings};
 use crate::actions::services::{self, DependencySettings, MemberSettings, RoleSettings, ServiceSettings};
@@ -470,6 +471,8 @@ fn service_settings(service: ExportedService, candidates: &[Candidate]) -> Resul
         group: service.group,
         roles,
         dependencies: Vec::new(),
+        muted: None,
+        identity: Identity::default(),
     })
 }
 
@@ -571,6 +574,8 @@ pub async fn review(entries: Vec<Entry>) -> laravel::Result<Vec<Review>> {
                     .map(|channel| channel.id)
                     .collect(),
             ),
+            paused: None,
+            identity: Identity::default(),
         };
 
         if let Some(problem) = problem(&settings) {

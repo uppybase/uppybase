@@ -2,6 +2,7 @@ import { router } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
 import { CopyField } from '@/components/copy-field';
+import { ManagedByNotice } from '@/components/managed-by';
 import { MonitorForm } from '@/components/monitor-form';
 import { Section } from '@/components/section';
 import {
@@ -19,7 +20,7 @@ import { Button } from '@/components/ui/button';
 import { AppLayout } from '@/layouts/app-layout';
 import { FormPage } from '@/layouts/form-page';
 import { t } from '@/lib/i18n';
-import type { Channel, MonitorEnvironment, MonitorFormData, MonitorGroup } from '@/types';
+import type { Channel, ManagedBy, MonitorEnvironment, MonitorFormData, MonitorGroup } from '@/types';
 import type { Tag } from '@/types/tags';
 
 interface Props {
@@ -30,6 +31,7 @@ interface Props {
     groupOptions: MonitorGroup[];
     environmentOptions: MonitorEnvironment[];
     channels: Channel[];
+    managedBy: ManagedBy | null;
 }
 
 export default function Edit({
@@ -40,9 +42,10 @@ export default function Edit({
     groupOptions,
     environmentOptions,
     channels,
+    managedBy,
 }: Props) {
     return (
-        <FormPage title={t('monitors.edit.title')}>
+        <FormPage title={t('monitors.edit.title')} managedBy={managedBy}>
             <div className="grid gap-6">
                 {pushUrl && <PushUrl url={pushUrl} />}
 
@@ -89,6 +92,7 @@ export default function Edit({
                                         {t('monitors.danger.confirmDescription')}
                                     </AlertDialogDescription>
                                 </AlertDialogHeader>
+                                <ManagedByNotice managedBy={managedBy} />
                                 <AlertDialogFooter>
                                     <AlertDialogCancel>{t('monitors.cancel')}</AlertDialogCancel>
                                     <AlertDialogAction onClick={() => router.delete(`/monitors/${monitor.id}`)}>

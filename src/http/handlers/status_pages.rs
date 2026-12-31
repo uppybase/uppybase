@@ -1,8 +1,10 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str::Uuid;
+use laravel::validation::Sometimes;
 use serde_json::{Value, json};
 
+use crate::actions::identity::{Identity, Key};
 use crate::actions::logs::{self, Event};
 use crate::actions::mail_settings;
 use crate::actions::maintenance;
@@ -13,7 +15,7 @@ use crate::actions::status_pages::{self as status_page_actions, StatusPageSettin
 use crate::http::handlers::{status_page_badges, status_page_monitor_badges};
 use crate::http::middleware::host_of;
 use crate::http::toast;
-use crate::models::{Announcement, Monitor, PageService, PageTheme, StatusPage};
+use crate::models::{Announcement, ManagedBy, Monitor, PageService, PageTheme, StatusPage};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -47,6 +49,10 @@ pub struct StatusPageForm {
     footer_text: Option<String>,
     subscriptions_enabled: Option<bool>,
     outage_mails_enabled: Option<bool>,
+    /// What scripts and tools find it by. Omitted keeps it, `null` clears it.
+    #[validate(Key)]
+    key: Sometimes<Option<String>>,
+    managed_by: Sometimes<Option<ManagedBy>>,
 }
 
 #[laravel::input]
@@ -69,27 +75,35 @@ pub struct PageServiceRoleForm {
 
 pub async fn index() -> laravel::Result<Page> {
     let pages = StatusPage::query()
-        .with_count((StatusPage::monitors, StatusPage::services))
+        .with((StatusPage::monitors, StatusPage::services))
         .order_by(StatusPage::name.asc())
         .order_by(StatusPage::id.asc())
         .get()
         .await?;
+    let overalls = status_page_actions::overalls(
+        &pages,
+        &services::all().await?,
+        &services::links().await?,
+        &maintenance::current().await?,
+    );
 
-    let maintenance = maintenance::current().await?;
-    let mut summaries: Vec<Value> = Vec::with_capacity(pages.len());
-    for page in &pages {
-        summaries.push(json!({
-            "id": page.id,
-            "name": page.name,
-            "slug": page.slug,
-            "published": page.published,
-            "custom_domain": page.custom_domain,
-            "monitors_count": page.monitors.count(),
-            "services_count": page.services.count(),
-            "overall": status_page_actions::current_overall(page, &maintenance).await?,
-        }));
-    }
-    let pages = summaries;
+    let pages: Vec<Value> = pages
+        .iter()
+        .zip(overalls)
+        .map(|(page, overall)| {
+            json!({
+                "id": page.id,
+                "name": page.name,
+                "slug": page.slug,
+                "published": page.published,
+                "custom_domain": page.custom_domain,
+                "managed_by": page.managed_by,
+                "monitors_count": page.monitors.len(),
+                "services_count": page.services.len(),
+                "overall": overall,
+            })
+        })
+        .collect();
 
     Ok(inertia::render("status-pages/Index", props! { pages }))
 }
@@ -134,10 +148,25 @@ pub async fn edit(mut status_page: StatusPage) -> laravel::Result<Page> {
         .limit(50)
         .get()
         .await?;
+    let announcements: Vec<Value> = announcements
+        .iter()
+        .map(|announcement| {
+            json!({
+                "id": announcement.id,
+                "title": announcement.title,
+                "body": announcement.body,
+                "level": announcement.level,
+                "resolved_at": announcement.resolved_at,
+                "created_at": announcement.created_at,
+                "shared_announcement_id": announcement.shared_announcement_id,
+            })
+        })
+        .collect();
 
     Ok(inertia::render(
         "status-pages/Edit",
         props! {
+            managedBy => &status_page.managed_by,
             page => json!({
                 "id": status_page.id,
                 "name": status_page.name,
@@ -168,9 +197,10 @@ pub async fn edit(mut status_page: StatusPage) -> laravel::Result<Page> {
 }
 
 pub async fn update(status_page: StatusPage, Valid(form): Valid<StatusPageForm>) -> laravel::Result<Redirect> {
-    let status_page = status_page_actions::update(status_page, form.settings()).await?;
+    let saved = status_page_actions::update(status_page, form.settings()).await?;
 
-    logs::record(Event::StatusPageUpdated).on(&status_page).await?;
+    saved.log(Event::StatusPageCreated, Event::StatusPageUpdated).await?;
+    let status_page = saved.into_inner();
     toast::success("status_page_updated", &status_page.name)?;
 
     Ok(redirect!(index))
@@ -188,6 +218,7 @@ pub async fn destroy(status_page: StatusPage) -> laravel::Result<Redirect> {
 impl StatusPageForm {
     pub fn settings(self) -> StatusPageSettings {
         StatusPageSettings {
+            identity: Identity::new(&self.key, &self.managed_by),
             name: self.name,
             slug: self.slug,
             description: self.description,
@@ -243,7 +274,7 @@ async fn service_options() -> laravel::Result<Vec<Value>> {
 
 pub async fn monitor_options() -> laravel::Result<Vec<Value>> {
     let monitors = Monitor::query()
-        .with(Monitor::group)
+        .with((Monitor::group, Monitor::tags))
         .order_by(Monitor::name.asc())
         .order_by(Monitor::id.asc())
         .get()
@@ -257,6 +288,7 @@ pub async fn monitor_options() -> laravel::Result<Vec<Value>> {
                 "name": monitor.name,
                 "kind": monitor.probe.kind(),
                 "group": monitor.group.as_ref().map(|group| &group.name),
+                "tags": monitor.tags.iter().map(|tag| &tag.name).collect::<Vec<_>>(),
             })
         })
         .collect())

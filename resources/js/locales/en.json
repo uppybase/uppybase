@@ -493,7 +493,9 @@
             "pause": "Pause all",
             "resume": "Resume all",
             "only": "Show only this group",
-            "show": "Show every monitor in {name}"
+            "planMaintenance": "Plan maintenance",
+            "open": "Open group page",
+            "openNamed": "Open the page of {name}"
         },
         "selection": {
             "label": "Actions for the selected monitors",
@@ -503,11 +505,11 @@
             "count": "{count} selected",
             "all": "Select all {count}",
             "clear": "Clear selection",
-            "tooMany": "Select at most {max} at once.",
+            "tooMany": "Pick at most {max} by hand, or select them all.",
             "pause": "Pause",
             "resume": "Resume",
             "group": "Group",
-            "tag": "Tag",
+            "tag": "Add tag",
             "delete": "Delete",
             "groupDialog": {
                 "title": {
@@ -537,9 +539,100 @@
                 "submit": {
                     "one": "Delete 1 monitor",
                     "other": "Delete {count} monitors"
+                },
+                "background": "They are paused right away and deleted in the background. Depending on how much history they have, that can take from seconds to many minutes. Until then they stay in the list."
+            },
+            "service": "Create service",
+            "edit": "Change",
+            "editLabel": "Change the selected monitors",
+            "tagRemove": "Remove tag",
+            "environment": "Environment",
+            "interval": "Interval",
+            "channels": "Alerts",
+            "serviceTooMany": "A service takes at most {max} monitors at once.",
+            "managed": {
+                "one": "This monitor is managed by code. The next run may undo this.",
+                "all": "All {count} are managed by code. The next run may undo this.",
+                "some": "{managed} of {count} are managed by code. The next run may undo this."
+            },
+            "pauseDialog": {
+                "title": "Pause {count} monitors?",
+                "description": "They are not checked, and nobody hears of an outage, until someone resumes them.",
+                "submit": "Pause {count} monitors"
+            },
+            "removeTagDialog": {
+                "title": {
+                    "one": "Remove a tag from 1 monitor",
+                    "other": "Remove a tag from {count} monitors"
+                },
+                "description": "The tag itself and the other tags of the monitors stay.",
+                "label": "Tag",
+                "placeholder": "Pick a tag",
+                "hint": "These are the tags the selected monitors have.",
+                "submit": "Remove tag"
+            },
+            "environmentDialog": {
+                "title": {
+                    "one": "Set the environment of 1 monitor",
+                    "other": "Set the environment of {count} monitors"
+                },
+                "description": "Pick an environment or type a new name. Leave it empty to take the monitors out of theirs.",
+                "submit": "Set environment"
+            },
+            "intervalDialog": {
+                "title": {
+                    "one": "Set the interval of 1 monitor",
+                    "other": "Set the interval of {count} monitors"
+                },
+                "description": "Monitors that change are checked right away. Those the interval does not suit are skipped, and you see which.",
+                "label": "Check every",
+                "hint": "From 20 seconds to 24 hours, and up to 31 days for push monitors.",
+                "submit": "Set interval"
+            },
+            "channelsDialog": {
+                "title": {
+                    "one": "Set who 1 monitor alerts",
+                    "other": "Set who {count} monitors alert"
+                },
+                "description": "Which notification channels hear when these monitors go down or come back up.",
+                "mode": "What to do with the channels",
+                "modes": {
+                    "add": "Add",
+                    "remove": "Remove",
+                    "replace": "Replace"
+                },
+                "hints": {
+                    "add": "The monitors keep the channels they have. Monitors that alert every channel are skipped.",
+                    "remove": "Monitors that alert every channel are skipped. Use Replace to give those a choice of their own.",
+                    "replace": "The monitors alert these channels and no others."
+                },
+                "all": "Every channel, including ones added later",
+                "search": "Search channels",
+                "loading": "Loading the channels…",
+                "submit": {
+                    "add": "Add channels",
+                    "remove": "Remove channels",
+                    "replace": "Replace channels"
                 }
             },
-            "service": "Create service"
+            "outcome": {
+                "title": "{count} skipped",
+                "changed": "Changed: {count}.",
+                "unchanged": "Already so: {count}.",
+                "silenced": "{count} of the changed monitors now alert nobody.",
+                "reasons": {
+                    "scheduled": "Their job runs on a schedule, so they have no interval",
+                    "timeout": "Their timeout is not shorter than this interval",
+                    "too_long": "Only push monitors can wait longer than 24 hours",
+                    "all_channels": "They alert every channel, so there is no selection to change"
+                },
+                "more": "and {count} more",
+                "close": "Close"
+            },
+            "maintenance": "Plan maintenance",
+            "maintenanceTooMany": "A window takes at most {max} hand-picked monitors. Filter on a tag, group or environment and select them all: the window then follows it, also for monitors you add later.",
+            "announce": "Announce",
+            "announceTooMany": "At most {max} hand-picked monitors can be looked up. Filter on a tag, group or environment and select them all, or choose the status pages by hand."
         },
         "environment": {
             "label": "Environment",
@@ -550,6 +643,12 @@
                 "staging": "Staging",
                 "development": "Development",
                 "testing": "Testing"
+            },
+            "short": {
+                "production": "Prod",
+                "staging": "Stag",
+                "development": "Dev",
+                "testing": "Test"
             }
         },
         "picker": {
@@ -563,14 +662,28 @@
             "environment": "Environment",
             "allGroups": "All groups",
             "allEnvironments": "All environments",
-            "clear": "Clear filters"
+            "clear": "Clear filters",
+            "search": "Search…",
+            "noMatch": "Nothing found.",
+            "more": "{count} more. Keep typing to find them.",
+            "tag": "Tag",
+            "allTags": "All tags",
+            "managedBy": "Managed by",
+            "allManagers": "Everything",
+            "byHand": "By hand"
         },
         "checklist": {
             "selectGroup": "Select all",
             "clearGroup": "Clear all",
             "selectGroupLabel": "Select every monitor in {name}",
             "clearGroupLabel": "Clear every monitor in {name}",
-            "ungrouped": "Ungrouped"
+            "ungrouped": "Ungrouped",
+            "search": "Search by name, group or tag",
+            "selected": "{count} of {total} selected",
+            "selectAll": "Select all {count}",
+            "clearAll": "Clear all {count}",
+            "selectMatches": "Select {count} matching",
+            "clearMatches": "Clear {count} matching"
         },
         "alerts": {
             "title": "Alerts",
@@ -636,22 +749,27 @@
     },
     "palette": {
         "open": "Search",
-        "placeholder": "Search monitors and actions…",
+        "placeholder": "Search monitors, services, pages and actions…",
         "empty": "Nothing found.",
+        "searching": "Searching…",
+        "failed": "The search did not get through. Check your connection and type again.",
+        "more": "{count} more. Keep typing to find them.",
         "monitors": "Monitors",
         "filters": "Filters",
-        "group": "Show group {name}",
         "environment": "Show environment {name}",
+        "tag": "Show tag {name}",
         "actions": "Actions",
         "current": "This monitor",
         "theme": "Theme",
         "newMonitor": "New monitor",
-        "goToMonitors": "Go to monitors",
         "edit": "Edit {name}",
         "pause": "Pause {name}",
         "resume": "Resume {name}",
         "logout": "Log out",
-        "services": "Services"
+        "services": "Services",
+        "statusPages": "Status pages",
+        "pages": "Go to",
+        "groups": "Groups"
     },
     "toasts": {
         "monitor_created": "{name} created",
@@ -679,6 +797,11 @@
         "announcement_created": "{name} posted",
         "announcement_updated": "{name} saved",
         "announcement_deleted": "{name} deleted",
+        "shared_announcement_created": "Status pages it was posted on: {name}",
+        "shared_announcement_updated": "Status pages changed: {name}",
+        "shared_announcement_resolved": "Status pages it was resolved on: {name}",
+        "shared_announcement_reopened": "Status pages it is open on again: {name}",
+        "shared_announcement_deleted": "Status pages it was deleted from: {name}",
         "api_key_deleted": "{name} deleted",
         "backup_started": "Backup started",
         "backup_refused": "The backup was not started",
@@ -743,7 +866,18 @@
         "incident_update_posted": "Update posted",
         "incident_update_deleted": "Update deleted",
         "mail_webhook_saved": "Delivery reports connected",
-        "mail_webhook_removed": "Delivery reports disconnected"
+        "mail_webhook_removed": "Delivery reports disconnected",
+        "monitors_deleting": "Deleting {name} monitors in the background. They are paused until they are gone; resuming one keeps it.",
+        "monitors_untagged": "Tag removed from monitors: {name}",
+        "monitors_interval_changed": "Interval changed on monitors: {name}",
+        "monitors_environment_changed": "Environment changed on monitors: {name}",
+        "monitors_channels_changed": "Alerts changed on monitors: {name}",
+        "unchanged": "{count} already were as asked.",
+        "silenced": "{count} of them now alert nobody.",
+        "group_offboarding_started": "The monitors of {name} are paused and its own status pages are offline",
+        "group_offboarding_taken_back": "The monitors of {name} are checked again and its own status pages are back",
+        "group_offboarded": "{name} and everything only it had is deleted",
+        "group_offboarding_deleting": "{name} is deleted. Its monitors are paused and are being deleted in the background."
     },
     "notifications": {
         "title": "Channels",
@@ -753,6 +887,9 @@
         "sendTest": "Send test",
         "edit": "Edit",
         "disabled": "Disabled",
+        "search": "Search channels",
+        "noMatch": "No channel matches.",
+        "showAll": "Show all channels",
         "empty": {
             "title": "No channels yet",
             "description": "Add a channel to hear about downtime in Slack, Teams, Discord, Telegram and other chat apps, as a push notification, by email or through a webhook."
@@ -893,6 +1030,11 @@
         "view": "View page",
         "edit": "Edit",
         "draft": "Draft",
+        "search": "Search status pages",
+        "onlyProblems": "Only with an outage",
+        "onlyPublished": "Only published",
+        "noMatch": "No status page matches.",
+        "showAll": "Show all status pages",
         "monitor": "{count} monitor",
         "monitors": "{count} monitors",
         "service": "{count} service",
@@ -1059,7 +1201,119 @@
             "posted": "Posted {time}",
             "confirmTitle": "Delete {name}?",
             "confirmDescription": "The announcement is removed for good. To only take it off the page, resolve it instead.",
-            "confirm": "Delete"
+            "confirm": "Delete",
+            "shared": "Also on other pages",
+            "sharedHint": "What you change here only applies to this page. A text of its own is then kept when the announcement is changed for all pages."
+        },
+        "announceMany": "Announce on several pages",
+        "shared": {
+            "title": "Announcements on several pages",
+            "description": "Written once and posted on every status page you choose. Visitors and subscribers of a page never see that other pages have it too.",
+            "new": "New announcement",
+            "back": "All announcements",
+            "empty": {
+                "title": "Nothing announced on several pages yet",
+                "description": "Write one announcement, choose the pages, and change or resolve it for all of them together. An announcement for one page is made in the settings of that page."
+            },
+            "list": {
+                "open": {
+                    "one": "Open on 1 page",
+                    "other": "Open on {count} pages"
+                },
+                "resolved": "Resolved",
+                "own": {
+                    "one": "1 with a text of its own",
+                    "other": "{count} with a text of their own"
+                }
+            },
+            "form": {
+                "what": "Announcement",
+                "where": "Status pages",
+                "who": "Subscribers",
+                "by": "Choose pages",
+                "ways": {
+                    "chosen": "By hand",
+                    "published": "All published",
+                    "labels": "By label"
+                },
+                "labelsHint": "Finds the pages that show a monitor that matches every kind you choose from, with any of the names in it. The monitor can also be part of a service on the page.",
+                "noPages": "There are no status pages yet.",
+                "search": "Search status pages",
+                "noMatch": "No status page matches.",
+                "selected": "{count} of {total} selected",
+                "selectAll": "Select all",
+                "clearAll": "Clear all",
+                "selectMatches": "Select {count} matches",
+                "clearMatches": "Clear {count} matches",
+                "looking": "Looking up the pages…",
+                "none": "No status page is chosen yet.",
+                "noneMatch": "No status page shows a monitor that matches.",
+                "on": {
+                    "one": "Visible right away on 1 page",
+                    "other": "Visible right away on {count} pages"
+                },
+                "unpublished": {
+                    "one": "Posted on 1 page that is not published, so nobody sees it until it is",
+                    "other": "Posted on {count} pages that are not published, so nobody sees it until they are"
+                },
+                "noReaders": "None of these pages can email subscribers, or nobody follows them by email.",
+                "failed": "The pages could not be looked up. Check your connection.",
+                "retry": "Try again",
+                "post": {
+                    "none": "Post announcement",
+                    "one": "Post on 1 page",
+                    "other": "Post on {count} pages"
+                },
+                "missed": {
+                    "monitors": "No status page shows the monitors you selected, by themselves or as part of a service. Choose the pages yourself.",
+                    "outage": "No published status page shows an outage now. Choose the pages yourself."
+                }
+            },
+            "notify": {
+                "label": "Also email subscribers",
+                "one": "1 email goes out. An email cannot be taken back.",
+                "other": "{count} emails go out. An email cannot be taken back.",
+                "people": "{count} emails go out, to {people} people: whoever follows several of these pages gets one for each. An email cannot be taken back."
+            },
+            "show": {
+                "open": {
+                    "one": "Open on 1 page",
+                    "other": "Open on {count} pages"
+                },
+                "posted": "Posted {time}",
+                "resolve": "Resolve everywhere",
+                "reopen": "Reopen",
+                "delete": "Delete",
+                "resolveHint": "Resolving takes it off every page that still has it, also where the text is different.",
+                "reopenHint": "Reopening puts it back on the pages it was resolved on together, not on pages that resolved it earlier.",
+                "edit": "Change it everywhere",
+                "editHint": "Pages with a text of their own keep it, unless you choose otherwise. Resolved pages stay resolved.",
+                "overwrite": {
+                    "one": "Also replace the text of 1 page that has its own",
+                    "other": "Also replace the text of {count} pages that have their own"
+                },
+                "save": {
+                    "one": "Save on 1 page",
+                    "other": "Save on {count} pages"
+                },
+                "pages": "Pages",
+                "pagesHint": "Change or resolve it for one page in the settings of that page.",
+                "gone": {
+                    "one": "1 page no longer has it: it was deleted there, or the page is gone.",
+                    "other": "{count} pages no longer have it: it was deleted there, or the page is gone."
+                },
+                "state": {
+                    "open": "Open",
+                    "resolved": "Resolved {time}",
+                    "resolvedAlone": "Resolved on this page {time}",
+                    "openAlone": "Still open on this page"
+                },
+                "own": "Own text",
+                "confirmTitle": "Delete {name}?",
+                "confirmDescription": "The announcement is removed for good from every page that has it, also where the text is different. To only take it off the pages, resolve it instead.",
+                "cancel": "Cancel",
+                "confirm": "Delete everywhere"
+            }
         }
     },
     "maintenance": {
@@ -1124,9 +1378,36 @@
             "untilHint": "Optional: the last day an occurrence may start.",
             "monitors": "Monitors",
             "monitorsHint": "Covered monitors are not checked during the window.",
-            "allMonitors": "All monitors",
-            "allMonitorsHint": "Also covers monitors added later.",
-            "noMonitors": "There are no monitors yet."
+            "allMonitorsHint": "Covers every monitor, also ones added later.",
+            "noMonitors": "There are no monitors yet.",
+            "covers": {
+                "all": "All monitors",
+                "chosen": "Chosen monitors",
+                "labels": "By label"
+            },
+            "labelsHint": "Covers monitors that match every kind you choose from, with any of the names in it. A monitor that gets the label during the window is covered from then on.",
+            "labels": {
+                "tags": "Tags",
+                "groups": "Groups",
+                "environments": "Environments",
+                "services": "Services"
+            },
+            "noLabels": {
+                "tags": "There are no tags yet.",
+                "groups": "There are no groups yet.",
+                "environments": "There are no environments yet.",
+                "services": "There are no services yet."
+            },
+            "alsoChosen": {
+                "one": "Also covers 1 monitor chosen by itself.",
+                "other": "Also covers {count} monitors chosen one by one.",
+                "remove": "Remove"
+            },
+            "matches": {
+                "none": "Matches no monitors now.",
+                "one": "Matches 1 monitor now.",
+                "other": "Matches {count} monitors now."
+            }
         },
         "danger": {
             "delete": "Delete window",
@@ -1158,7 +1439,31 @@
         },
         "extend": "+30 min",
         "extendLabel": "Extend by 30 minutes",
-        "planAgain": "Plan again"
+        "planAgain": "Plan again",
+        "deleted": "Deleted",
+        "deletedLabel": "{name} (deleted)",
+        "alsoCovers": "also {monitors}",
+        "monitors": {
+            "one": "1 monitor",
+            "other": "{count} monitors"
+        },
+        "selector": {
+            "tags": "Tag: {names}",
+            "groups": "Group: {names}",
+            "environments": "Environment: {names}",
+            "services": "Service: {names}"
+        },
+        "groups": {
+            "one": "1 group",
+            "other": "{count} groups"
+        },
+        "monitorsLoading": "Loading monitors…",
+        "monitorsFailed": "The monitors could not be loaded.",
+        "search": {
+            "label": "Search title, monitor or label",
+            "clear": "Clear search",
+            "nothing": "No maintenance matches this search."
+        }
     },
     "services": {
         "title": "Services",
@@ -1316,6 +1621,14 @@
             "supporting": "degraded without it",
             "because": "because of",
             "needs": "needs {names}"
+        },
+        "search": "Search services",
+        "noMatch": "No service matches.",
+        "showAll": "Show all services",
+        "picked": {
+            "some": "Left out: {taken} of the {count} monitors you picked, because they already belong to a service. The other {left} are in the form below.",
+            "all": "All {count} monitors you picked already belong to a service, so none of them are in the form below.",
+            "one": "The monitor you picked already belongs to a service, so it is left out."
         }
     },
     "status": {
@@ -1420,7 +1733,9 @@
             "label": "Access",
             "read": "Read",
             "write": "Read & write",
-            "viewerHint": "As a viewer you can only create read keys."
+            "viewerHint": "As a viewer you can only create read keys.",
+            "maintenance": "Maintenance",
+            "maintenanceHint": "For machines that deploy: starts, renews and finishes its own maintenance, and sees nothing else."
         },
         "lifetime": {
             "label": "Expires",
@@ -1795,6 +2110,9 @@
         "title": "Tags",
         "description": "Tags group monitors on the overview. Renaming or recoloring a tag changes it on every monitor that wears it.",
         "new": "New tag",
+        "search": "Search tags",
+        "noMatch": "No tag matches.",
+        "showAll": "Show all tags",
         "edit": "Edit",
         "delete": "Delete",
         "cancel": "Cancel",
@@ -1833,6 +2151,9 @@
         "title": "Groups",
         "description": "A group holds everything of one customer, project or product. A monitor belongs to at most one group, and the overview shows a section for each.",
         "new": "New group",
+        "search": "Search groups",
+        "noMatch": "No group matches.",
+        "showAll": "Show all groups",
         "edit": "Rename",
         "delete": "Delete",
         "cancel": "Cancel",
@@ -1861,7 +2182,8 @@
             "none": "No monitor is in this group.",
             "one": "1 monitor will leave this group. The monitor itself is kept and keeps being checked.",
             "other": "{count} monitors will leave this group. The monitors themselves are kept and keep being checked.",
-            "submit": "Delete group"
+            "submit": "Delete group",
+            "offboarding": "This group is being offboarded, so its monitors are paused. Take that back or finish it first."
         },
         "actions": "Actions for {name}",
         "pause": "Pause all monitors",
@@ -2150,7 +2472,8 @@
         "empty": {
             "title": "No incidents",
             "description": "Downtime shows up here from the moment a monitor or a service goes down.",
-            "open": "Nothing is down right now."
+            "open": "Nothing is down right now.",
+            "filtered": "No incident matches these filters."
         },
         "columns": {
             "monitor": "Monitor or service",
@@ -2165,7 +2488,10 @@
             "monitor": "Monitor",
             "allMonitors": "All monitors",
             "period": "Period",
-            "allTime": "All time"
+            "allTime": "All time",
+            "tag": "Tag",
+            "allTags": "All tags",
+            "clear": "Clear filters"
         },
         "periods": {
             "7d": "Last 7 days",
@@ -2300,7 +2626,8 @@
             "action": "Close incident",
             "title": "Close this incident?",
             "description": "The service goes back to what its monitors say, and the public updates leave the status pages. If the monitors say it is down, the incident goes on until they recover."
-        }
+        },
+        "unknownMonitor": "Deleted monitor"
     },
     "dashboard": {
         "title": "Dashboard",
@@ -2310,11 +2637,37 @@
             "uptimeMonth": "Uptime 30 days",
             "response": "Avg response 24h"
         },
+        "outage": {
+            "title": "{count} monitors are down",
+            "groups": {
+                "one": "1 group affected",
+                "other": "{count} groups affected"
+            },
+            "statusPages": {
+                "none": "No public status page shows an outage",
+                "one": "1 public status page shows an outage",
+                "other": "{count} public status pages show an outage"
+            },
+            "shared": "What most of them have in common",
+            "sharedHint": "More of these are down than of the rest. That tells where to look first, not what the cause is.",
+            "nothingShared": "No tag, environment, group or service stands out among them.",
+            "kinds": {
+                "tag": "Tag",
+                "environment": "Environment",
+                "group": "Group",
+                "service": "Service"
+            },
+            "downOf": "{down} of {total} down",
+            "announce": "Tell their visitors"
+        },
         "attention": {
             "title": "Needs attention",
             "none": "All monitors are up.",
             "down": "Down for {duration}",
-            "degraded": "Responding slowly"
+            "degraded": "Responding slowly",
+            "all": "Show all:",
+            "allDown": "{count} down",
+            "allDegraded": "{count} responding slowly"
         },
         "events": {
             "title": "Last 24 hours",
@@ -2338,7 +2691,8 @@
         },
         "services": {
             "title": "Services",
-            "all": "All services"
+            "all": "All services",
+            "more": "All {count} services with a problem"
         },
         "backupHint": {
             "one": "When mail does not work, alerts to {name} have nowhere else to go.",
@@ -2419,7 +2773,10 @@
             "search": "Search by name",
             "clear": "Clear",
             "about": "About {name}",
-            "removeSubject": "Show every subject again"
+            "removeSubject": "Show every subject again",
+            "actor": "By",
+            "allActors": "Everyone",
+            "removeGroup": "Show every group again"
         },
         "levels": {
             "info": "Info",
@@ -2482,7 +2839,21 @@
             "limit": "Limit per hour",
             "version": "Version",
             "held": "Held back by",
-            "minutes": "Minutes longer"
+            "minutes": "Minutes longer",
+            "fields": "Changed",
+            "skipped": "Skipped",
+            "tag": "Tag",
+            "environment": "Environment",
+            "interval_seconds": "Interval in seconds",
+            "change": "How",
+            "channels": "Channels",
+            "more": "{names} and {count} more",
+            "services": "Services",
+            "status_pages": "Status pages",
+            "shared_pages": "Taken off status pages",
+            "maintenance": "Maintenance windows",
+            "emails": "Emails",
+            "left_alone": "Pages left as they were"
         },
         "deleted": "deleted",
         "events": {
@@ -2514,14 +2885,22 @@
                 "grouped": "Moved {count} monitors to another group",
                 "tagged": "Tagged {count} monitors",
                 "imported": "Imported {count} monitors",
-                "exported": "Exported the monitors"
+                "exported": "Exported the monitors",
+                "delete_failed": "Deleting a selection of monitors stopped; what is left is still paused",
+                "untagged": "Removed a tag from {count} monitors",
+                "interval_changed": "Changed the interval of {count} monitors",
+                "environment_changed": "Changed the environment of {count} monitors",
+                "channels_changed": "Changed who {count} monitors alert"
             },
             "group": {
                 "created": "Created group {subject}",
                 "updated": "Changed group {subject}",
                 "deleted": "Deleted group {subject}",
                 "paused": "Paused group {subject}",
-                "resumed": "Resumed group {subject}"
+                "resumed": "Resumed group {subject}",
+                "offboarding_started": "Started offboarding {subject}: paused {count} monitors and unpublished its status pages",
+                "offboarding_taken_back": "Took back the offboarding of {subject} and resumed {count} monitors",
+                "offboarded": "Deleted {subject} with its {count} monitors and everything only it had"
             },
             "service": {
                 "down": "{subject} went down",
@@ -2541,6 +2920,7 @@
                 "deleted": "Deleted tag {subject}"
             },
             "environment": {
+                "created": "Created environment {subject}",
                 "updated": "Changed environment {subject}",
                 "deleted": "Deleted environment {subject}"
             },
@@ -2558,6 +2938,13 @@
                 "updated": "Changed announcement {subject}",
                 "deleted": "Deleted announcement {subject}"
             },
+            "shared_announcement": {
+                "created": "Posted announcement {subject} on {count} status pages",
+                "updated": "Changed announcement {subject} on {count} status pages",
+                "resolved": "Resolved announcement {subject} on {count} status pages",
+                "reopened": "Reopened announcement {subject} on {count} status pages",
+                "deleted": "Deleted announcement {subject} from {count} status pages"
+            },
             "channel": {
                 "created": "Created channel {subject}",
                 "updated": "Changed channel {subject}",
@@ -2566,6 +2953,7 @@
             },
             "maintenance": {
                 "created": "Planned maintenance {subject}",
+                "started": "Started maintenance {subject}",
                 "updated": "Changed maintenance {subject}",
                 "deleted": "Deleted maintenance {subject}",
                 "finished": "Finished maintenance {subject} early",
@@ -2591,6 +2979,7 @@
                 "accepted": "Accepted the invitation for {subject}"
             },
             "user": {
+                "admin_created": "Created admin {subject} on the command line",
                 "role_changed": "Changed the role of {subject}",
                 "removed": "Removed {subject} from the team"
             },
@@ -2719,7 +3108,91 @@
             "format": {
                 "csv": "CSV",
                 "ndjson": "NDJSON"
+            },
+            "change": {
+                "added": "Added",
+                "removed": "Removed",
+                "replaced": "Replaced",
+                "all": "Every channel"
             }
+        },
+        "actorKinds": {
+            "user": "People",
+            "api_key": "API keys",
+            "system": "uppybase"
+        },
+        "fields": {
+            "name": "name",
+            "type": "type",
+            "interval_seconds": "interval",
+            "timeout_seconds": "timeout",
+            "retries": "retries",
+            "retry_interval_seconds": "retry interval",
+            "reminder_minutes": "reminder",
+            "degraded_after_ms": "slow threshold",
+            "certificate_warning_days": "certificate warning",
+            "inverted": "mode",
+            "group": "group",
+            "environment": "environment",
+            "alert_all_channels": "alerted channels",
+            "notification_channels": "selected channels",
+            "key": "key",
+            "managed_by": "managed by",
+            "tags": "tags",
+            "url": "URL",
+            "method": "method",
+            "headers": "headers",
+            "body": "body",
+            "auth": "authentication",
+            "accepted_statuses": "accepted statuses",
+            "ignore_tls_errors": "TLS errors",
+            "max_redirects": "redirects",
+            "keyword": "keyword",
+            "keyword_absent": "keyword check",
+            "json": "JSON check",
+            "host": "host",
+            "hostname": "host",
+            "port": "port",
+            "record_type": "record type",
+            "expected": "expected value",
+            "min_days_remaining": "days before expiry",
+            "domain": "domain",
+            "schedule": "schedule",
+            "grace_seconds": "grace period",
+            "max_run_seconds": "maximum run time",
+            "roles": "roles",
+            "depends_on": "dependencies",
+            "slug": "address",
+            "description": "description",
+            "published": "visibility",
+            "custom_domain": "custom domain",
+            "logo_url": "logo",
+            "theme": "theme",
+            "footer_text": "footer",
+            "subscriptions_enabled": "subscriptions",
+            "outage_mails_enabled": "outage emails",
+            "monitors": "monitors",
+            "services": "services",
+            "enabled": "on or off",
+            "rate_limit_count": "alert limit",
+            "rate_limit_window_seconds": "limit period",
+            "retry_attempts": "attempts",
+            "backup_channel": "backup channel",
+            "to": "recipient",
+            "webhook_url": "webhook address",
+            "bot_token": "bot token",
+            "chat_id": "chat",
+            "topic": "topic",
+            "access_token": "access token",
+            "routing_key": "routing key",
+            "user_key": "user key",
+            "device": "device",
+            "emergency": "emergency alerts",
+            "homeserver": "homeserver",
+            "room_id": "room",
+            "config_key": "configuration key",
+            "username": "username",
+            "password": "password"
         }
     },
     "automations": {
@@ -2916,7 +3389,7 @@
             "alertsPerRunBefore": "At most",
             "alertsPerRunAfter": "alerts per run",
             "runsPerHour": "Limit runs per hour",
-            "runsPerHourHint": "Events past the limit don't start a run and are listed as cancelled.",
+            "runsPerHourHint": "Events past the limit don't start a run and are listed as cancelled. Their alerts are held for the summary of each channel.",
             "runsPerHourBefore": "At most",
             "runsPerHourAfter": "runs per hour",
             "noLimit": "No limit"
@@ -3441,5 +3914,125 @@
         "minute": "minutes",
         "hour": "hours",
         "day": "days"
+    },
+    "managedBy": {
+        "label": "Managed by {name}",
+        "hint": "The next run may undo changes made here.",
+        "notice": "Managed by {name}. The next run may undo this.",
+        "noticeHint": "Make lasting changes in its configuration."
+    },
+    "groupPage": {
+        "open": "{count} open",
+        "viewAll": "View all",
+        "viewAllOf": "View all: {title}",
+        "showAll": "Show all {count}",
+        "covered": "{count} of {total} monitors",
+        "shared": "Also shows others",
+        "openPage": "Open {name}",
+        "disabled": "Disabled",
+        "channels": "Notification channels",
+        "alertAll": "{count} of {total} monitors alert every channel",
+        "down": {
+            "one": "1 monitor is down",
+            "other": "{count} monitors are down",
+            "since": "since {time}, {duration}"
+        },
+        "none": {
+            "incidents": "No incidents recorded.",
+            "maintenance": "No maintenance planned.",
+            "services": "No monitor of this group is part of a service.",
+            "statusPages": "No status page shows a monitor of this group.",
+            "channels": "No channel is chosen for these monitors.",
+            "chosen": "No channel is chosen beside that.",
+            "activity": "Nothing in the log yet."
+        }
+    },
+    "offboarding": {
+        "open": "Offboard",
+        "continue": "Continue offboarding",
+        "title": "Offboard {name}",
+        "description": "Parting with a customer takes two steps. The first can be taken back; the second deletes everything for good.",
+        "started": "Offboarding started on {time}.",
+        "startedBy": "{name} started offboarding on {time}.",
+        "seeMonitors": "See the monitors",
+        "maintenance": "Planned maintenance",
+        "automations": "Automations",
+        "monitors": {
+            "one": "1 monitor",
+            "other": "{count} monitors"
+        },
+        "pages": {
+            "one": "1 status page",
+            "other": "{count} status pages"
+        },
+        "services": {
+            "one": "1 service",
+            "other": "{count} services"
+        },
+        "windows": {
+            "one": "1 maintenance window",
+            "other": "{count} maintenance windows"
+        },
+        "channels": {
+            "one": "1 channel",
+            "other": "{count} channels"
+        },
+        "subscribers": {
+            "one": "1 subscriber",
+            "other": "{count} subscribers"
+        },
+        "monitorsHere": {
+            "one": "1 monitor of this group",
+            "other": "{count} monitors of this group"
+        },
+        "own": {
+            "title": "Only of this group",
+            "description": "Nothing else uses these. The second step deletes them."
+        },
+        "shared": {
+            "title": "Shared with others",
+            "description": "These stay. They only lose the monitors of this group once those are deleted."
+        },
+        "kept": {
+            "title": "Remove this from your code too",
+            "description": "Otherwise the next run makes it again, or switches it back on.",
+            "count": {
+                "one": "1 item",
+                "other": "{count} items"
+            }
+        },
+        "first": {
+            "title": "Step 1: pause and unpublish",
+            "description": "Monitors are no longer checked, and status pages that show only this group go offline. Shared status pages stay online.",
+            "will": "This pauses {monitors} and unpublishes {pages}.",
+            "incidents": "Open incidents stay open, as they do for any paused monitor.",
+            "changed": "Taking back switches {monitors} and {pages} on again.",
+            "runningAgain": "Something of this group was switched on or added since.",
+            "leaveShared": {
+                "one": "Also take this group off the status page it shares",
+                "other": "Also take this group off the {count} status pages it shares"
+            },
+            "leaveSharedHint": "Taking back does not put it back on those pages.",
+            "submit": "Pause and unpublish",
+            "again": "Pause and unpublish again",
+            "leaveOnly": "Take off shared pages",
+            "takeBack": "Take back"
+        },
+        "second": {
+            "title": "Step 2: delete",
+            "description": "Deletes the group and everything listed as only of this group.",
+            "notYet": "Available once the monitors are paused and the status pages are offline.",
+            "will": "This deletes the group with {things}.",
+            "outside": "These were switched off by step 1 but are no longer only of this group. They are switched on again:",
+            "subscribers": {
+                "one": "1 subscriber stops hearing from you. Nobody is emailed about it.",
+                "other": "{count} subscribers stop hearing from you. Nobody is emailed about it."
+            },
+            "lost": "All checks, incidents and uptime history are lost, and this cannot be undone. Keep a copy first:",
+            "backup": "Make a backup",
+            "export": "Export the monitors",
+            "confirm": "Type {name} to confirm",
+            "submit": "Delete for good"
+        }
     }
 }

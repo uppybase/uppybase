@@ -1,3 +1,4 @@
+mod accounts;
 mod backups;
 mod installation;
 mod moves;

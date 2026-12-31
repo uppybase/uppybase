@@ -19,7 +19,7 @@ pub struct RetryAlertMail {
     pub delivery_id: Uuid,
 }
 
-#[job(retry_for = 1.hours(), backoff = [3.minutes(), 5.minutes(), 10.minutes()], timeout = 30.seconds())]
+#[job(queue = "alerts", retry_for = 1.hours(), backoff = [3.minutes(), 5.minutes(), 10.minutes()], timeout = 30.seconds())]
 impl RetryAlertMail {
     async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
         // Another server does the work now, or the channel is no longer wanted.

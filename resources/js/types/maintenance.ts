@@ -1,3 +1,5 @@
+import type { TagColor } from '@/types/tags';
+
 export type MaintenanceState = 'active' | 'upcoming' | 'past';
 
 export type Frequency = 'daily' | 'weekly' | 'monthly';
@@ -23,6 +25,18 @@ export interface Occurrence {
     ends_at: string;
 }
 
+export type LabelKind = 'tags' | 'groups' | 'environments' | 'services';
+
+/** Labels a window follows. One that was deleted stays and matches nothing; null means the kind does not matter. */
+export type MaintenanceSelector = Record<LabelKind, { id: string; name: string; is_deleted: boolean }[] | null>;
+
+/** What can be chosen from: tags, groups and environments by their name, services by their id. */
+export type LabelOptions = Record<LabelKind, { id: string; name: string; color?: TagColor }[]>;
+
+export type SelectorChoices = Record<LabelKind, string[]>;
+
+export type Covers = 'all' | 'chosen' | 'labels';
+
 export interface MaintenanceWindowSummary {
     id: string;
     title: string;
@@ -34,8 +48,11 @@ export interface MaintenanceWindowSummary {
     /** The occurrence in progress, or else the next one; null once the window is over. */
     next: Occurrence | null;
     all_monitors: boolean;
-    /** Names of the chosen monitors; empty when the window covers all of them. */
-    monitors: string[];
+    /** The monitors chosen one by one. They are only named while there are few of them. */
+    chosen: { monitors: number; groups: number; names: string[] };
+    selector: MaintenanceSelector | null;
+    /** How many monitors it covers now; null for all of them, and once the window is over. */
+    covered: number | null;
     state: MaintenanceState;
 }
 
@@ -49,6 +66,7 @@ export interface MaintenanceWindowData {
     recurrence: Recurrence | null;
     all_monitors: boolean;
     monitor_ids: string[];
+    selector: MaintenanceSelector | null;
 }
 
 export type Repeat = 'once' | Frequency;
@@ -66,8 +84,9 @@ export interface MaintenanceWindowFormData {
     duration_minutes: string;
     timezone: string;
     until: string;
-    all_monitors: boolean;
+    covers: Covers;
     monitor_ids: string[];
+    choices: SelectorChoices;
 }
 
 /** An active or upcoming window that covers the monitor being viewed, with its current or next occurrence. */

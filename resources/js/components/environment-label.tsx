@@ -12,18 +12,29 @@ const colors: Record<TagColor, string> = {
     orange: 'bg-tag-orange/12 text-tag-orange',
 };
 
+/** The presets as rows write them, where every letter is taken from the name of the monitor. */
+const short: Record<string, string> = {
+    [t('monitors.environment.presets.production').toLowerCase()]: t('monitors.environment.short.production'),
+    [t('monitors.environment.presets.staging').toLowerCase()]: t('monitors.environment.short.staging'),
+    [t('monitors.environment.presets.development').toLowerCase()]: t('monitors.environment.short.development'),
+    [t('monitors.environment.presets.testing').toLowerCase()]: t('monitors.environment.short.testing'),
+};
+
 /** Where a monitor runs: square and in capitals, so it never reads as a tag or a status. */
 export function EnvironmentLabel({
     name,
     color = 'slate',
+    isShort = false,
     className,
 }: {
     name: string;
     color?: TagColor;
+    isShort?: boolean;
     className?: string;
 }) {
     return (
         <span
+            title={isShort ? name : undefined}
             className={cn(
                 'inline-flex h-5 max-w-28 min-w-0 items-center rounded-sm px-1.5 font-mono text-[10px] font-medium tracking-wide uppercase transition-colors',
                 colors[color],
@@ -31,7 +42,7 @@ export function EnvironmentLabel({
             )}
         >
             <span className="sr-only">{t('monitors.environment.label')}: </span>
-            <span className="truncate">{name}</span>
+            <span className="truncate">{(isShort && short[name.toLowerCase()]) || name}</span>
         </span>
     );
 }

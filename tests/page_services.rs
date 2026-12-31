@@ -356,3 +356,38 @@ async fn the_api_reads_and_writes_the_services_of_a_page(app: Application) -> la
 
     Ok(())
 }
+
+#[laravel::test]
+async fn the_list_of_pages_reads_each_as_its_visitors_do(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let shop = shop().await?;
+    let calm = create!(StatusPage::factory() { name: "Calm", slug: "calm" }).await?;
+    calm.monitors().attach(&shop.web).await?;
+    let partial = create!(StatusPage::factory() { name: "Partial", slug: "partial" }).await?;
+    partial.monitors().attach([&shop.web, &shop.node]).await?;
+    let empty = create!(StatusPage::factory() { name: "Empty", slug: "empty" }).await?;
+    // The page of the webshop does not show the database that takes it down.
+    turn(&shop.node, MonitorStatus::Down).await?;
+
+    let listed = app.get("/status-pages").acting_as(&admin).await.assert_inertia();
+    let listed = serde_json::to_value(listed.page()).expect("an Inertia page serializes")["props"]["pages"].clone();
+
+    for (page, overall) in [
+        (&shop.page, "major_outage"),
+        (&calm, "operational"),
+        (&partial, "partial_outage"),
+        (&empty, "unknown"),
+    ] {
+        let row = listed
+            .as_array()
+            .and_then(|pages| pages.iter().find(|row| row["slug"] == page.slug.as_str()));
+
+        assert_eq!(row.map(|row| &row["overall"]), Some(&json!(overall)), "{}", page.slug);
+        app.get(format!("/status/{}", page.slug))
+            .await
+            .assert_inertia()
+            .equals("status.overall", overall);
+    }
+
+    Ok(())
+}

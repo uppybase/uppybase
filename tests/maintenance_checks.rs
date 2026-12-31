@@ -2,7 +2,7 @@ use app::actions::monitors;
 use app::events::MonitorStatusChanged;
 use app::jobs::CheckMonitor;
 use app::models::{
-    Frequency, MaintenanceWindow, Monitor, MonitorStatus, Probe, PushProbe, Recurrence, StatusPage, User,
+    CronSchedule, Frequency, MaintenanceWindow, Monitor, MonitorStatus, Probe, PushProbe, Recurrence, StatusPage, User,
 };
 use laravel::http::client;
 use laravel::model::create;
@@ -344,11 +344,11 @@ async fn finishing_one_off_work_early_ends_the_window_and_checks_its_monitors_ag
     monitors::dispatch_due().await?;
     queue.assert_pushed_times::<CheckMonitor>(1);
 
-    app.get("/maintenance")
+    app.get("/maintenance?past=true")
         .acting_as(&viewer)
         .await
         .assert_inertia()
-        .equals("windows.0.state", "past");
+        .equals("past.data.0.state", "past");
     app.assert_database_has(
         "log_entries",
         json!({ "event": "maintenance.finished", "actor_name": "Dylan", "subject_name": window.title }),
@@ -483,6 +483,157 @@ async fn a_run_that_ended_during_maintenance_is_not_held_against_the_job(app: Ap
     let monitor = Monitor::find_or_fail(monitor.id).await?;
     assert_eq!(monitor.run_started_at, None);
     assert!(monitor.next_check_at > laravel::now().plus(23.hours()).timestamp());
+
+    Ok(())
+}
+
+/// A job that runs once a day at noon and may be an hour late, and last did so on January 5th.
+async fn at_noon(app: &Application, schedule: Option<CronSchedule>) -> laravel::Result<Monitor> {
+    app.travel_to(at("2027-01-05T12:00:00Z"));
+    let monitor = create!(Monitor::factory().push() {
+        probe: Probe::Push(PushProbe {
+            schedule,
+            grace_seconds: Some(3600),
+            max_run_seconds: Some(7200),
+        }),
+        interval_seconds: 86400,
+        retries: 0,
+    })
+    .await?;
+    report(app, &monitor, "").await;
+
+    Ok(monitor)
+}
+
+async fn report(app: &Application, monitor: &Monitor, signal: &str) {
+    app.post(format!("/api/push/{}{signal}", monitor.push_token.clone().unwrap()))
+        .await
+        .assert_ok();
+}
+
+async fn every_day(start: &str, minutes: i32) -> laravel::Result<MaintenanceWindow> {
+    let window = Recurrence {
+        start_time: start.parse().unwrap(),
+        duration_minutes: minutes,
+        ..nightly()
+    };
+
+    MaintenanceWindow::factory()
+        .covering_all()
+        .repeating(window)
+        .create()
+        .await
+}
+
+/// Lets the scheduler and the worker do their work every five minutes until this moment.
+async fn watch(app: &Application, monitor: &Monitor, until: &str) -> laravel::Result<MonitorStatus> {
+    while laravel::now().timestamp() < at(until) {
+        app.travel(5.minutes());
+        monitors::dispatch_due().await?;
+    }
+
+    Ok(Monitor::find_or_fail(monitor.id).await?.status)
+}
+
+#[laravel::test]
+async fn maintenance_every_day_before_a_daily_job_does_not_hide_that_it_stopped(
+    app: Application,
+) -> laravel::Result<()> {
+    let monitor = at_noon(&app, None).await?;
+    every_day("11:30", 5).await?;
+
+    assert_eq!(watch(&app, &monitor, "2027-01-06T12:55:00Z").await?, MonitorStatus::Up);
+    assert_eq!(
+        watch(&app, &monitor, "2027-01-06T13:05:00Z").await?,
+        MonitorStatus::Down
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn maintenance_every_day_at_the_moment_a_job_runs_excuses_it_once(app: Application) -> laravel::Result<()> {
+    let noon = CronSchedule {
+        expression: "0 12 * * *".into(),
+        timezone: "UTC".into(),
+    };
+
+    for schedule in [None, Some(noon)] {
+        MaintenanceWindow::query().delete().await?;
+        let monitor = at_noon(&app, schedule).await?;
+        every_day("11:55", 10).await?;
+
+        // The work may be why it did not run...
+        assert_eq!(watch(&app, &monitor, "2027-01-07T11:50:00Z").await?, MonitorStatus::Up);
+        // ...but not every day.
+        assert_eq!(
+            watch(&app, &monitor, "2027-01-07T13:10:00Z").await?,
+            MonitorStatus::Down
+        );
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_job_that_reports_during_maintenance_every_day_is_not_missed(app: Application) -> laravel::Result<()> {
+    let monitor = at_noon(&app, None).await?;
+    every_day("11:55", 10).await?;
+
+    for day in 6..=9 {
+        watch(&app, &monitor, &format!("2027-01-{day:02}T12:00:00Z")).await?;
+        report(&app, &monitor, "").await;
+        assert_eq!(
+            watch(&app, &monitor, &format!("2027-01-{day:02}T14:00:00Z")).await?,
+            MonitorStatus::Up
+        );
+    }
+    app.assert_database_count("check_results", 1).await;
+
+    // Then it stops, and the last time it was heard of still counts.
+    assert_eq!(watch(&app, &monitor, "2027-01-10T11:50:00Z").await?, MonitorStatus::Up);
+    assert_eq!(
+        watch(&app, &monitor, "2027-01-11T13:10:00Z").await?,
+        MonitorStatus::Down
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn deploys_that_follow_each_other_within_the_grace_period_do_not_hide_a_job(
+    app: Application,
+) -> laravel::Result<()> {
+    let monitor = at_noon(&app, None).await?;
+    for hour in 0..24 {
+        every_day(&format!("{hour:02}:55"), 10).await?;
+    }
+
+    assert_eq!(watch(&app, &monitor, "2027-01-07T11:50:00Z").await?, MonitorStatus::Up);
+    assert_eq!(
+        watch(&app, &monitor, "2027-01-07T13:15:00Z").await?,
+        MonitorStatus::Down
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_run_that_hangs_through_maintenance_every_day_is_noticed(app: Application) -> laravel::Result<()> {
+    let monitor = at_noon(&app, None).await?;
+    every_day("12:30", 10).await?;
+
+    // The work may have broken this run off.
+    watch(&app, &monitor, "2027-01-06T12:00:00Z").await?;
+    report(&app, &monitor, "/start").await;
+    assert_eq!(watch(&app, &monitor, "2027-01-07T12:00:00Z").await?, MonitorStatus::Up);
+
+    report(&app, &monitor, "/start").await;
+    assert_eq!(watch(&app, &monitor, "2027-01-07T13:55:00Z").await?, MonitorStatus::Up);
+    assert_eq!(
+        watch(&app, &monitor, "2027-01-07T14:05:00Z").await?,
+        MonitorStatus::Down
+    );
 
     Ok(())
 }

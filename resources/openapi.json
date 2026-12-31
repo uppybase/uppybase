@@ -4,7 +4,7 @@
         "title": "uppybase API",
         "version": "1",
         "summary": "Script everything an admin can set up in uppybase: monitors, status pages, notification channels, maintenance windows, and read back results, incidents and uptime.",
-        "description": "## Authentication\n\nCreate a key under **Settings → API keys** and send it as a bearer token: `Authorization: Bearer uppy_…`.\n\nA **team key** belongs to the team rather than to a person, so automations keep working when the person who made it leaves. Only admins create and revoke team keys. A **personal key** belongs to the person who made it, is deleted with their account, and never does more than their role allows: once its owner becomes a viewer it may only read.\n\nEvery key has an access level. A **read** key reads everything and gets `403` on every write. A **read & write** key may also change everything an admin can, and is the only kind that may list and make backups. A key may expire after 30 days, 90 days or a year; an expired key gets `401`.\n\n## Requests and responses\n\nSend and receive JSON. Ids are UUIDs (version 7) and times are RFC 3339 timestamps in UTC. `PUT` replaces the fields a resource's form has: a required field must be sent again, and an optional field you leave out is cleared unless its description says it is kept.\n\n## Errors\n\nEvery error is JSON with a `message`: `400` for a body that is not JSON, `401` for a missing, unknown or expired key, `403` when a read key tries to change something, `404` for an unknown id or path, `405` for a method a path does not support, `409` when the request does not fit the state things are in, `422` with an `errors` object holding each invalid field's messages, `429` when the rate limit is exhausted, and `502` when a test message could not be delivered.\n\n## Rate limit\n\nEach key may make 120 requests per minute. Every response to a valid key carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`; a `429` also carries `Retry-After` in seconds. The limit refills steadily rather than all at once.\n\n## Pagination\n\nLists that grow without bound (check results and incidents) are paginated with opaque cursors, newest first. A page holds `data` and the links to its neighbours: follow `next_page_url` until it is `null`. `per_page` sets the page size (1–200, 50 by default). New rows arriving while you page never shift or repeat rows. Lists that stay small (monitors, services, status pages, announcements, notification channels, maintenance windows and backups) are plain arrays.\n\n## Query parameters\n\nAn invalid `per_page`, `open` or `range` falls back to its default instead of failing the request, so check the page's `per_page` if it matters. `since` is the exception: it is rejected with `422`, because silently ignoring it would return far more than asked for.",
+        "description": "## Authentication\n\nCreate a key under **Settings → API keys** and send it as a bearer token: `Authorization: Bearer uppy_…`.\n\nA **team key** belongs to the team rather than to a person, so automations keep working when the person who made it leaves. Only admins create and revoke team keys. A **personal key** belongs to the person who made it, is deleted with their account, and never does more than their role allows: once its owner becomes a viewer it may only read.\n\nEvery key has an access level. A **read** key reads everything and gets `403` on every write. A **read & write** key may also change everything an admin can, and is the only kind that may list and make backups. A **maintenance** key is for the machines that deploy: it starts, renews and finishes maintenance, and gets `403` on everything else. It can only start work now, with `duration_minutes`, over monitors it names or a selector and never over all of them, and of all maintenance windows it sees only those it made itself. It may be used to silence any monitor it can name, so keep it as safe as other keys. A key may expire after 30 days, 90 days or a year; an expired key gets `401`.\n\n## Requests and responses\n\nSend and receive JSON. Ids are UUIDs (version 7) and times are RFC 3339 timestamps in UTC. `PUT` replaces the fields a resource's form has: a required field must be sent again, and an optional field you leave out is cleared unless its description says it is kept. `PATCH`, which monitors have, changes only the fields you send.\n\n## Repeating requests\n\nGive a monitor, service, status page, notification channel or maintenance window a `key` of your own, such as `shop.production`, and a script never has to remember ids. `PUT /api/v1/monitors/by-key/{key}` creates the monitor when nothing has that key yet (`201`) and updates it when something does (`200`); the other resources have the same. The same request sent twice, even at the same moment, makes one record. A key is unique per kind of resource and case-sensitive. A `POST`, or an update that sets `key`, answers `409` when the key belongs to something else, with the `id` of what has it.\n\nAn update that changes nothing does nothing: `updated_at` stays, nothing is logged, and checks are not rescheduled. A monitor is checked again right away only when what it checks, its interval or its timeout changes. Each update is saved as a whole or not at all.\n\n`managed_by` says which tool keeps a record, so it can find its own again with `?managed_by=ansible` or `?managed_by=ansible/production`. It is a note: anyone can still change the record.\n\nIds of monitors, services and roles that do not exist are refused with `422`, which names them.\n\n## Maintenance around a deploy\n\n`PUT /api/v1/maintenance-windows/by-key/{key}` with `duration_minutes` starts maintenance now, by the clock of the server, over the monitors a `selector` matches: by tag, group, environment or service. It ends by itself, so a deploy that breaks off leaves nothing silenced for longer than that. Use the same key for every deploy of the same thing: while the work is in progress the request goes on with that window and makes sure it lasts at least as long as asked, and once it is over the same request starts it again. Two deploys that can run at the same moment need a key each, or the first to finish ends the maintenance of both.\n\nA deploy that takes longer repeats `POST …/by-key/{key}/renewal`, and `POST …/by-key/{key}/completion` ends the work and has the monitors checked right away. Ending work that is over already is fine.\n\n`duration_minutes` is for scripts that run once per deploy. In a configuration that is applied every hour it would start maintenance every hour; plan the window with a start and an end or a `recurrence` there.\n\n## Errors\n\nEvery error is JSON with a `message`: `400` for a body that is not JSON, `401` for a missing, unknown or expired key, `403` when the access of the key does not allow it, `404` for an unknown id or path, `405` for a method a path does not support, `409` when the request does not fit the state things are in or a name is taken (then with the `id` of what has it), `422` with an `errors` object holding each invalid field's messages, `429` when the rate limit is exhausted, `502` when a test message could not be delivered, and `503` with `Retry-After` while the installation moves to another server.\n\n## Rate limit\n\nEach key may make 600 reads (`GET`) and 300 writes (everything else) per minute, counted apart. Whoever runs the server can change both with `API_READS_PER_MINUTE` and `API_WRITES_PER_MINUTE`. Every response to a valid key carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`; a `429` also carries `Retry-After` in seconds. The limit refills steadily rather than all at once, so a script that waits as long as `Retry-After` says gets through.\n\nRequests without a valid key are counted by address: after 60 in a minute they get `429` instead of `401`. A valid key keeps working from that address.\n\n## Pagination\n\nLists that grow without bound (check results and incidents) are paginated with opaque cursors, newest first. A page holds `data` and the links to its neighbours: follow `next_page_url` until it is `null`. `per_page` sets the page size (1–200, 50 by default). New rows arriving while you page never shift or repeat rows. Lists that stay small (monitors, services, tags, groups, environments, status pages, announcements, notification channels, maintenance windows and backups) are plain arrays.\n\n## Query parameters\n\nAn invalid `per_page`, `open` or `range` falls back to its default instead of failing the request, so check the page's `per_page` if it matters. `since` and the filters of the lists are the exception: `since` is rejected with `422` when it is invalid, and a filter when it is empty, because silently ignoring them would return far more than asked for. Filters add up, and a list without any is complete.",
         "license": {
             "name": "MIT",
             "identifier": "MIT"
@@ -31,6 +31,10 @@
             "description": "Monitors that together deliver one thing, such as a webshop. Each monitor plays a role, and a role says how many of its monitors must work and whether the service can do without it. A service is `down` when a critical role is, `degraded` when visitors may notice a problem, and `at_risk` when a monitor is out but every role still has enough."
         },
         {
+            "name": "Tags, groups and environments",
+            "description": "What keeps many monitors in order. A monitor wears any number of tags and has at most one group, such as a customer, and one environment, such as production."
+        },
+        {
             "name": "Check results",
             "description": "Every individual check of a monitor."
         },
@@ -52,7 +56,7 @@
         },
         {
             "name": "Maintenance windows",
-            "description": "Planned work. While a window is in progress its monitors are not checked, raise no incidents or alerts, and show as under maintenance. A window happens once, or repeats daily, weekly or monthly."
+            "description": "Planned work, or work that starts now such as a deploy. While a window is in progress its monitors are not checked, raise no incidents or alerts, and show as under maintenance. A window happens once, or repeats daily, weekly or monthly."
         },
         {
             "name": "Backups",
@@ -73,7 +77,51 @@
                 "tags": ["Monitors"],
                 "operationId": "listMonitors",
                 "summary": "List monitors",
-                "description": "Every monitor, ordered by name.",
+                "description": "Every monitor that matches the filters, ordered by name.",
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "query",
+                        "description": "Only monitors with exactly this name.",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "name": "tag",
+                        "in": "query",
+                        "description": "Only monitors with this tag, regardless of case.",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "name": "group",
+                        "in": "query",
+                        "description": "Only monitors in this group, regardless of case.",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "name": "environment",
+                        "in": "query",
+                        "description": "Only monitors in this environment, regardless of case.",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/KeyFilter"
+                    },
+                    {
+                        "$ref": "#/components/parameters/ManagedByFilter"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "The monitors.",
@@ -91,8 +139,17 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -124,11 +181,105 @@
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/KeyTaken"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/monitors/by-key/{key}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Key"
+                }
+            ],
+            "get": {
+                "tags": ["Monitors"],
+                "operationId": "getMonitorByKey",
+                "summary": "Get a monitor by key",
+                "responses": {
+                    "200": {
+                        "description": "The monitor.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Monitor"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            },
+            "put": {
+                "tags": ["Monitors"],
+                "operationId": "putMonitorByKey",
+                "summary": "Create or update a monitor by key",
+                "description": "Admins only. Creates the monitor when nothing has this key yet, and otherwise updates it just as `PUT /api/v1/monitors/{monitor}` does. Safe to repeat, also at the same moment. The body may leave out `key` or repeat it; another one is refused with `422`.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/MonitorInput"
+                },
+                "responses": {
+                    "200": {
+                        "description": "The monitor, updated or already as asked.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Monitor"
+                                }
+                            }
+                        }
+                    },
+                    "201": {
+                        "description": "The new monitor.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Monitor"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -157,11 +308,17 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -169,7 +326,7 @@
                 "tags": ["Monitors"],
                 "operationId": "updateMonitor",
                 "summary": "Update a monitor",
-                "description": "Admins only. Replaces the monitor's settings; `interval_seconds`, `timeout_seconds` and `retries` fall back to their defaults when left out. A push monitor keeps its push URL.",
+                "description": "Admins only. Replaces the monitor's settings; `interval_seconds`, `timeout_seconds` and `retries` fall back to their defaults when left out. A push monitor keeps its push URL. Header values, passwords and tokens the probe leaves out are kept as long as the scheme, host and port of its URL stay the same; when one of those changes, they are refused with `422` until you send them again.",
                 "requestBody": {
                     "$ref": "#/components/requestBodies/MonitorInput"
                 },
@@ -196,11 +353,62 @@
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/KeyTaken"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            },
+            "patch": {
+                "tags": ["Monitors"],
+                "operationId": "patchMonitor",
+                "summary": "Change some of a monitor's settings",
+                "description": "Admins only. Changes only the fields you send; the result has to be valid as a whole. Send `null` to clear a field that can be empty.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/MonitorPatch"
+                },
+                "responses": {
+                    "200": {
+                        "description": "The updated monitor.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Monitor"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/KeyTaken"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -224,6 +432,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -261,6 +472,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -291,6 +505,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -350,11 +567,17 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -398,6 +621,9 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
@@ -406,6 +632,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -445,11 +674,17 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -460,6 +695,23 @@
                 "operationId": "listServices",
                 "summary": "List services",
                 "description": "Every service with its roles, their monitors and how each is doing, ordered by name.",
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "query",
+                        "description": "Only the service with this name, regardless of case.",
+                        "schema": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/KeyFilter"
+                    },
+                    {
+                        "$ref": "#/components/parameters/ManagedByFilter"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "The services.",
@@ -477,8 +729,17 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -510,11 +771,105 @@
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/KeyTaken"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/services/by-key/{key}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Key"
+                }
+            ],
+            "get": {
+                "tags": ["Services"],
+                "operationId": "getServiceByKey",
+                "summary": "Get a service by key",
+                "responses": {
+                    "200": {
+                        "description": "The service.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Service"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            },
+            "put": {
+                "tags": ["Services"],
+                "operationId": "putServiceByKey",
+                "summary": "Create or update a service by key",
+                "description": "Admins only. Creates the service when nothing has this key yet, and otherwise updates it just as `PUT /api/v1/services/{service}` does. Safe to repeat, also at the same moment. The body may leave out `key` or repeat it; another one is refused with `422`.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/ServiceInput"
+                },
+                "responses": {
+                    "200": {
+                        "description": "The service, updated or already as asked.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Service"
+                                }
+                            }
+                        }
+                    },
+                    "201": {
+                        "description": "The new service.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Service"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -543,11 +898,17 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -555,7 +916,7 @@
                 "tags": ["Services"],
                 "operationId": "updateService",
                 "summary": "Update a service",
-                "description": "Admins only. Replaces the whole service. A role sent with its `id` is kept and changed; a role sent without one is new, and a role left out is removed.",
+                "description": "Admins only. Replaces the whole service. A role sent with its `id` is kept and changed; a role sent without one takes the place of the role with the same kind and name, so status pages keep showing it, and is new when there is none. Of several roles with the same kind and name, the one with the same monitors is meant, and otherwise the first in order; send ids, or give such roles different names, to be sure. A role left out is removed.",
                 "requestBody": {
                     "$ref": "#/components/requestBodies/ServiceInput"
                 },
@@ -582,11 +943,17 @@
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/KeyTaken"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -610,6 +977,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -647,6 +1017,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -677,6 +1050,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -714,6 +1090,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -744,6 +1123,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -807,6 +1189,580 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/tags": {
+            "get": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "listTags",
+                "summary": "List tags",
+                "description": "Ordered by name.",
+                "responses": {
+                    "200": {
+                        "description": "The tags.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Tag"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            },
+            "post": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "createTag",
+                "summary": "Create a tag",
+                "description": "Admins only. A monitor that names a tag nobody used before creates it too. A name can be used once, whatever its capitals: `409` gives the `id` of the tag that has it.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/TagInput"
+                },
+                "responses": {
+                    "201": {
+                        "description": "The new tag.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Tag"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/NameTaken"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/tags/{tag}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Tag"
+                }
+            ],
+            "get": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "getTag",
+                "summary": "Get a tag",
+                "responses": {
+                    "200": {
+                        "description": "The tag.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Tag"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            },
+            "put": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "updateTag",
+                "summary": "Update a tag",
+                "description": "Admins only. Its monitors stay with it. Changing the color recolors the tag everywhere. A name can be used once, whatever its capitals: `409` gives the `id` of the tag that has it.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/TagInput"
+                },
+                "responses": {
+                    "200": {
+                        "description": "The updated tag.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Tag"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/NameTaken"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            },
+            "delete": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "deleteTag",
+                "summary": "Delete a tag",
+                "description": "Admins only. The monitors that wear it are kept and keep running; they only lose the tag. A tag in use can be deleted too.",
+                "responses": {
+                    "204": {
+                        "description": "The tag is gone."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/groups": {
+            "get": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "listGroups",
+                "summary": "List groups",
+                "description": "Ordered by name.",
+                "responses": {
+                    "200": {
+                        "description": "The groups.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Group"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            },
+            "post": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "createGroup",
+                "summary": "Create a group",
+                "description": "Admins only. A monitor that names a group nobody used before creates it too. A name can be used once, whatever its capitals: `409` gives the `id` of the group that has it.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/GroupInput"
+                },
+                "responses": {
+                    "201": {
+                        "description": "The new group.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Group"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/NameTaken"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/groups/{monitor_group}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Group"
+                }
+            ],
+            "get": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "getGroup",
+                "summary": "Get a group",
+                "responses": {
+                    "200": {
+                        "description": "The group.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Group"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            },
+            "put": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "updateGroup",
+                "summary": "Update a group",
+                "description": "Admins only. Its monitors stay with it. A name can be used once, whatever its capitals: `409` gives the `id` of the group that has it.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/GroupInput"
+                },
+                "responses": {
+                    "200": {
+                        "description": "The updated group.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Group"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/NameTaken"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            },
+            "delete": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "deleteGroup",
+                "summary": "Delete a group",
+                "description": "Admins only. Its monitors are kept and keep running; they only leave the group. A group in use can be deleted too, but not while it is being offboarded: its monitors would stay paused.",
+                "responses": {
+                    "204": {
+                        "description": "The group is gone."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "The group is being offboarded. Take that back or finish it in the browser first.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/environments": {
+            "get": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "listEnvironments",
+                "summary": "List environments",
+                "description": "Ordered by name.",
+                "responses": {
+                    "200": {
+                        "description": "The environments.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/Environment"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            },
+            "post": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "createEnvironment",
+                "summary": "Create an environment",
+                "description": "Admins only. A monitor that names an environment nobody used before creates it too. A name can be used once, whatever its capitals: `409` gives the `id` of the environment that has it.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/EnvironmentInput"
+                },
+                "responses": {
+                    "201": {
+                        "description": "The new environment.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Environment"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/NameTaken"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/environments/{monitor_environment}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Environment"
+                }
+            ],
+            "get": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "getEnvironment",
+                "summary": "Get an environment",
+                "responses": {
+                    "200": {
+                        "description": "The environment.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Environment"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            },
+            "put": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "updateEnvironment",
+                "summary": "Update an environment",
+                "description": "Admins only. Its monitors stay with it. A name can be used once, whatever its capitals: `409` gives the `id` of the environment that has it.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/EnvironmentInput"
+                },
+                "responses": {
+                    "200": {
+                        "description": "The updated environment.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Environment"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/NameTaken"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            },
+            "delete": {
+                "tags": ["Tags, groups and environments"],
+                "operationId": "deleteEnvironment",
+                "summary": "Delete an environment",
+                "description": "Admins only. Its monitors are kept and keep running; they only lose the environment. An environment in use can be deleted too.",
+                "responses": {
+                    "204": {
+                        "description": "The environment is gone."
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -845,11 +1801,56 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/incidents/{incident}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Incident"
+                }
+            ],
+            "get": {
+                "tags": ["Incidents"],
+                "operationId": "getIncident",
+                "summary": "Get an incident",
+                "responses": {
+                    "200": {
+                        "description": "The incident.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Incident"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -897,6 +1898,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -929,11 +1933,17 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -989,6 +1999,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1022,6 +2035,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1032,6 +2048,14 @@
                 "operationId": "listStatusPages",
                 "summary": "List status pages",
                 "description": "Every status page, ordered by name, published or not.",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/KeyFilter"
+                    },
+                    {
+                        "$ref": "#/components/parameters/ManagedByFilter"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "The status pages.",
@@ -1049,8 +2073,17 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1082,11 +2115,105 @@
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/KeyTaken"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/status-pages/by-key/{key}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Key"
+                }
+            ],
+            "get": {
+                "tags": ["Status pages"],
+                "operationId": "getStatusPageByKey",
+                "summary": "Get a status page by key",
+                "responses": {
+                    "200": {
+                        "description": "The status page.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/StatusPage"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            },
+            "put": {
+                "tags": ["Status pages"],
+                "operationId": "putStatusPageByKey",
+                "summary": "Create or update a status page by key",
+                "description": "Admins only. Creates the status page when nothing has this key yet, and otherwise updates it just as `PUT /api/v1/status-pages/{status_page}` does. Safe to repeat, also at the same moment. The body may leave out `key` or repeat it; another one is refused with `422`.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/StatusPageInput"
+                },
+                "responses": {
+                    "200": {
+                        "description": "The status page, updated or already as asked.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/StatusPage"
+                                }
+                            }
+                        }
+                    },
+                    "201": {
+                        "description": "The new status page.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/StatusPage"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1115,11 +2242,17 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1154,11 +2287,17 @@
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/KeyTaken"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1182,6 +2321,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1214,11 +2356,17 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1258,6 +2406,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1289,11 +2440,17 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1333,6 +2490,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1356,6 +2516,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1366,6 +2529,14 @@
                 "operationId": "listNotificationChannels",
                 "summary": "List notification channels",
                 "description": "Every channel, ordered by name, without its secrets.",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/KeyFilter"
+                    },
+                    {
+                        "$ref": "#/components/parameters/ManagedByFilter"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "The channels.",
@@ -1383,8 +2554,17 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1416,11 +2596,105 @@
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/KeyTaken"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/notification-channels/by-key/{key}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Key"
+                }
+            ],
+            "get": {
+                "tags": ["Notification channels"],
+                "operationId": "getNotificationChannelByKey",
+                "summary": "Get a notification channel by key",
+                "responses": {
+                    "200": {
+                        "description": "The notification channel.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/NotificationChannel"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            },
+            "put": {
+                "tags": ["Notification channels"],
+                "operationId": "putNotificationChannelByKey",
+                "summary": "Create or update a notification channel by key",
+                "description": "Admins only. Creates the notification channel when nothing has this key yet, and otherwise updates it just as `PUT /api/v1/notification-channels/{notification_channel}` does. Safe to repeat, also at the same moment. The body may leave out `key` or repeat it; another one is refused with `422`.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/NotificationChannelInput"
+                },
+                "responses": {
+                    "200": {
+                        "description": "The notification channel, updated or already as asked.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/NotificationChannel"
+                                }
+                            }
+                        }
+                    },
+                    "201": {
+                        "description": "The new notification channel.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/NotificationChannel"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1449,11 +2723,17 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1461,7 +2741,7 @@
                 "tags": ["Notification channels"],
                 "operationId": "updateNotificationChannel",
                 "summary": "Update a notification channel",
-                "description": "Admins only. To rename, enable or disable a channel without handling its secrets, send `name` and the unchanged `kind` without any destination fields: the stored destination is kept. Sending any destination field, or a different `kind`, replaces the destination, so send all fields its kind needs. `enabled` keeps its current value when left out.",
+                "description": "Admins only. To rename, enable or disable a channel without handling its secrets, send `name` and the unchanged `kind` without any destination fields: the stored destination is kept. Sending any destination field, or a different `kind`, replaces the destination, so send all fields its kind needs. Tokens, keys and passwords are the exception: one you leave out is kept, as `secrets_set` shows, unless the server (or the username that goes with a password) changes, which is refused with `422` until you send it again. `enabled` keeps its current value when left out.",
                 "requestBody": {
                     "$ref": "#/components/requestBodies/NotificationChannelInput"
                 },
@@ -1488,11 +2768,17 @@
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/KeyTaken"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1516,6 +2802,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1563,6 +2852,9 @@
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
                     },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    },
                     "502": {
                         "description": "The destination refused the notification or could not be reached. The message names the kind of failure but never the destination, which would reveal its secret.",
                         "content": {
@@ -1585,6 +2877,14 @@
                 "operationId": "listMaintenanceWindows",
                 "summary": "List maintenance windows",
                 "description": "Every window, past ones included, ordered by `starts_at`, latest first.",
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/KeyFilter"
+                    },
+                    {
+                        "$ref": "#/components/parameters/ManagedByFilter"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "The maintenance windows.",
@@ -1602,20 +2902,39 @@
                     "401": {
                         "$ref": "#/components/responses/Unauthenticated"
                     },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
             "post": {
                 "tags": ["Maintenance windows"],
                 "operationId": "createMaintenanceWindow",
-                "summary": "Create a maintenance window",
-                "description": "Admins only.",
+                "summary": "Create or start a maintenance window",
+                "description": "Plans a window, or starts it now with `duration_minutes`. Starting with a `key` that has a window already is no conflict: work in progress goes on for at least `duration_minutes` from now, and work that is over starts again, both with `200`. A window that repeats or is still to come is never replaced by a start; that is a `409`, as is any other key that is taken. Needs a read & write key, or a maintenance key to start work.",
                 "requestBody": {
                     "$ref": "#/components/requestBodies/MaintenanceWindowInput"
                 },
                 "responses": {
+                    "200": {
+                        "description": "The window that had the key, in progress now.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MaintenanceWindow"
+                                }
+                            }
+                        }
+                    },
                     "201": {
                         "description": "The new maintenance window.",
                         "content": {
@@ -1635,11 +2954,349 @@
                     "403": {
                         "$ref": "#/components/responses/Forbidden"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/KeyTaken"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/maintenance-windows/preview": {
+            "post": {
+                "tags": ["Maintenance windows"],
+                "operationId": "previewMaintenanceWindow",
+                "summary": "Count what a window would cover",
+                "description": "Says how many monitors these fields cover now, without saving anything. They mean the same as for the window itself. Needs a read & write key or a maintenance key.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "all_monitors": {
+                                        "type": "boolean",
+                                        "default": false,
+                                        "description": "Cover every monitor, including ones added later. Not together with a `selector`."
+                                    },
+                                    "monitor_ids": {
+                                        "type": "array",
+                                        "items": {
+                                            "$ref": "#/components/schemas/Id"
+                                        },
+                                        "description": "The monitors to cover one by one, replacing the current ones. Every id must be an existing monitor. Without `all_monitors`, a `selector` or `monitor_keys` at least one is required."
+                                    },
+                                    "monitor_keys": {
+                                        "type": "array",
+                                        "items": {
+                                            "$ref": "#/components/schemas/Key"
+                                        },
+                                        "description": "The same, by the `key` of the monitors. They are looked up once and kept in `monitor_ids`."
+                                    },
+                                    "selector": {
+                                        "oneOf": [
+                                            {
+                                                "$ref": "#/components/schemas/MaintenanceSelectorInput"
+                                            },
+                                            {
+                                                "type": "null"
+                                            }
+                                        ],
+                                        "description": "Cover what matches at the moment, on top of the monitors named one by one. Work that starts now is refused with `422` when that is nothing at all; a window for later may still be waiting for its monitors, and says so in `monitor_count`."
+                                    }
+                                }
+                            },
+                            "examples": {
+                                "one": {
+                                    "summary": "One monitor",
+                                    "value": {
+                                        "monitor_ids": ["0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d"]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The number of monitors.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": ["monitor_count"],
+                                    "properties": {
+                                        "monitor_count": {
+                                            "type": "integer"
+                                        }
+                                    }
+                                },
+                                "example": {
+                                    "monitor_count": 37
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/maintenance-windows/by-key/{key}": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Key"
+                }
+            ],
+            "get": {
+                "tags": ["Maintenance windows"],
+                "operationId": "getMaintenanceWindowByKey",
+                "summary": "Get a maintenance window by key",
+                "responses": {
+                    "200": {
+                        "description": "The maintenance window.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MaintenanceWindow"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                },
+                "description": "A maintenance key gets `404` for a window it did not make."
+            },
+            "put": {
+                "tags": ["Maintenance windows"],
+                "operationId": "putMaintenanceWindowByKey",
+                "summary": "Create, start or update a maintenance window by key",
+                "description": "Creates the maintenance window when nothing has this key yet, and otherwise updates it just as `PUT /api/v1/maintenance-windows/{maintenance_window}` does. Safe to repeat, also at the same moment. The body may leave out `key` or repeat it; another one is refused with `422`.\n\nWith `duration_minutes` it starts the work now. Sent again during the work it goes on with the same window and makes it last at least `duration_minutes` from now; sent after the work was finished or ran out it starts again. A window that repeats or is still to come is not replaced, but refused with `409`.\n\nNeeds a read & write key, or a maintenance key to start work.",
+                "requestBody": {
+                    "$ref": "#/components/requestBodies/MaintenanceWindowInput"
+                },
+                "responses": {
+                    "200": {
+                        "description": "The maintenance window, updated or already as asked.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MaintenanceWindow"
+                                }
+                            }
+                        }
+                    },
+                    "201": {
+                        "description": "The new maintenance window.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MaintenanceWindow"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "409": {
+                        "description": "Work cannot be started at this key: it belongs to a window that repeats or is still to come or, for a maintenance key, to a window it did not make.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/KeyTaken"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/maintenance-windows/by-key/{key}/completion": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Key"
+                }
+            ],
+            "post": {
+                "tags": ["Maintenance windows"],
+                "operationId": "finishMaintenanceWindowByKey",
+                "summary": "Finish maintenance by key",
+                "description": "Ends the work in progress now, so its monitors are checked again right away. One-off work is over for good; a repeating window comes back at its next occurrence. Work that was over already is answered with `200` and stays as it is, so a script can always end what it started. Needs a read & write key, or the maintenance key that made the window.",
+                "responses": {
+                    "200": {
+                        "description": "The finished maintenance window.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MaintenanceWindow"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "The work has yet to begin.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "example": {
+                                    "message": "The maintenance window is not in progress."
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/maintenance-windows/by-key/{key}/renewal": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/Key"
+                }
+            ],
+            "post": {
+                "tags": ["Maintenance windows"],
+                "operationId": "renewMaintenanceWindowByKey",
+                "summary": "Renew maintenance in progress by key",
+                "description": "Has one-off work go on for at least `minutes` from now. An end that is further away stays, so unlike an extension this can be repeated without adding up. Work that is over stays over and is a `409`, so a renewal that comes in late does not start it again. Needs a read & write key, or the maintenance key that made the window.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "required": ["minutes"],
+                                "properties": {
+                                    "minutes": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 1440,
+                                        "description": "How many minutes from now the work should at least go on."
+                                    }
+                                }
+                            },
+                            "examples": {
+                                "ten_minutes": {
+                                    "summary": "Ten more minutes from now",
+                                    "value": {
+                                        "minutes": 10
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The maintenance window, renewed or already lasting long enough.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MaintenanceWindow"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "The window repeats or is not in progress.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "example": {
+                                    "message": "The maintenance window is not in progress."
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1673,16 +3330,20 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
-                }
+                },
+                "description": "A maintenance key gets `404` for a window it did not make."
             },
             "put": {
                 "tags": ["Maintenance windows"],
                 "operationId": "updateMaintenanceWindow",
                 "summary": "Update a maintenance window",
-                "description": "Admins only. Replaces the whole window: send `recurrence` again to keep it repeating, and `monitor_ids` again unless it covers all monitors. A repeating window starts over from its first occurrence after now, so an occurrence in progress stays in progress.",
+                "description": "Admins only. Replaces the whole window: send `recurrence` again to keep it repeating, and `monitor_ids` and `selector` again unless it covers all monitors. When the schedule changes, a repeating window starts over from its first occurrence after now, so an occurrence in progress stays in progress. With the schedule it already has, a window that was finished stays finished; for one-off work finished early that is also the end it had before. An end that was extended meanwhile goes back to the one you send.",
                 "requestBody": {
-                    "$ref": "#/components/requestBodies/MaintenanceWindowInput"
+                    "$ref": "#/components/requestBodies/MaintenanceWindowUpdate"
                 },
                 "responses": {
                     "200": {
@@ -1707,11 +3368,17 @@
                     "404": {
                         "$ref": "#/components/responses/NotFound"
                     },
+                    "409": {
+                        "$ref": "#/components/responses/KeyTaken"
+                    },
                     "422": {
                         "$ref": "#/components/responses/ValidationFailed"
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1735,6 +3402,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1748,8 +3418,8 @@
             "post": {
                 "tags": ["Maintenance windows"],
                 "operationId": "finishMaintenanceWindow",
-                "summary": "Finish maintenance early",
-                "description": "Admins only. Ends the work in progress now, so its monitors are checked again right away. One-off work is over for good; a repeating window comes back at its next occurrence.",
+                "summary": "Finish maintenance",
+                "description": "Ends the work in progress now, so its monitors are checked again right away. One-off work is over for good; a repeating window comes back at its next occurrence. Work that was over already is answered with `200` and stays as it is, so a script can always end what it started. Needs a read & write key, or the maintenance key that made the window.",
                 "responses": {
                     "200": {
                         "description": "The finished maintenance window.",
@@ -1771,7 +3441,7 @@
                         "$ref": "#/components/responses/NotFound"
                     },
                     "409": {
-                        "description": "The window is not in progress.",
+                        "description": "The work has yet to begin.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1785,6 +3455,95 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
+                    }
+                }
+            }
+        },
+        "/api/v1/maintenance-windows/{maintenance_window}/renewal": {
+            "parameters": [
+                {
+                    "$ref": "#/components/parameters/MaintenanceWindow"
+                }
+            ],
+            "post": {
+                "tags": ["Maintenance windows"],
+                "operationId": "renewMaintenanceWindow",
+                "summary": "Renew maintenance in progress",
+                "description": "Has one-off work go on for at least `minutes` from now. An end that is further away stays, so unlike an extension this can be repeated without adding up. Work that is over stays over and is a `409`, so a renewal that comes in late does not start it again. Needs a read & write key, or the maintenance key that made the window.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "required": ["minutes"],
+                                "properties": {
+                                    "minutes": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 1440,
+                                        "description": "How many minutes from now the work should at least go on."
+                                    }
+                                }
+                            },
+                            "examples": {
+                                "ten_minutes": {
+                                    "summary": "Ten more minutes from now",
+                                    "value": {
+                                        "minutes": 10
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The maintenance window, renewed or already lasting long enough.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MaintenanceWindow"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
+                    "401": {
+                        "$ref": "#/components/responses/Unauthenticated"
+                    },
+                    "403": {
+                        "$ref": "#/components/responses/Forbidden"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "409": {
+                        "description": "The window repeats or is not in progress.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                },
+                                "example": {
+                                    "message": "The maintenance window is not in progress."
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationFailed"
+                    },
+                    "429": {
+                        "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1868,6 +3627,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -1900,6 +3662,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             },
@@ -1943,6 +3708,9 @@
                     },
                     "429": {
                         "$ref": "#/components/responses/TooManyRequests"
+                    },
+                    "503": {
+                        "$ref": "#/components/responses/ServerMoving"
                     }
                 }
             }
@@ -2306,7 +4074,7 @@
                 "type": "http",
                 "scheme": "bearer",
                 "bearerFormat": "uppy_…",
-                "description": "An API key from Settings → API keys. It acts as the person who created it."
+                "description": "An API key from Settings → API keys. Its access is read, read & write, or maintenance only."
             }
         },
         "parameters": {
@@ -2417,6 +4185,33 @@
                     "$ref": "#/components/schemas/Id"
                 }
             },
+            "Tag": {
+                "name": "tag",
+                "in": "path",
+                "required": true,
+                "description": "The tag's id.",
+                "schema": {
+                    "$ref": "#/components/schemas/Id"
+                }
+            },
+            "Group": {
+                "name": "monitor_group",
+                "in": "path",
+                "required": true,
+                "description": "The group's id.",
+                "schema": {
+                    "$ref": "#/components/schemas/Id"
+                }
+            },
+            "Environment": {
+                "name": "monitor_environment",
+                "in": "path",
+                "required": true,
+                "description": "The environment's id.",
+                "schema": {
+                    "$ref": "#/components/schemas/Id"
+                }
+            },
             "Incident": {
                 "name": "incident",
                 "in": "path",
@@ -2433,6 +4228,33 @@
                 "description": "The update's id.",
                 "schema": {
                     "$ref": "#/components/schemas/Id"
+                }
+            },
+            "KeyFilter": {
+                "name": "key",
+                "in": "query",
+                "description": "Only the one with exactly this key.",
+                "schema": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "ManagedByFilter": {
+                "name": "managed_by",
+                "in": "query",
+                "description": "Only those kept by this tool, such as `ansible`, or by one of its configurations, such as `ansible/production`.",
+                "schema": {
+                    "type": "string",
+                    "minLength": 1
+                }
+            },
+            "Key": {
+                "name": "key",
+                "in": "path",
+                "required": true,
+                "description": "The key a script or tool gave the record.",
+                "schema": {
+                    "$ref": "#/components/schemas/Key"
                 }
             }
         },
@@ -2463,6 +4285,62 @@
                     "text/plain": {
                         "schema": {
                             "type": "string"
+                        }
+                    }
+                }
+            },
+            "TagInput": {
+                "required": true,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/TagInput"
+                        },
+                        "examples": {
+                            "tag": {
+                                "summary": "A tag for one customer",
+                                "value": {
+                                    "name": "customer-acme",
+                                    "color": "indigo"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "GroupInput": {
+                "required": true,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/GroupInput"
+                        },
+                        "examples": {
+                            "group": {
+                                "summary": "A group for one customer",
+                                "value": {
+                                    "name": "Customer Acme"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "EnvironmentInput": {
+                "required": true,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/EnvironmentInput"
+                        },
+                        "examples": {
+                            "environment": {
+                                "summary": "An environment beside production",
+                                "value": {
+                                    "name": "Acceptance",
+                                    "color": "orange"
+                                }
+                            }
                         }
                     }
                 }
@@ -2727,6 +4605,63 @@
                                     },
                                     "all_monitors": true
                                 }
+                            },
+                            "deploy": {
+                                "summary": "A deploy that starts now",
+                                "value": {
+                                    "title": "Deploy",
+                                    "duration_minutes": 15,
+                                    "monitor_ids": ["0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d"]
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "MaintenanceWindowUpdate": {
+                "required": true,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/MaintenanceWindowInput"
+                        },
+                        "examples": {
+                            "once": {
+                                "summary": "One-off work on every monitor",
+                                "value": {
+                                    "title": "Database upgrade",
+                                    "description": "Read-only for a few minutes.",
+                                    "starts_at": "2030-01-31T22:00:00Z",
+                                    "ends_at": "2030-01-31T23:30:00Z",
+                                    "all_monitors": true
+                                }
+                            },
+                            "weekly": {
+                                "summary": "Every Tuesday and Thursday night",
+                                "value": {
+                                    "title": "Patch night",
+                                    "recurrence": {
+                                        "frequency": "weekly",
+                                        "weekdays": ["tuesday", "thursday"],
+                                        "start_time": "02:00",
+                                        "duration_minutes": 60,
+                                        "timezone": "Europe/Amsterdam"
+                                    },
+                                    "all_monitors": true
+                                }
+                            },
+                            "monthly": {
+                                "summary": "The last day of every month",
+                                "value": {
+                                    "title": "Month-end backups",
+                                    "recurrence": {
+                                        "frequency": "monthly",
+                                        "day_of_month": 31,
+                                        "start_time": "23:00",
+                                        "duration_minutes": 120
+                                    },
+                                    "all_monitors": true
+                                }
                             }
                         }
                     }
@@ -2810,6 +4745,31 @@
                         }
                     }
                 }
+            },
+            "MonitorPatch": {
+                "required": true,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/MonitorPatch"
+                        },
+                        "examples": {
+                            "pause": {
+                                "summary": "Pause it",
+                                "value": {
+                                    "paused": true
+                                }
+                            },
+                            "interval": {
+                                "summary": "Check it more often",
+                                "value": {
+                                    "interval_seconds": 30,
+                                    "timeout_seconds": 10
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
         "responses": {
@@ -2859,7 +4819,7 @@
                 }
             },
             "Forbidden": {
-                "description": "The key may only read: it has read access, or it is the personal key of a viewer.",
+                "description": "The access of the key does not allow this: it may only read, may only do maintenance, or is the personal key of a viewer.",
                 "content": {
                     "application/json": {
                         "schema": {
@@ -2901,8 +4861,40 @@
                     }
                 }
             },
+            "NameTaken": {
+                "description": "Something else has this name already. `id` says which.",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/NameTaken"
+                        },
+                        "example": {
+                            "message": "Another tag already has this name.",
+                            "id": "0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d"
+                        }
+                    }
+                }
+            },
+            "ServerMoving": {
+                "description": "The installation is moving to another server: this one is being filled with a copy, or was left and its DNS has not followed yet.",
+                "headers": {
+                    "Retry-After": {
+                        "$ref": "#/components/headers/Retry-After"
+                    }
+                },
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/Error"
+                        },
+                        "example": {
+                            "message": "This installation moved to another server and its DNS has not followed yet. Try again later."
+                        }
+                    }
+                }
+            },
             "TooManyRequests": {
-                "description": "The rate limit is exhausted.",
+                "description": "The rate limit of the key is exhausted, or too many requests without a valid key came from this address.",
                 "headers": {
                     "Retry-After": {
                         "$ref": "#/components/headers/Retry-After"
@@ -2918,6 +4910,16 @@
                     "application/json": {
                         "schema": {
                             "$ref": "#/components/schemas/Error"
+                        }
+                    }
+                }
+            },
+            "KeyTaken": {
+                "description": "Something else has the key.",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "$ref": "#/components/schemas/KeyTaken"
                         }
                     }
                 }
@@ -2940,6 +4942,19 @@
                 "properties": {
                     "message": {
                         "type": "string"
+                    }
+                }
+            },
+            "NameTaken": {
+                "type": "object",
+                "required": ["message", "id"],
+                "properties": {
+                    "message": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "$ref": "#/components/schemas/Id",
+                        "description": "What has the name."
                     }
                 }
             },
@@ -2994,6 +5009,8 @@
                     "environment",
                     "alert_all_channels",
                     "notification_channel_ids",
+                    "key",
+                    "managed_by",
                     "created_at",
                     "updated_at"
                 ],
@@ -3125,6 +5142,28 @@
                             "$ref": "#/components/schemas/Id"
                         }
                     },
+                    "key": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Key"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The key a script or tool gave it; `null` when it has none."
+                    },
+                    "managed_by": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ManagedBy"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The tool that keeps it; `null` when nobody said so."
+                    },
                     "created_at": {
                         "$ref": "#/components/schemas/Timestamp"
                     },
@@ -3177,6 +5216,8 @@
                     },
                     "alert_all_channels": true,
                     "notification_channel_ids": [],
+                    "key": null,
+                    "managed_by": null,
                     "created_at": "2026-01-02T10:00:00.000000Z",
                     "updated_at": "2026-01-31T09:00:00.123456Z"
                 }
@@ -3249,7 +5290,7 @@
                         "items": {
                             "$ref": "#/components/schemas/TagChoice"
                         },
-                        "description": "The monitor's tags, replacing the current ones. Tags are matched by name regardless of case and created when new. Kept when left out."
+                        "description": "The monitor's tags, replacing the current ones. Tags are matched by name regardless of case and created when new. Kept when left out or `null`; an empty list removes them all."
                     },
                     "group": {
                         "type": ["string", "null"],
@@ -3271,7 +5312,154 @@
                         "items": {
                             "$ref": "#/components/schemas/Id"
                         },
-                        "description": "The channels to alert when `alert_all_channels` is `false`, replacing the current ones. Every id must be an existing channel. Kept when left out."
+                        "description": "The channels to alert when `alert_all_channels` is `false`, replacing the current ones. Every id must be an existing channel. Kept when left out or `null`; an empty list removes them all."
+                    },
+                    "key": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Key"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "A key of your own, to find it by without its id. `null` clears it; kept when left out. `409` when something else has it."
+                    },
+                    "managed_by": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ManagedBy"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Which tool keeps it. `null` clears it; kept when left out."
+                    },
+                    "paused": {
+                        "type": ["boolean", "null"],
+                        "description": "Whether the monitor is paused. `false` on create when left out; kept on update when left out."
+                    }
+                }
+            },
+            "MonitorPatch": {
+                "type": "object",
+                "description": "The fields to change. Every field left out stays as it is.",
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                    },
+                    "probe": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/Probe"
+                            }
+                        ],
+                        "description": "Replaces the whole probe. Secrets it leaves out are kept."
+                    },
+                    "interval_seconds": {
+                        "type": "integer",
+                        "minimum": 20,
+                        "maximum": 2678400,
+                        "description": "At most 86400, or 2678400 (31 days) for a push monitor."
+                    },
+                    "timeout_seconds": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 60,
+                        "description": "Must be shorter than the interval."
+                    },
+                    "retries": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10,
+                        "description": "Failed checks tolerated before the monitor is marked down."
+                    },
+                    "retry_interval_seconds": {
+                        "type": ["integer", "null"],
+                        "minimum": 10,
+                        "maximum": 3600,
+                        "description": "How soon a failed check is tried again while retries remain. `null` waits the normal interval."
+                    },
+                    "reminder_minutes": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "maximum": 10080,
+                        "description": "Repeats the alert this often while the monitor stays down. `null` alerts once."
+                    },
+                    "degraded_after_ms": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "maximum": 60000,
+                        "description": "A passing check slower than this many milliseconds counts as degraded. `null` never does."
+                    },
+                    "certificate_warning_days": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "maximum": 365,
+                        "description": "For an HTTPS monitor: alerts once the certificate has fewer than this many days left, and again when it is renewed. `null` never does."
+                    },
+                    "inverted": {
+                        "type": "boolean",
+                        "description": "Counts a failing check as up, for something that should stay unreachable. Not available for a push monitor."
+                    },
+                    "tags": {
+                        "type": ["array", "null"],
+                        "maxItems": 20,
+                        "items": {
+                            "$ref": "#/components/schemas/TagChoice"
+                        },
+                        "description": "The monitor's tags, replacing the current ones. Tags are matched by name regardless of case and created when new. Kept when left out or `null`; an empty list removes them all."
+                    },
+                    "group": {
+                        "type": ["string", "null"],
+                        "maxLength": 64,
+                        "description": "The name of the monitor's group, matched regardless of case and created when new. `null` takes the monitor out of its group; kept when left out."
+                    },
+                    "environment": {
+                        "type": ["string", "null"],
+                        "maxLength": 32,
+                        "description": "The name of the monitor's environment, such as `Production`, `Staging`, `Development` or `Testing`; matched regardless of case and created when new. `null` clears it; kept when left out."
+                    },
+                    "alert_all_channels": {
+                        "type": ["boolean", "null"],
+                        "description": "Whether every channel is alerted."
+                    },
+                    "notification_channel_ids": {
+                        "type": ["array", "null"],
+                        "maxItems": 100,
+                        "items": {
+                            "$ref": "#/components/schemas/Id"
+                        },
+                        "description": "The channels to alert when `alert_all_channels` is `false`, replacing the current ones. Every id must be an existing channel. Kept when left out or `null`; an empty list removes them all."
+                    },
+                    "key": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Key"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "A key of your own, to find it by without its id. `null` clears it; kept when left out. `409` when something else has it."
+                    },
+                    "managed_by": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ManagedBy"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Which tool keeps it. `null` clears it; kept when left out."
+                    },
+                    "paused": {
+                        "type": ["boolean", "null"],
+                        "description": "Whether the monitor is paused."
                     }
                 }
             },
@@ -3317,6 +5505,61 @@
                     }
                 }
             },
+            "TagInput": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32
+                    },
+                    "color": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/TagColor"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Left out, a new tag gets a color that goes with its name and an existing one keeps its own."
+                    }
+                }
+            },
+            "GroupInput": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                    }
+                }
+            },
+            "EnvironmentInput": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32
+                    },
+                    "color": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/TagColor"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Left out, a new environment gets a color that goes with its name and an existing one keeps its own."
+                    }
+                }
+            },
             "TagChoice": {
                 "type": "object",
                 "required": ["name"],
@@ -3335,7 +5578,7 @@
                                 "type": "null"
                             }
                         ],
-                        "description": "Recolors the tag everywhere. A new tag without a color gets one picked from its name."
+                        "description": "Recolors the tag everywhere: a tag has one color, shared by every monitor that has it. Two scripts that give one tag different colors keep changing it back and forth, so leave the color out where it does not matter. A new tag without a color gets one picked from its name."
                     }
                 }
             },
@@ -3477,7 +5720,7 @@
                     "value": {
                         "type": "string",
                         "writeOnly": true,
-                        "description": "Never returned. Required for a new header."
+                        "description": "Never returned. Required for a new header, and again when the scheme, host or port of the URL changes. Left out otherwise, the stored value is kept."
                     }
                 }
             },
@@ -3512,7 +5755,7 @@
                     "password": {
                         "type": "string",
                         "writeOnly": true,
-                        "description": "Never returned. Left out on update, the stored password is kept while the username stays the same."
+                        "description": "Never returned. Left out on update, the stored password is kept while the username and the scheme, host and port of the URL stay the same; `422` otherwise."
                     }
                 }
             },
@@ -3526,7 +5769,7 @@
                     "token": {
                         "type": "string",
                         "writeOnly": true,
-                        "description": "Never returned. Required on create; left out on update, the stored token is kept."
+                        "description": "Never returned. Required on create; left out on update, the stored token is kept while the scheme, host and port of the URL stay the same; `422` otherwise."
                     }
                 }
             },
@@ -4104,6 +6347,8 @@
                     "subscriptions_enabled",
                     "outage_mails_enabled",
                     "badge_url",
+                    "key",
+                    "managed_by",
                     "created_at",
                     "updated_at"
                 ],
@@ -4172,6 +6417,28 @@
                             "$ref": "#/components/schemas/PageService"
                         }
                     },
+                    "key": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Key"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The key a script or tool gave it; `null` when it has none."
+                    },
+                    "managed_by": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ManagedBy"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The tool that keeps it; `null` when nobody said so."
+                    },
                     "created_at": {
                         "$ref": "#/components/schemas/Timestamp"
                     },
@@ -4195,6 +6462,8 @@
                     "badge_url": "https://uptime.example.com/status/acme/badge.svg",
                     "monitor_ids": ["0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d"],
                     "services": [],
+                    "key": null,
+                    "managed_by": null,
                     "created_at": "2026-01-02T10:00:00.000000Z",
                     "updated_at": "2026-01-02T10:00:00.000000Z"
                 }
@@ -4303,7 +6572,7 @@
                         "items": {
                             "$ref": "#/components/schemas/Id"
                         },
-                        "description": "The monitors to show, in the order the page lists them, replacing the current ones. Ids of monitors that do not exist are ignored, so check the response. Empty on create when left out; kept on update when left out."
+                        "description": "The monitors to show, in the order the page lists them, replacing the current ones. Every id must be an existing monitor. Empty on create when left out; kept on update when left out."
                     },
                     "services": {
                         "type": ["array", "null"],
@@ -4311,7 +6580,7 @@
                         "items": {
                             "$ref": "#/components/schemas/PageServiceInput"
                         },
-                        "description": "The services to show, in the order the page lists them, replacing the current ones. Visitors see a service's name, status and uptime, and the roles listed here; nothing else about it. Services and roles that do not exist are ignored, so check the response. Empty on create when left out; kept on update when left out."
+                        "description": "The services to show, in the order the page lists them, replacing the current ones. Visitors see a service's name, status and uptime, and the roles listed here; nothing else about it. Every service must exist, and every role must be one of its service. Empty on create when left out; kept on update when left out."
                     },
                     "logo_url": {
                         "type": ["string", "null"],
@@ -4349,6 +6618,28 @@
                         "maxLength": 253,
                         "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$",
                         "description": "A domain name without scheme, path or port, lowercased before it is checked. It must be unique and must not be uppybase's own host. Cleared when left out, like `description`."
+                    },
+                    "key": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Key"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "A key of your own, to find it by without its id. `null` clears it; kept when left out. `409` when something else has it."
+                    },
+                    "managed_by": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ManagedBy"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Which tool keeps it. `null` clears it; kept when left out."
                     }
                 }
             },
@@ -4482,9 +6773,13 @@
                     "kind",
                     "enabled",
                     "destination",
+                    "settings",
+                    "secrets_set",
                     "rate_limit",
                     "retry_attempts",
                     "backup_channel_id",
+                    "key",
+                    "managed_by",
                     "created_at",
                     "updated_at"
                 ],
@@ -4505,6 +6800,20 @@
                     "destination": {
                         "type": "string",
                         "description": "A hint of where alerts go that reveals no secret: the address for `email`, the chat id for `telegram`, only the host of the URL, with its port if it names one, for `slack`, `discord`, `teams`, `ntfy`, `webhook`, `gotify`, `mattermost`, `google_chat`, `matrix` and `apprise`, `events.pagerduty.com` for `pagerduty`, and `api.pushover.net` for `pushover`."
+                    },
+                    "settings": {
+                        "type": "object",
+                        "description": "How the channel is set up, under the names the input uses and without anything secret: `to` for `email`; `chat_id` for `telegram`; `url` and `topic` for `ntfy`; `url` for `gotify`; `device` and `emergency` for `pushover`; `homeserver` and `room_id` for `matrix`; `url`, `tags` and `username` for `apprise`. Empty for the other kinds, whose whole address is a secret. A login or query string in a server's address is left out, and `secrets_set` then names that field; the address sent back as shown here keeps them.",
+                        "additionalProperties": {
+                            "type": ["string", "boolean", "null"]
+                        }
+                    },
+                    "secrets_set": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "The input fields that hold a secret, such as `access_token`. `url` or `homeserver` is among them when the address in `settings` leaves out a login or query string. The secrets themselves are never returned."
                     },
                     "rate_limit": {
                         "type": ["object", "null"],
@@ -4534,6 +6843,28 @@
                         "format": "uuid",
                         "description": "The channel an alert goes to when this one could not deliver it after every attempt. An alert sent to a backup is not passed on again if the backup fails too."
                     },
+                    "key": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Key"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The key a script or tool gave it; `null` when it has none."
+                    },
+                    "managed_by": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ManagedBy"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The tool that keeps it; `null` when nobody said so."
+                    },
                     "created_at": {
                         "$ref": "#/components/schemas/Timestamp"
                     },
@@ -4547,12 +6878,16 @@
                     "kind": "slack",
                     "enabled": true,
                     "destination": "hooks.slack.com",
+                    "settings": {},
+                    "secrets_set": ["webhook_url"],
                     "rate_limit": {
                         "count": 30,
                         "window_seconds": 600
                     },
                     "retry_attempts": 3,
                     "backup_channel_id": null,
+                    "key": null,
+                    "managed_by": null,
                     "created_at": "2026-01-02T10:00:00.000000Z",
                     "updated_at": "2026-01-02T10:00:00.000000Z"
                 }
@@ -4609,7 +6944,8 @@
                     "access_token": {
                         "type": ["string", "null"],
                         "maxLength": 255,
-                        "writeOnly": true
+                        "writeOnly": true,
+                        "description": "For `ntfy`, `gotify`, `pushover` and `matrix`. On an update, kept when another destination field is sent without it and the server stays the same; `null` for none."
                     },
                     "routing_key": {
                         "type": ["string", "null"],
@@ -4670,7 +7006,8 @@
                     "password": {
                         "type": ["string", "null"],
                         "maxLength": 255,
-                        "writeOnly": true
+                        "writeOnly": true,
+                        "description": "For an Apprise server that asks for a login. On an update, kept when another destination field is sent without it and the server and username stay the same; `null` for none."
                     },
                     "rate_limit": {
                         "type": ["object", "null"],
@@ -4699,6 +7036,28 @@
                         "type": ["string", "null"],
                         "format": "uuid",
                         "description": "Another channel that gets an alert this one could not deliver. It may not be the channel itself, nor lead back to it through the backups of others. Null takes the backup away; kept on update when left out."
+                    },
+                    "key": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Key"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "A key of your own, to find it by without its id. `null` clears it; kept when left out. `409` when something else has it."
+                    },
+                    "managed_by": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ManagedBy"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Which tool keeps it. `null` clears it; kept when left out."
                     }
                 }
             },
@@ -4715,6 +7074,10 @@
                     "next_occurrence",
                     "all_monitors",
                     "monitor_ids",
+                    "selector",
+                    "monitor_count",
+                    "key",
+                    "managed_by",
                     "created_at",
                     "updated_at"
                 ],
@@ -4773,14 +7136,51 @@
                     },
                     "all_monitors": {
                         "type": "boolean",
-                        "description": "Covers every monitor, including ones added later. `monitor_ids` is empty then."
+                        "description": "Covers every monitor, including ones added later. `monitor_ids` is empty and `selector` is `null` then."
                     },
                     "monitor_ids": {
                         "type": "array",
-                        "description": "The covered monitors, ordered by name.",
+                        "description": "The monitors chosen one by one, ordered by name. What the selector matches is not listed here.",
                         "items": {
                             "$ref": "#/components/schemas/Id"
                         }
+                    },
+                    "selector": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/MaintenanceSelector"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The monitors it covers beside those in `monitor_ids`; `null` when it has no selector."
+                    },
+                    "monitor_count": {
+                        "type": ["integer", "null"],
+                        "description": "How many monitors it covers now. `null` once the window is over: what a selector matched back then is not kept."
+                    },
+                    "key": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Key"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The key a script or tool gave it; `null` when it has none."
+                    },
+                    "managed_by": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ManagedBy"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The tool that keeps it; `null` when nobody said so."
                     },
                     "created_at": {
                         "$ref": "#/components/schemas/Timestamp"
@@ -4810,8 +7210,96 @@
                     },
                     "all_monitors": false,
                     "monitor_ids": ["0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d"],
+                    "selector": {
+                        "tags": ["acme"],
+                        "groups": null,
+                        "environments": ["Production"],
+                        "services": null
+                    },
+                    "monitor_count": 37,
+                    "key": null,
+                    "managed_by": null,
                     "created_at": "2027-01-06T10:00:00.000000Z",
                     "updated_at": "2027-01-06T10:00:00.000000Z"
+                }
+            },
+            "MaintenanceSelector": {
+                "type": "object",
+                "description": "Picks monitors by what they are labelled with. A monitor has to match every field that is set, and matches a field with any of its names. Which monitors match is decided again every moment: one that gets the tag during the work is covered from then on, and one that loses it is checked again. Can be sent back as it is.",
+                "required": ["tags", "groups", "environments", "services"],
+                "properties": {
+                    "tags": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "The tags by their present name. One that was deleted stays, under its last name, and matches nothing. `null` when tags do not matter."
+                    },
+                    "groups": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "The groups, likewise."
+                    },
+                    "environments": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "The environments, likewise."
+                    },
+                    "services": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "The ids of the services whose monitors are meant, likewise."
+                    }
+                }
+            },
+            "MaintenanceSelectorInput": {
+                "type": "object",
+                "description": "Picks monitors by what they are labelled with. A monitor has to match every field that is sent, and matches a field with any of its names. Every name has to exist, or the request is refused with `422`; nothing is created for it. An empty list and an unknown field are refused too, as the selector would otherwise match more than was meant.",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                    "tags": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Tags by name, regardless of case.",
+                        "minItems": 1,
+                        "maxItems": 100
+                    },
+                    "groups": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Groups by name, regardless of case.",
+                        "minItems": 1,
+                        "maxItems": 100
+                    },
+                    "environments": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Environments by name, regardless of case.",
+                        "minItems": 1,
+                        "maxItems": 100
+                    },
+                    "services": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Services by id or by `key`, for the monitors that play a role in them.",
+                        "minItems": 1,
+                        "maxItems": 100
+                    }
                 }
             },
             "Occurrence": {
@@ -4948,7 +7436,7 @@
             },
             "MaintenanceWindowInput": {
                 "type": "object",
-                "description": "A window that happens once, with `starts_at` and `ends_at`, or repeats, with `recurrence`.",
+                "description": "A window that happens once, with `starts_at` and `ends_at`, that repeats, with `recurrence`, or that starts now, with `duration_minutes`. It covers `all_monitors`, or the monitors in `monitor_ids` and `monitor_keys` together with those the `selector` matches.",
                 "required": ["title"],
                 "properties": {
                     "title": {
@@ -4964,12 +7452,12 @@
                     "starts_at": {
                         "type": ["string", "null"],
                         "format": "date-time",
-                        "description": "Required without `recurrence`, and ignored with it."
+                        "description": "Required without `recurrence` or `duration_minutes`; ignored with `recurrence` and refused with `duration_minutes`."
                     },
                     "ends_at": {
                         "type": ["string", "null"],
                         "format": "date-time",
-                        "description": "After `starts_at`. Required without `recurrence`, and ignored with it."
+                        "description": "After `starts_at`. Required without `recurrence` or `duration_minutes`; ignored with `recurrence` and refused with `duration_minutes`."
                     },
                     "recurrence": {
                         "oneOf": [
@@ -4982,17 +7470,63 @@
                         ],
                         "description": "Makes the window repeat. Its first occurrence is the first one that has not ended yet."
                     },
+                    "duration_minutes": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "maximum": 1440,
+                        "description": "Starts the work now, by the clock of the server, for so many minutes. Only for a new window or at its key, not in an update by id. At most a day, so that a script that hangs never silences anything for longer; plan longer work with an end."
+                    },
                     "all_monitors": {
                         "type": "boolean",
                         "default": false,
-                        "description": "Cover every monitor, including ones added later."
+                        "description": "Cover every monitor, including ones added later. Not together with a `selector`."
                     },
                     "monitor_ids": {
                         "type": "array",
                         "items": {
                             "$ref": "#/components/schemas/Id"
                         },
-                        "description": "The covered monitors, replacing the current ones; required unless `all_monitors` is true. Ids of monitors that do not exist are ignored, but at least one must exist."
+                        "description": "The monitors to cover one by one, replacing the current ones. Every id must be an existing monitor. Without `all_monitors`, a `selector` or `monitor_keys` at least one is required."
+                    },
+                    "monitor_keys": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Key"
+                        },
+                        "description": "The same, by the `key` of the monitors. They are looked up once and kept in `monitor_ids`."
+                    },
+                    "selector": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/MaintenanceSelectorInput"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Cover what matches at the moment, on top of the monitors named one by one. Work that starts now is refused with `422` when that is nothing at all; a window for later may still be waiting for its monitors, and says so in `monitor_count`."
+                    },
+                    "key": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Key"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "A key of your own, to find it by without its id. `null` clears it; kept when left out. `409` when something else has it."
+                    },
+                    "managed_by": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ManagedBy"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Which tool keeps it. `null` clears it; kept when left out."
                     }
                 }
             },
@@ -5166,8 +7700,11 @@
                     "paused",
                     "reported_status",
                     "muted_at",
+                    "muted",
                     "environments",
                     "roles",
+                    "key",
+                    "managed_by",
                     "created_at",
                     "updated_at"
                 ],
@@ -5240,6 +7777,10 @@
                         "format": "date-time",
                         "description": "Since when nothing is sent about the service itself, or null when it is not muted."
                     },
+                    "muted": {
+                        "type": "boolean",
+                        "description": "Whether nothing is sent about the service itself."
+                    },
                     "environments": {
                         "type": "array",
                         "items": {
@@ -5252,6 +7793,28 @@
                         "items": {
                             "$ref": "#/components/schemas/ServiceRole"
                         }
+                    },
+                    "key": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Key"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The key a script or tool gave it; `null` when it has none."
+                    },
+                    "managed_by": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ManagedBy"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The tool that keeps it; `null` when nobody said so."
                     },
                     "created_at": {
                         "$ref": "#/components/schemas/Timestamp"
@@ -5430,6 +7993,32 @@
                                 }
                             }
                         }
+                    },
+                    "key": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Key"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "A key of your own, to find it by without its id. `null` clears it; kept when left out. `409` when something else has it."
+                    },
+                    "managed_by": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ManagedBy"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Which tool keeps it. `null` clears it; kept when left out."
+                    },
+                    "muted": {
+                        "type": ["boolean", "null"],
+                        "description": "Whether to send nothing about the service itself. `false` on create when left out; kept on update when left out."
                     }
                 }
             },
@@ -5446,7 +8035,7 @@
                                 "type": "null"
                             }
                         ],
-                        "description": "On an update, the role to keep. Left out, the role is new."
+                        "description": "On an update, the role to keep. Left out, it is the role with the same kind and name, or else a new one."
                     },
                     "kind": {
                         "$ref": "#/components/schemas/RoleKind"
@@ -5507,6 +8096,52 @@
                             }
                         }
                     }
+                }
+            },
+            "Key": {
+                "type": "string",
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                "description": "What a script or tool finds the record by. Unique per kind of resource, and case-sensitive."
+            },
+            "ManagedBy": {
+                "type": "object",
+                "description": "The tool that keeps the record. A note, not a lock.",
+                "required": ["tool"],
+                "properties": {
+                    "tool": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32,
+                        "pattern": "^[A-Za-z0-9._-]+$",
+                        "description": "Such as `terraform` or `ansible`."
+                    },
+                    "scope": {
+                        "type": ["string", "null"],
+                        "maxLength": 128,
+                        "description": "Which of the tool's configurations, such as a workspace or inventory."
+                    }
+                }
+            },
+            "KeyTaken": {
+                "type": "object",
+                "required": ["message", "id"],
+                "properties": {
+                    "message": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/Id"
+                            }
+                        ],
+                        "description": "What has the key."
+                    }
+                },
+                "example": {
+                    "message": "The key shop.production is already in use.",
+                    "id": "0193a4f2-7c1e-7b3a-9d2c-5e8f1a2b3c4d"
                 }
             }
         }

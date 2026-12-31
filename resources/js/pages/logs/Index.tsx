@@ -1,7 +1,7 @@
 import { Time } from '@/components/time';
 import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { ArrowUp, CalendarRange, ChevronDown, Download, ScrollText, SignalHigh, X } from 'lucide-react';
+import { ArrowUp, CalendarRange, ChevronDown, Download, ScrollText, SignalHigh, UserRound, X } from 'lucide-react';
 import { useState, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 
 import { LogDetails, logActor, logDetails, LogSentence } from '@/components/log-entry';
@@ -20,9 +20,10 @@ import { byDay, dayLabel } from '@/lib/days';
 import { formatDay } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import type { LogEntry, LogLevel } from '@/types';
+import type { LogEntry, LogLevel, MonitorGroup } from '@/types';
 
 type Tab = 'check' | 'alert' | 'change' | 'team' | 'api' | 'system';
+type Actor = 'user' | 'api_key' | 'system';
 type Period = '24h' | '7d' | '30d';
 
 interface Entries {
@@ -37,25 +38,30 @@ interface Props {
     existing: string[];
     tab: Tab | null;
     level: LogLevel | null;
+    actor: Actor | null;
     period: Period | null;
     search: string | null;
     /** The one monitor, channel or other subject the log is narrowed to. */
     subject: { id: string; name: string } | null;
+    /** The group whose monitors, services and status pages the log is narrowed to. */
+    group: MonitorGroup | null;
     retention: { operational_days: number; audit_days: number };
 }
 
 interface Filters {
     tab: Tab | null;
     level: LogLevel | null;
+    actor: Actor | null;
     period: Period | null;
     search: string | null;
     subject: string | null;
+    group: string | null;
 }
 
 function query(filters: Filters): string {
     const params = new URLSearchParams();
 
-    for (const key of ['tab', 'level', 'period', 'search', 'subject'] as const) {
+    for (const key of ['tab', 'level', 'actor', 'period', 'search', 'subject', 'group'] as const) {
         const value = filters[key];
 
         if (value) {
@@ -124,9 +130,28 @@ function useHeld(entries: Entries, existing: string[]) {
     };
 }
 
-export default function Index({ entries, existing, tab, level, period, search, subject, retention }: Props) {
-    const active: Filters = { tab, level, period, search, subject: subject?.id ?? null };
-    const isFiltered = Boolean(tab || level || period || search || subject);
+export default function Index({
+    entries,
+    existing,
+    tab,
+    level,
+    actor,
+    period,
+    search,
+    subject,
+    group,
+    retention,
+}: Props) {
+    const active: Filters = {
+        tab,
+        level,
+        actor,
+        period,
+        search,
+        subject: subject?.id ?? null,
+        group: group?.id ?? null,
+    };
+    const isFiltered = Boolean(tab || level || actor || period || search || subject || group);
     const held = useHeld(entries, existing);
     useLiveWhile(held.isLive, ['entries', 'existing'], 10_000);
 
@@ -185,6 +210,17 @@ export default function Index({ entries, existing, tab, level, period, search, s
                     hrefFor={(next) => logsHref({ ...active, level: next as LogLevel | null })}
                 />
                 <FilterMenu
+                    icon={UserRound}
+                    label={t('logs.filters.actor')}
+                    allLabel={t('logs.filters.allActors')}
+                    options={(['user', 'api_key', 'system'] as const).map((value) => ({
+                        value,
+                        label: t(`logs.actorKinds.${value}`),
+                    }))}
+                    value={actor}
+                    hrefFor={(next) => logsHref({ ...active, actor: next as Actor | null })}
+                />
+                <FilterMenu
                     icon={CalendarRange}
                     label={t('logs.filters.period')}
                     allLabel={t('logs.filters.allTime')}
@@ -201,14 +237,18 @@ export default function Index({ entries, existing, tab, level, period, search, s
                     hrefFor={(next) => logsHref({ ...active, search: next })}
                 />
                 {subject && (
-                    <Link
+                    <NarrowedTo
+                        name={subject.name}
                         href={logsHref({ ...active, subject: null })}
-                        preserveState
-                        className="flex h-7 max-w-64 items-center gap-1.5 rounded-full bg-brand-soft pr-2 pl-3 text-xs font-medium text-brand outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                    >
-                        <span className="truncate">{t('logs.filters.about', { name: subject.name })}</span>
-                        <X className="size-3.5 shrink-0" aria-label={t('logs.filters.removeSubject')} />
-                    </Link>
+                        removeLabel={t('logs.filters.removeSubject')}
+                    />
+                )}
+                {group && (
+                    <NarrowedTo
+                        name={group.name}
+                        href={logsHref({ ...active, group: null })}
+                        removeLabel={t('logs.filters.removeGroup')}
+                    />
                 )}
                 {isFiltered && (
                     <Link
@@ -402,3 +442,17 @@ function PageLink({ href, children }: { href: string | null; children: ReactNode
 }
 
 Index.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
+
+/** What the log is about, which a click lifts. */
+function NarrowedTo({ name, href, removeLabel }: { name: string; href: string; removeLabel: string }) {
+    return (
+        <Link
+            href={href}
+            preserveState
+            className="flex h-7 max-w-64 items-center gap-1.5 rounded-full bg-brand-soft pr-2 pl-3 text-xs font-medium text-brand outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+            <span className="truncate">{t('logs.filters.about', { name })}</span>
+            <X className="size-3.5 shrink-0" aria-label={removeLabel} />
+        </Link>
+    );
+}

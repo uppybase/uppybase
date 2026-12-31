@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import { Bell, BellOff, Pause, Pencil, Play, RefreshCw, Siren, Trash2, Wrench } from 'lucide-react';
 
+import { ManagedByNotice } from '@/components/managed-by';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -94,7 +95,7 @@ export function DeleteServiceDialog({
     open,
     onOpenChange,
 }: {
-    service: Pick<ServiceSummary, 'id' | 'name'>;
+    service: Pick<ServiceSummary, 'id' | 'name' | 'managed_by'>;
     open: boolean;
     onOpenChange: (open: boolean) => void;
 }) {
@@ -105,6 +106,7 @@ export function DeleteServiceDialog({
                     <AlertDialogTitle>{t('services.delete.title', { name: service.name })}</AlertDialogTitle>
                     <AlertDialogDescription>{t('services.delete.description')}</AlertDialogDescription>
                 </AlertDialogHeader>
+                <ManagedByNotice managedBy={service.managed_by} />
                 <AlertDialogFooter>
                     <AlertDialogCancel>{t('monitors.cancel')}</AlertDialogCancel>
                     <AlertDialogAction onClick={() => router.delete(`/services/${service.id}`)}>

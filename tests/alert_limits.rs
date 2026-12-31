@@ -2,7 +2,7 @@ use app::actions::alerts::Alert;
 use app::automations::catalog::NodeKind;
 use app::automations::events::{self, EventType};
 use app::automations::flows::{self, NewFlow};
-use app::automations::limits;
+use app::automations::limits::{self, Outages};
 use app::automations::matching;
 use app::automations::runtime;
 use app::automations::templates::Chain;
@@ -16,6 +16,7 @@ use app::workflows::RunFlow;
 use laravel::http::client;
 use laravel::model::{create, update};
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 use laravel::{mail, queue};
 use serde_json::Value;
 
@@ -191,13 +192,16 @@ async fn a_channel_over_its_limit_holds_alerts_and_gets_one_summary_of_them(app:
 async fn a_summary_names_ten_monitors_and_counts_the_rest(_app: Application) -> laravel::Result<()> {
     let names: Vec<String> = (1..=13).map(|number| format!("Monitor {number}")).collect();
 
-    let alert = Alert::held_back(40, &names)?;
+    let alert = Alert::held_back(40, &names, &Outages::default())?;
 
     assert_eq!(alert.title, "40 alerts were held back");
     assert!(alert.body.contains("Monitor 10 and 3 more."), "{}", alert.body);
     assert!(!alert.body.contains("Monitor 11"), "{}", alert.body);
     assert!(alert.url.is_some_and(|url| url.ends_with("/alerting/limits")));
-    assert_eq!(Alert::held_back(1, &names[..1])?.title, "1 alert was held back");
+    assert_eq!(
+        Alert::held_back(1, &names[..1], &Outages::default())?.title,
+        "1 alert was held back"
+    );
 
     Ok(())
 }
@@ -206,7 +210,7 @@ async fn a_summary_names_ten_monitors_and_counts_the_rest(_app: Application) -> 
 async fn a_summary_reaches_every_kind_of_channel(app: Application) -> laravel::Result<()> {
     let http = client::fake();
     let mail = mail::fake();
-    let alert = Alert::held_back(12, &["API".to_owned(), "Shop".to_owned()])?;
+    let alert = Alert::held_back(12, &["API".to_owned(), "Shop".to_owned()], &Outages::default())?;
     let configs = [
         ChannelConfig::Email {
             to: "ops@example.com".into(),
@@ -370,7 +374,9 @@ async fn a_flow_that_ran_too_often_in_an_hour_turns_further_events_away(app: App
     go_down(&app, "Worker").await?;
 
     queue.assert_pushed_times::<SendAlert>(4);
-    app.assert_database_count("alert_deliveries", 4).await;
+    // Each outage that was turned away is held once for its channel, although the flow alerts it twice.
+    app.assert_database_count("alert_deliveries", 6).await;
+    assert_eq!(held(HoldReason::FlowLimit).await?, 2);
     let run = FlowRun::query()
         .filter(FlowRun::monitor_id.eq(turned_away.id))
         .first_or_fail()
@@ -445,6 +451,11 @@ async fn a_test_run_shows_what_the_limits_would_hold_without_recording_it(app: A
     install_limit(None).await?;
     channel("Ops", None).await?;
     channel("Pager", Some((1, 600))).await?;
+    // Channels made within the same millisecond have ids in either order, and alerts follow the ids.
+    let in_order = NotificationChannel::query()
+        .order_by(NotificationChannel::id.asc())
+        .pluck(NotificationChannel::name)
+        .await?;
     create!(Monitor::factory() { name: "API" }).await?;
     let edit = format!("/automations/{}/edit", flow.id);
 
@@ -456,7 +467,7 @@ async fn a_test_run_shows_what_the_limits_would_hold_without_recording_it(app: A
         .await
         .assert_inertia()
         .equals("test_run.run.status", "completed")
-        .equals("test_run.steps.1.output", json!({ "would_send_to": ["Ops", "Pager"] }))
+        .equals("test_run.steps.1.output", json!({ "would_send_to": in_order }))
         // Pager took its one alert in the step before.
         .equals(
             "test_run.steps.2.output",
@@ -820,6 +831,52 @@ async fn a_recovery_reaches_whoever_heard_of_the_outage_past_the_channel_and_run
     Ok(())
 }
 
+#[laravel::test]
+async fn a_recovery_flow_out_of_runs_still_tells_whoever_heard_of_the_outage(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let _mail = mail::fake();
+    for (name, max) in [("Down alerts", 2), ("Recovery alerts", 1)] {
+        let mut flow = Flow::query().filter(Flow::name.eq(name)).first_or_fail().await?;
+        update!(flow {
+            max_runs_per_hour: Some(max)
+        })
+        .await?;
+    }
+    install_limit(None).await?;
+    channel("Ops", None).await?;
+
+    // The third outage is turned away, so nobody heard of it.
+    let mut monitors = Vec::new();
+    for name in ["API", "Shop", "Blog"] {
+        monitors.push(go_down(&app, name).await?);
+    }
+    for monitor in &monitors {
+        let mut incident = monitor.incidents().first_or_fail().await?;
+        update!(incident {
+            resolved_at: laravel::now()
+        })
+        .await?;
+        let event = events::store(EventType::MonitorUp, monitor, Some(&incident)).await?;
+        app.job(MatchFlows { event_id: event.id }).await.assert_succeeded();
+    }
+
+    let titles = |event: &str| -> Vec<String> {
+        let mut titles: Vec<String> = queue
+            .pushed::<SendAlert>()
+            .iter()
+            .filter(|job| job.alert.event == event)
+            .map(|job| job.alert.title.clone())
+            .collect();
+        titles.sort();
+        titles
+    };
+    assert_eq!(titles("monitor.down").len(), 2);
+    assert_eq!(titles("monitor.up"), ["API is up again", "Shop is up again"]);
+    assert_eq!(held(HoldReason::FlowLimit).await?, 2);
+
+    Ok(())
+}
+
 async fn queued(channel: &NotificationChannel, backup_for: Option<&AlertDelivery>) -> laravel::Result<AlertDelivery> {
     create!(AlertDelivery {
         notification_channel_id: Some(channel.id),
@@ -1003,6 +1060,261 @@ async fn an_alert_whose_channel_has_no_backup_says_so_to_the_admins(app: Applica
         sent.text()
             .is_some_and(|text| text.contains("there is no backup channel"))
     });
+
+    Ok(())
+}
+
+/// A flow with these nodes after its trigger, that may start so many runs an hour.
+async fn flow_of(nodes: Vec<(&str, NodeKind, Option<Value>)>, max_runs_per_hour: i32) -> laravel::Result<Flow> {
+    Flow::query().delete().await?;
+
+    let mut chain = Chain::default();
+    for (id, kind, config) in nodes {
+        chain.add(id, kind, config);
+    }
+    let mut flow = flows::create(NewFlow {
+        name: "Down alerts".into(),
+        graph: chain.into_graph(),
+        origin: FlowOrigin::Custom,
+        template_key: None,
+        created_by: None,
+    })
+    .await?;
+    let issues = flows::publish(&mut flow, None).await?;
+    assert!(issues.is_ok(), "the graph has issues");
+    update!(flow {
+        max_runs_per_hour: Some(max_runs_per_hour)
+    })
+    .await?;
+
+    Ok(flow)
+}
+
+fn to_monitor_channels() -> Option<Value> {
+    Some(json!({ "targets": { "kind": "monitor_channels" }, "message": null }))
+}
+
+async fn resolve(monitor: &Monitor) -> laravel::Result<()> {
+    update!(Incident::query().filter(Incident::monitor_id.eq(monitor.id)) {
+        resolved_at: laravel::now()
+    })
+    .await?;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_outage_of_300_monitors_leaves_none_unaccounted_for(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let _mail = mail::fake();
+    flow_of(
+        vec![
+            ("trigger", NodeKind::MonitorDown, None),
+            ("notify", NodeKind::Notify, to_monitor_channels()),
+        ],
+        200,
+    )
+    .await?;
+    // The limits a new installation has: 300 alerts an hour in all and 30 per ten minutes on a channel.
+    let channels = [channel("Ops", Some((30, 600))).await?, channel("Pager", None).await?];
+    let mut incidents = Vec::new();
+
+    for number in 0..300 {
+        let monitor = go_down(&app, &format!("Site {number}")).await?;
+        incidents.extend(
+            Incident::query()
+                .filter(Incident::monitor_id.eq(monitor.id))
+                .pluck(Incident::id)
+                .await?,
+        );
+    }
+    assert_eq!(
+        FlowRun::query()
+            .filter(FlowRun::reason.eq("flow_limit"))
+            .count()
+            .await?,
+        100
+    );
+
+    app.travel(10.minutes());
+    limits::send_due_summaries().await?;
+    app.travel(51.minutes());
+    limits::send_due_summaries().await?;
+
+    for channel in channels {
+        let deliveries = AlertDelivery::query()
+            .filter(AlertDelivery::notification_channel_id.eq(channel.id))
+            .filter(AlertDelivery::kind.eq(DeliveryKind::Alert))
+            .get()
+            .await?;
+        for incident in &incidents {
+            let about = deliveries
+                .iter()
+                .filter(|delivery| delivery.incident_id == Some(*incident));
+            assert_eq!(about.count(), 1, "{} hears of every outage once", channel.name);
+        }
+
+        let jobs = queue.pushed::<SendAlert>();
+        let to_channel: Vec<_> = jobs.iter().filter(|job| job.channel_id == channel.id).collect();
+        let alerts = to_channel
+            .iter()
+            .filter(|job| job.alert.event == "monitor.down")
+            .count();
+        let summed_up: usize = to_channel
+            .iter()
+            .filter(|job| job.alert.event == "alerts.held")
+            .map(|job| job.alert.title.split(' ').next().unwrap().parse::<usize>().unwrap())
+            .sum();
+        assert!(alerts > 0 && summed_up > 0);
+        assert_eq!(
+            alerts + summed_up,
+            300,
+            "{}: {alerts} alerts and {summed_up} in summaries",
+            channel.name
+        );
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_summary_says_which_outages_that_were_turned_away_still_last(app: Application) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let _mail = mail::fake();
+    flow_of(
+        vec![
+            ("trigger", NodeKind::MonitorDown, None),
+            ("notify", NodeKind::Notify, to_monitor_channels()),
+        ],
+        1,
+    )
+    .await?;
+    install_limit(None).await?;
+    channel("Ops", None).await?;
+
+    go_down(&app, "API").await?;
+    let blog = go_down(&app, "Blog").await?;
+    go_down(&app, "Shop").await?;
+    resolve(&blog).await?;
+
+    app.travel(10.minutes());
+    limits::send_due_summaries().await?;
+
+    let sent = summaries(&queue);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].title, "2 alerts were held back");
+    assert!(
+        sent[0]
+            .body
+            .contains("They were about: Shop, Blog. 1 of 2 outages are not over yet."),
+        "{}",
+        sent[0].body
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_turned_away_event_is_held_only_for_the_channels_its_flow_would_have_alerted(
+    app: Application,
+) -> laravel::Result<()> {
+    let _queue = queue::fake().only::<SendAlert>();
+    let _mail = mail::fake();
+    let ops = channel("Ops", None).await?;
+    let boss = channel("Boss", None).await?;
+    channel("Marketing", None).await?;
+    let to = |channel: &NotificationChannel| {
+        Some(json!({ "targets": { "kind": "channels", "channel_ids": [channel.id] }, "message": null }))
+    };
+    // Ops only hears of web sites, and the boss of those that stay down.
+    flow_of(
+        vec![
+            ("trigger", NodeKind::MonitorDown, None),
+            (
+                "web",
+                NodeKind::Condition,
+                Some(json!({
+                    "match": "all",
+                    "rules": [
+                        { "field": "monitor_kind", "operator": "in", "value": ["http"] },
+                        { "field": "down_for_seconds", "operator": "lte", "value": 60 },
+                    ],
+                })),
+            ),
+            ("ops", NodeKind::Notify, to(&ops)),
+            (
+                "wait",
+                NodeKind::WaitForResolve,
+                Some(json!({ "timeout_seconds": 600 })),
+            ),
+            ("boss", NodeKind::Notify, to(&boss)),
+        ],
+        0,
+    )
+    .await?;
+
+    go_down(&app, "Shop").await?;
+    let held_for = AlertDelivery::query()
+        .order_by(AlertDelivery::channel_name.asc())
+        .pluck(AlertDelivery::channel_name)
+        .await?;
+    assert_eq!(held_for, ["Boss", "Ops"]);
+
+    // The flow's condition keeps this one from everybody.
+    let monitor = create!(Monitor::factory().push() { status: MonitorStatus::Down }).await?;
+    let event = events::store(EventType::MonitorDown, &monitor, None).await?;
+    app.job(MatchFlows { event_id: event.id }).await.assert_succeeded();
+    app.assert_database_count("alert_deliveries", 2).await;
+
+    // This one was over before anyone looked, which a run would not have alerted about either. Matching it again
+    // changes nothing.
+    let monitor = create!(Monitor::factory() { status: MonitorStatus::Up }).await?;
+    let incident = create!(Incident {
+        monitor: &monitor,
+        cause: "Unexpected status 503",
+        started_at: laravel::now(),
+        resolved_at: laravel::now(),
+    })
+    .await?;
+    let event = events::store(EventType::MonitorDown, &monitor, Some(&incident)).await?;
+    app.job(MatchFlows { event_id: event.id }).await.assert_succeeded();
+    app.job(MatchFlows { event_id: event.id }).await.assert_succeeded();
+    app.assert_database_count("alert_deliveries", 2).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_alert_held_before_the_one_that_opened_the_summary_is_counted_in_it(
+    app: Application,
+) -> laravel::Result<()> {
+    let queue = queue::fake().only::<SendAlert>();
+    let ops = channel("Ops", None).await?;
+    let mut limits = limits::Limits::outside_a_run().await?;
+    let hold = async |created_at: Timestamp| {
+        create!(AlertDelivery {
+            notification_channel_id: Some(ops.id),
+            channel_name: ops.name.clone(),
+            channel_kind: ops.kind,
+            event: "monitor.down",
+            kind: DeliveryKind::Alert,
+            status: DeliveryStatus::Held,
+            held_by: Some(HoldReason::FlowLimit),
+            created_at,
+        })
+        .await
+    };
+    let now = laravel::now().timestamp();
+
+    // Two workers at once: the later alert gets to the summary first.
+    let earlier = hold(now.minus(1.seconds())).await?;
+    let later = hold(now).await?;
+    limits.held(&later, &ops).await?;
+    limits.held(&earlier, &ops).await?;
+
+    app.travel(11.minutes());
+    limits::send_due_summaries().await?;
+    assert_eq!(summaries(&queue)[0].title, "2 alerts were held back");
 
     Ok(())
 }

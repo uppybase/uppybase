@@ -12,7 +12,9 @@ use crate::actions::logs::{self, Event};
 use crate::actions::maintenance::{self, Maintenance};
 use crate::actions::services::{self, Link, RoleState};
 use crate::automations::events::{self, AffectedSnapshot, EventType, RoleSnapshot, ServiceSnapshot};
-use crate::models::{AffectedService, Impact, Incident, ReportedStatus, Service, ServiceRole, ServiceStatus};
+use crate::models::{
+    AffectedService, Impact, Incident, ReportedStatus, Service, ServiceRole, ServiceRoleMember, ServiceStatus,
+};
 
 /// A service that goes down again this soon after recovering continues its incident instead of opening another.
 const REOPEN_MINUTES: i64 = 5;
@@ -51,8 +53,19 @@ pub async fn reconcile() -> laravel::Result<()> {
 /// The same, right after someone closed the incident they reported at this service. A pause or maintenance would keep
 /// it open otherwise, as those say nothing new.
 pub async fn reconcile_after_closing(closed: Option<Uuid>) -> laravel::Result<()> {
-    let maintenance = maintenance::current().await?;
-    let services = services::all().await?;
+    // Without the groups and environments `services::all` brings along: this runs every few seconds.
+    let services = Service::query()
+        .with(Service::roles.with(ServiceRole::members.with(ServiceRoleMember::monitor)))
+        .order_by(Service::name.asc())
+        .order_by(Service::id.asc())
+        .get()
+        .await?;
+    let members: Vec<Uuid> = services
+        .iter()
+        .flat_map(|service| service.roles.iter())
+        .flat_map(|role| role.members.iter().map(|member| member.monitor_id))
+        .collect();
+    let maintenance = maintenance::current_for(&members).await?;
     let links = services::links().await?;
     let mut own = HashMap::new();
 

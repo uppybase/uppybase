@@ -7,8 +7,9 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::{Deserialize, Serialize};
+use url::Url;
 
-use crate::models::{CheckResult, Incident, MonitorEnvironment, MonitorGroup, NotificationChannel, Tag};
+use crate::models::{CheckResult, Incident, ManagedBy, MonitorEnvironment, MonitorGroup, NotificationChannel, Tag};
 
 #[model]
 pub struct Monitor {
@@ -58,6 +59,11 @@ pub struct Monitor {
     /// When the job behind a push monitor said it started, for as long as it has not said it is done.
     #[serde(skip)]
     pub run_started_at: Option<Timestamp>,
+    /// Whether maintenance gave the job behind a push monitor a fresh start since it was last heard of. It does so once,
+    /// or a window every day would hide for ever that the job stopped.
+    #[default]
+    #[serde(skip)]
+    pub excused: bool,
     pub last_checked_at: Option<Timestamp>,
     pub status_changed_at: Option<Timestamp>,
     /// When false, only the channels in `notification_channels` are alerted.
@@ -65,6 +71,15 @@ pub struct Monitor {
     pub alert_all_channels: bool,
     pub group_id: Option<Uuid>,
     pub environment_id: Option<Uuid>,
+    /// What scripts and tools find this record by, unique among its kind; `None` for one made by hand.
+    #[serde(skip)]
+    pub key: Option<String>,
+    #[serde(skip)]
+    pub managed_by: Option<ManagedBy>,
+    /// Waits for the worker to delete it, as part of a large selection. Resuming it takes this back.
+    #[default]
+    #[serde(skip)]
+    pub deleting: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -91,7 +106,7 @@ pub enum MonitorStatus {
 }
 
 /// How a monitor reads on the dashboard, ordered from least to most alarming.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum DisplayStatus {
     Paused,
@@ -236,6 +251,36 @@ impl Probe {
         )
     }
 
+    /// The first secret that would be filled in from `stored` although this probe goes to another server. Whoever may
+    /// edit a monitor could otherwise have secrets they cannot read sent to themselves.
+    pub fn secret_for_another_server(&self, stored: &Probe) -> Option<String> {
+        let (Probe::Http(sent), Probe::Http(known)) = (self, stored) else {
+            return None;
+        };
+        let Probe::Http(filled) = self.clone().keeping_secrets_of(stored) else {
+            return None;
+        };
+
+        if is_same_server(&sent.url, &known.url) {
+            return None;
+        }
+
+        let mut headers = sent.headers.iter().zip(&filled.headers);
+        if let Some(index) = headers.position(|(sent, filled)| sent.value.is_none() && filled.value.is_some()) {
+            return Some(format!("probe.headers.{index}.value"));
+        }
+
+        match (&sent.auth, &filled.auth) {
+            (Some(HttpAuth::Basic { password: None, .. }), Some(HttpAuth::Basic { password: Some(_), .. })) => {
+                Some("probe.auth.password".to_owned())
+            }
+            (Some(HttpAuth::Bearer { token: None }), Some(HttpAuth::Bearer { token: Some(_) })) => {
+                Some("probe.auth.token".to_owned())
+            }
+            _ => None,
+        }
+    }
+
     /// Fills the secrets this probe leaves out from `stored`, so a probe read without them can be sent back as it is.
     pub fn keeping_secrets_of(self, stored: &Probe) -> Probe {
         let (Probe::Http(mut http), Probe::Http(stored)) = (self.clone(), stored) else {
@@ -265,6 +310,14 @@ impl Probe {
         }
 
         Probe::Http(http)
+    }
+}
+
+/// Whether two addresses have the same scheme, host and port, read the way the check itself reads them.
+fn is_same_server(a: &str, b: &str) -> bool {
+    match (Url::parse(a), Url::parse(b)) {
+        (Ok(a), Ok(b)) => a.origin() == b.origin(),
+        _ => a == b,
     }
 }
 

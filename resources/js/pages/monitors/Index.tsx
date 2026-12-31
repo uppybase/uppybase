@@ -1,30 +1,38 @@
-import { Time } from '@/components/time';
 import { EmptyState } from '@/components/empty-state';
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     Activity,
     ArrowUpDown,
-    Boxes,
     Check,
     ChevronRight,
     Filter,
+    FolderClosed,
     MoreHorizontal,
     Pause,
     Play,
     Plus,
+    Wrench,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { EngineWarning, type Engine } from '@/components/engine-warning';
-import { EnvironmentLabel } from '@/components/environment-label';
-import { MonitorRowActions } from '@/components/monitor-actions';
 import { MonitorFilters, filterHref, inPlace, type Filters } from '@/components/monitor-filters';
+import {
+    MonitorColumns,
+    MonitorRow,
+    ROW_HEIGHT,
+    SLOW_MS,
+    SelectBox,
+    combine,
+    type History,
+    type ListedMonitor,
+    type Statuses,
+} from '@/components/monitor-rows';
 import { SelectionBar, useMonitorSelection, type MonitorSelection } from '@/components/monitor-selection';
-import { StatusDot, displayStatus, statusLabel, type DisplayStatus } from '@/components/status-dot';
+import { SelectionOutcome } from '@/components/selection-outcome';
+import { StatusDot, statusLabel, type DisplayStatus } from '@/components/status-dot';
 import { ServiceTabs } from '@/components/service-tabs';
-import { TagList } from '@/components/tag-chip';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { SearchInput } from '@/components/search-input';
 import { WithTooltip } from '@/components/ui/tooltip';
 import {
@@ -34,29 +42,33 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { UptimeBar } from '@/components/uptime-bar';
-import { useChangeCount } from '@/hooks/use-change-count';
-import { useCollapsedSections } from '@/hooks/use-collapsed-sections';
+import { WindowedList } from '@/components/windowed-list';
 import { useIsAdmin } from '@/hooks/use-is-admin';
+import { useKept } from '@/hooks/use-kept';
+import { UNGROUPED, useListPreferences, type ListPreferences } from '@/hooks/use-list-preferences';
 import { useLive } from '@/hooks/use-live';
-import { monitorSorts, useMonitorSort, type MonitorSort } from '@/hooks/use-monitor-sort';
+import { urlParam, useSearchInUrl } from '@/hooks/use-search-in-url';
+import { useSteady } from '@/hooks/use-steady';
 import { AppLayout } from '@/layouts/app-layout';
-import { formatDuration, formatUptime } from '@/lib/format';
 import { t } from '@/lib/i18n';
+import { comparers, isSort, monitorSorts, type MonitorSort } from '@/lib/monitor-sort';
 import { cn } from '@/lib/utils';
-import type { MonitorEnvironment, MonitorGroup, MonitorSummary } from '@/types';
+import type { Channel, ManagedBy, MonitorEnvironment, MonitorGroup, MonitorListing } from '@/types';
 import type { Tag } from '@/types/tags';
 
 /** A run of monitors shown together: one group, or (with `group` null) the monitors in none. */
 interface Section {
     group: MonitorGroup | null;
     status: DisplayStatus;
-    monitor_ids: string[];
 }
 
 interface Props {
-    monitors: MonitorSummary[];
+    monitors: MonitorListing[];
+    /** How each monitor stands, and the Unix time of its latest check. */
+    statuses: Statuses;
     sections: Section[];
+    /** Follows right after the page itself. */
+    history?: History;
     tags: Tag[];
     tag: string | null;
     groups: MonitorGroup[];
@@ -65,22 +77,28 @@ interface Props {
     environment: string | null;
     /** The status the list is narrowed to. */
     status: DisplayStatus | null;
+    /** The tools that keep monitors. */
+    managers: ManagedBy[];
+    /** The tool the list is narrowed to, or `by hand`. */
+    managedBy: string | null;
+    /** Every notification channel, once a dialog asked for them. */
+    channels?: Channel[];
+    /** How this person left the list. */
+    preferences: ListPreferences;
     engine: Engine;
     /** Whether any service exists; viewers only get the way to them once one does. */
     hasServices: boolean;
 }
 
+/** Above this many monitors the list starts with the problems and folds the groups without one. */
+const LARGE_FROM = 100;
 /** Below this many monitors the whole list is in view and a search field is only clutter. */
 const SEARCH_FROM = 5;
-
-// The last column holds each row's menu and lines up with the menu of a group heading. A tablet has no room
-// for every figure next to a readable name, so the time of the last check waits for a wider screen.
-const columns =
-    'grid items-center gap-x-4 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_4.5rem_4.5rem_2rem] md:pr-3 lg:gap-x-6 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.8fr)_4.5rem_4.5rem_5.5rem_2rem]';
-
 export default function Index({
-    monitors,
+    monitors: listings,
+    statuses,
     sections,
+    history: latestHistory,
     tags,
     tag,
     groups,
@@ -88,28 +106,51 @@ export default function Index({
     environments,
     environment,
     status,
+    managers,
+    managedBy,
+    channels,
     engine,
     hasServices,
 }: Props) {
-    useLive(['monitors', 'sections', 'engine']);
+    useLive(['statuses', 'sections', 'engine']);
+    useLive(['monitors', 'statuses', 'sections', 'history'], SLOW_MS);
+    useReloadWhenOutdated(listings, statuses, sections);
+    const history = useKept(latestHistory);
+    const monitors = useMemo(() => combine(listings, statuses, history), [listings, statuses, history]);
     const isAdmin = useIsAdmin();
     const isGrouped = sections.some((section) => section.group !== null);
-    const { sort, choose, sorted } = useMonitorSort();
-    const [term, setTerm] = useState('');
+    const { preferences, chooseSort, chooseGroup } = useListPreferences();
+    const inUrl = urlParam(usePage().url, 'sort');
+    // An address someone shared or a choice made just now goes before what is remembered.
+    const [asked, setAsked] = useState<MonitorSort | null>(isSort(inUrl) ? inUrl : null);
+    const sort = asked ?? preferences.sort ?? (monitors.length > LARGE_FROM ? 'status' : 'name');
+    const narrowed = { group, environment, tag, managed_by: managedBy, status, sort: asked };
+    const [term, setTerm] = useSearchInUrl((search) => filterHref({ ...narrowed, search }));
+    const active = { ...narrowed, search: term.trim() || null };
     const needle = term.trim().toLowerCase();
-    const active = { group, environment, tag, status };
     // Status and name narrow the list here, so the counts above keep covering every monitor.
-    const ordered = sorted(monitors).filter(
+    const matching = monitors.filter(
         (monitor) =>
-            (!status || displayStatus(monitor) === status) &&
+            (!status || monitor.status === status) &&
             (needle === '' ||
                 monitor.name.toLowerCase().includes(needle) ||
                 (monitor.target ?? '').toLowerCase().includes(needle)),
     );
-    const listed = ordered.map((monitor) => monitor.id);
-    const picked = useMonitorSelection(listed);
+    const listed = matching.map((monitor) => monitor.id);
+    const picked = useMonitorSelection(listed, filterHref({ ...active, sort: null }));
     // Only admins act on monitors, so only they get checkboxes.
     const selection = isAdmin ? picked : null;
+    const list = useRef<HTMLDivElement>(null);
+    const arrangement = useSteady(
+        useMemo(() => arrange(monitors, sort), [monitors, sort]),
+        `${filterHref(active)} ${sort} ${Boolean(history)}`,
+        list,
+        picked.ids.length > 0,
+        isSameArrangement,
+    );
+    const ordered = inOrder(matching, arrangement.order);
+    const opensItself = (group: string) => ordered.length <= LARGE_FROM || arrangement.troubled.includes(group);
+    const isOpen = (group: string) => preferences.groups[group] ?? opensItself(group);
 
     return (
         <>
@@ -122,7 +163,15 @@ export default function Index({
                 </div>
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
                     {monitors.length > 0 && <StatusCounts monitors={monitors} active={active} />}
-                    {monitors.length > 1 && <SortMenu sort={sort} onChoose={choose} />}
+                    {monitors.length > 1 && (
+                        <SortMenu
+                            sort={sort}
+                            onChoose={(next) => {
+                                setAsked(next);
+                                chooseSort(next);
+                            }}
+                        />
+                    )}
                     {isAdmin && <NewMonitorButton />}
                 </div>
             </div>
@@ -137,6 +186,7 @@ export default function Index({
                     groups={groups.map(({ name }) => name)}
                     environments={environments.map(({ name }) => name)}
                     tags={tags}
+                    managers={managers}
                     active={active}
                 />
             </div>
@@ -149,7 +199,7 @@ export default function Index({
                 <p className="mt-6 rounded-xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">
                     {t('monitors.noMatch')}{' '}
                     <Link
-                        href={filterHref({ group, environment, tag })}
+                        href={filterHref({ ...active, status: null, search: null })}
                         preserveScroll
                         preserveState
                         onClick={() => setTerm('')}
@@ -159,29 +209,20 @@ export default function Index({
                     </Link>
                 </p>
             ) : (
-                <div className="mt-6 rounded-xl border bg-card">
-                    <div
-                        className={`${columns} border-b px-5 py-2.5 text-xs font-medium tracking-wide text-subtle uppercase max-md:hidden`}
-                    >
-                        <span className="flex items-center gap-3">
-                            {selection && (
-                                <SelectBox
-                                    ids={listed}
-                                    selection={selection}
-                                    label={t('monitors.selection.selectAll')}
-                                />
-                            )}
-                            {t('monitors.columns.monitor')}
-                        </span>
-                        <span>{t('monitors.columns.history')}</span>
-                        <span className="text-right">{t('monitors.columns.uptime')}</span>
-                        <span className="text-right">{t('monitors.columns.response')}</span>
-                        <span className="text-right max-lg:hidden">{t('monitors.columns.lastCheck')}</span>
-                        <span />
-                    </div>
+                <div ref={list} className="isolate mt-6 rounded-xl border bg-card">
+                    <MonitorColumns>
+                        {selection && (
+                            <SelectBox
+                                ids={listed}
+                                selection={selection}
+                                label={t('monitors.selection.selectAll')}
+                                isEverything
+                            />
+                        )}
+                    </MonitorColumns>
                     {/* A new filter swaps the rows in place with a short fade; polling keeps the key and stays still. */}
                     <div
-                        key={filterHref(active)}
+                        key={filterHref({ ...active, search: null, sort: null })}
                         className="animate-in duration-200 fade-in motion-reduce:animate-none"
                     >
                         {isGrouped ? (
@@ -191,18 +232,23 @@ export default function Index({
                                 sort={sort}
                                 isAdmin={isAdmin}
                                 selection={selection}
+                                isOpen={isOpen}
+                                // Back at what the list does by itself is no choice to remember.
+                                onToggle={(group) =>
+                                    chooseGroup(group, opensItself(group) === !isOpen(group) ? null : !isOpen(group))
+                                }
                             />
                         ) : (
-                            <ul className="divide-y">
-                                {ordered.map((monitor) => (
+                            <WindowedList items={ordered} rowHeight={ROW_HEIGHT} rowsClassName="divide-y">
+                                {(monitor) => (
                                     <MonitorRow
                                         key={monitor.id}
                                         monitor={monitor}
                                         isAdmin={isAdmin}
                                         selection={selection}
                                     />
-                                ))}
-                            </ul>
+                                )}
+                            </WindowedList>
                         )}
                     </div>
                 </div>
@@ -214,10 +260,15 @@ export default function Index({
                     {selection.ids.length > 0 && <div aria-hidden className="h-20" />}
                     <SelectionBar
                         selection={selection}
-                        listed={listed}
+                        listed={ordered}
+                        filters={active}
+                        labelsQuery={labelsQuery({ groups, tags, environments }, active)}
                         groups={groups.map(({ name }) => name)}
+                        environments={environments.map(({ name }) => name)}
                         tags={tags.map(({ name }) => name)}
+                        channels={channels}
                     />
+                    <SelectionOutcome />
                 </>
             )}
         </>
@@ -226,80 +277,158 @@ export default function Index({
 
 Index.layout = (page: ReactNode) => <AppLayout>{page}</AppLayout>;
 
+/** The order of the rows, and the groups that open by themselves because something in them needs a look. */
+interface Arrangement {
+    /** By id; `null` leaves the order of the server, which is by name. */
+    order: string[] | null;
+    troubled: string[];
+}
+
+function arrange(monitors: ListedMonitor[], sort: MonitorSort): Arrangement {
+    const troubled = monitors
+        .filter(({ status }) => status === 'down' || status === 'degraded')
+        .map((monitor) => monitor.group?.id ?? UNGROUPED);
+
+    return {
+        order: sort === 'name' ? null : monitors.toSorted(comparers[sort]).map(({ id }) => id),
+        troubled: [...new Set(troubled)].sort(),
+    };
+}
+
+function isSameArrangement(a: Arrangement, b: Arrangement): boolean {
+    const isSame = (left: string[], right: string[]) =>
+        left.length === right.length && left.every((id, index) => id === right[index]);
+
+    return isSame(a.order ?? [], b.order ?? []) && isSame(a.troubled, b.troubled);
+}
+
+/** A monitor that was added since the order was made goes last. */
+function inOrder(monitors: ListedMonitor[], order: string[] | null): ListedMonitor[] {
+    if (order === null) {
+        return monitors;
+    }
+
+    const places = new Map(order.map((id, index) => [id, index]));
+    const place = ({ id }: ListedMonitor) => places.get(id) ?? order.length;
+
+    return monitors.toSorted((a, b) => place(a) - place(b));
+}
+
+/** What the filters show as labels in an address, for the forms that go by them. `null` when it is more than labels. */
+function labelsQuery(known: Pick<Props, 'groups' | 'tags' | 'environments'>, active: Filters): string | null {
+    const isOnlyLabels = !active.managed_by && !active.status && !active.search;
+    const labels = {
+        group: known.groups.find(({ name }) => name === active.group)?.id,
+        tag: known.tags.find(({ name }) => name === active.tag)?.id,
+        environment: known.environments.find(({ name }) => name === active.environment)?.id,
+    };
+    const chosen = Object.entries(labels).filter((label): label is [string, string] => label[1] !== undefined);
+
+    return isOnlyLabels && chosen.length > 0 ? String(new URLSearchParams(chosen)) : null;
+}
+
+/** Fetches the monitors as soon as the statuses tell that one was added, removed or put in another group's place. */
+function useReloadWhenOutdated(listings: MonitorListing[], statuses: Statuses, sections: Section[]) {
+    useEffect(() => {
+        const listed = new Set(listings.map((listing) => listing.group?.id));
+        const current = new Set(sections.map((section) => section.group?.id));
+        const isOutdated =
+            listings.length !== Object.keys(statuses).length ||
+            listings.some((listing) => !(listing.id in statuses)) ||
+            listed.size !== current.size ||
+            [...current].some((group) => !listed.has(group));
+
+        if (isOutdated) {
+            router.reload({ only: ['monitors', 'statuses', 'sections', 'groups', 'environments', 'tags', 'history'] });
+        }
+    }, [listings, statuses, sections]);
+}
+
 function Sections({
     sections,
     monitors,
     sort,
     isAdmin,
     selection,
+    isOpen,
+    onToggle,
 }: {
     sections: Section[];
-    monitors: MonitorSummary[];
+    monitors: ListedMonitor[];
     sort: MonitorSort;
     isAdmin: boolean;
     selection: MonitorSelection | null;
+    isOpen: (group: string) => boolean;
+    onToggle: (group: string) => void;
 }) {
-    const { isCollapsed, toggle } = useCollapsedSections();
-    // A group goes where its first monitor goes, so the one with the outage is not below the fold. By name the
-    // groups keep their own order.
-    const position = (section: Section) => {
-        const first = monitors.findIndex((monitor) => section.monitor_ids.includes(monitor.id));
+    // The monitors arrive in the order the viewer chose; each group keeps that order...
+    const members = new Map<string, ListedMonitor[]>();
 
-        return first === -1 ? monitors.length : first;
-    };
-    const ordered = sort === 'name' ? sections : sections.toSorted((a, b) => position(a) - position(b));
-    // Monitors without a group are what is left over, so they close the list instead of splitting the groups.
-    const arranged = [
-        ...ordered.filter((section) => section.group !== null),
-        ...ordered.filter((section) => section.group === null),
-    ];
+    for (const monitor of monitors) {
+        const key = monitor.group?.id ?? UNGROUPED;
+        const run = members.get(key);
+
+        if (run) {
+            run.push(monitor);
+        } else {
+            members.set(key, [monitor]);
+        }
+    }
+
+    const statusOf = new Map(sections.map((section) => [section.group?.id ?? UNGROUPED, section.status]));
+    const byName = [...statusOf.keys()].filter((key) => members.has(key));
+    // A group goes where its first monitor goes, so the one with the outage is not below the fold. By name the
+    // groups keep their own order. Monitors without a group are what is left over, so they close the list instead
+    // of splitting the groups. A search or status filter can leave a group without a monitor to show.
+    const ordered = sort === 'name' ? byName : [...members.keys()];
+    const arranged = [...ordered.filter((key) => key !== UNGROUPED), ...ordered.filter((key) => key === UNGROUPED)];
 
     return (
         <div className="divide-y">
-            {arranged.map((section) => {
-                const key = section.group?.id ?? 'ungrouped';
-
-                // A search or status filter can leave a group without a monitor to show.
-                if (!monitors.some((monitor) => section.monitor_ids.includes(monitor.id))) {
-                    return null;
-                }
-
-                return (
-                    <GroupSection
-                        key={key}
-                        id={key}
-                        section={section}
-                        // The monitors arrive in the order the viewer chose; a section keeps that order.
-                        members={monitors.filter((monitor) => section.monitor_ids.includes(monitor.id))}
-                        isAdmin={isAdmin}
-                        selection={selection}
-                        isCollapsed={isCollapsed(key)}
-                        onToggle={() => toggle(key)}
-                    />
-                );
-            })}
+            {arranged.map((key, index) => (
+                <GroupSection
+                    key={key}
+                    id={key}
+                    group={members.get(key)![0].group}
+                    status={statusOf.get(key) ?? 'pending'}
+                    members={members.get(key)!}
+                    total={monitors.length}
+                    isFirst={index === 0}
+                    isAdmin={isAdmin}
+                    selection={selection}
+                    isCollapsed={!isOpen(key)}
+                    onToggle={() => onToggle(key)}
+                />
+            ))}
         </div>
     );
 }
 
 function GroupSection({
     id,
-    section,
+    group,
+    status,
     members,
+    total,
+    isFirst,
     isAdmin,
     selection,
     isCollapsed,
     onToggle,
 }: {
     id: string;
-    section: Section;
-    members: MonitorSummary[];
+    group: MonitorGroup | null;
+    status: DisplayStatus;
+    members: ListedMonitor[];
+    /** How many monitors all groups together show. */
+    total: number;
+    isFirst: boolean;
     isAdmin: boolean;
     selection: MonitorSelection | null;
     isCollapsed: boolean;
     onToggle: () => void;
 }) {
-    const name = section.group?.name ?? t('monitors.group.none');
+    const name = group?.name ?? t('monitors.group.none');
     const listId = `section-${id}`;
     const count =
         members.length === 1
@@ -332,24 +461,50 @@ function GroupSection({
                                 !isCollapsed && 'rotate-90',
                             )}
                         />
-                        <StatusDot status={section.status} still />
-                        <span className="sr-only">{statusLabel(section.status)}</span>
-                        <span
-                            className={cn('truncate text-sm font-semibold', !section.group && 'text-muted-foreground')}
-                        >
+                        <StatusDot status={status} still />
+                        <span className="sr-only">{statusLabel(status)}</span>
+                        <span className={cn('truncate text-sm font-semibold', !group && 'text-muted-foreground')}>
                             {name}
                         </span>
                         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{count}</span>
+                        {isCollapsed && <FoldedCounts members={members} />}
                     </button>
                 </h2>
-                {section.group && <GroupActions group={section.group} members={members} isAdmin={isAdmin} />}
+                {group && <GroupActions group={group} members={members} isAdmin={isAdmin} />}
             </div>
-            <ul id={listId} hidden={isCollapsed} className="divide-y border-t">
-                {members.map((monitor) => (
-                    <MonitorRow key={monitor.id} monitor={monitor} isAdmin={isAdmin} selection={selection} />
-                ))}
-            </ul>
+            <WindowedList
+                items={members}
+                total={total}
+                startsBelow={!isFirst}
+                rowHeight={ROW_HEIGHT}
+                id={listId}
+                hidden={isCollapsed}
+                className="border-t"
+                rowsClassName="divide-y"
+            >
+                {(monitor) => <MonitorRow key={monitor.id} monitor={monitor} isAdmin={isAdmin} selection={selection} />}
+            </WindowedList>
         </section>
+    );
+}
+
+/** What a folded group hides: how many are in each status that is not simply up. */
+function FoldedCounts({ members }: { members: ListedMonitor[] }) {
+    return (
+        <span className="flex min-w-0 flex-wrap items-center gap-x-3 text-xs text-muted-foreground tabular-nums">
+            {(['down', 'degraded', 'maintenance', 'pending', 'paused'] as const).map((status) => {
+                const count = members.filter((monitor) => monitor.status === status).length;
+
+                return (
+                    count > 0 && (
+                        <span key={status} className="flex items-center gap-1.5">
+                            <StatusDot status={status} still />
+                            {count} <span className="max-sm:sr-only">{statusLabel(status)}</span>
+                        </span>
+                    )
+                );
+            })}
+        </span>
     );
 }
 
@@ -359,7 +514,7 @@ function GroupActions({
     isAdmin,
 }: {
     group: MonitorGroup;
-    members: MonitorSummary[];
+    members: ListedMonitor[];
     isAdmin: boolean;
 }) {
     const pausedCount = members.filter((monitor) => monitor.paused).length;
@@ -373,12 +528,18 @@ function GroupActions({
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => router.visit(`/groups/${group.id}`)}>
+                    <FolderClosed /> {t('monitors.group.open')}
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => router.visit(filterHref({ group: group.name }), inPlace)}>
                     <Filter /> {t('monitors.group.only')}
                 </DropdownMenuItem>
                 {isAdmin && (
                     <>
                         <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={() => router.visit(`/maintenance/create?group=${group.id}`)}>
+                            <Wrench /> {t('monitors.group.planMaintenance')}
+                        </DropdownMenuItem>
                         <DropdownMenuItem
                             disabled={pausedCount === members.length}
                             onSelect={() => router.visit(url, { method: 'post', preserveScroll: true })}
@@ -395,146 +556,6 @@ function GroupActions({
                 )}
             </DropdownMenuContent>
         </DropdownMenu>
-    );
-}
-
-const flashColors: Record<DisplayStatus, string> = {
-    up: 'bg-status-up/15',
-    down: 'bg-status-down/15',
-    pending: 'bg-surface-raised',
-    paused: 'bg-surface-raised',
-    maintenance: 'bg-status-maintenance/15',
-    degraded: 'bg-status-degraded/15',
-};
-
-function MonitorRow({
-    monitor,
-    isAdmin,
-    selection,
-}: {
-    monitor: MonitorSummary;
-    isAdmin: boolean;
-    selection: MonitorSelection | null;
-}) {
-    const status = displayStatus(monitor);
-    const uptime = formatUptime(monitor.uptime);
-    const statusChanges = useChangeCount(status);
-    const checks = useChangeCount(monitor.last_checked_at);
-    const ticking = checks > 0 && 'motion-safe:animate-tick';
-
-    return (
-        <li
-            className={cn(
-                `${columns} group/row relative gap-y-3 px-5 py-4 transition-colors duration-200 hover:bg-surface-raised/50 has-[[data-state=open]]:bg-surface-raised/50`,
-                selection?.isSelected(monitor.id) && 'bg-brand-soft hover:bg-brand/15',
-            )}
-        >
-            {statusChanges > 0 && (
-                <span
-                    key={statusChanges}
-                    aria-hidden
-                    className={cn(
-                        'pointer-events-none absolute inset-0 opacity-0 motion-safe:animate-flash',
-                        flashColors[status],
-                    )}
-                />
-            )}
-
-            <div className="flex min-w-0 items-center gap-3 max-md:pr-9">
-                {selection && (
-                    <SelectBox
-                        ids={[monitor.id]}
-                        selection={selection}
-                        label={t('monitors.selection.select', { name: monitor.name })}
-                        // Above the row's link layer, so ticking the box never opens the monitor.
-                        className="relative z-10"
-                    />
-                )}
-                <StatusDot status={status} />
-                <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                        <Link
-                            href={`/monitors/${monitor.id}`}
-                            style={{ viewTransitionName: `monitor-${monitor.id}` }}
-                            className="truncate rounded-sm font-medium outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                        >
-                            {monitor.name}
-                        </Link>
-                        <span className="sr-only">{statusLabel(status)}</span>
-                        {monitor.environment && (
-                            <EnvironmentLabel
-                                name={monitor.environment.name}
-                                color={monitor.environment.color}
-                                className="min-w-10 shrink-[99]"
-                            />
-                        )}
-                        {status === 'paused' && (
-                            <span className="rounded-full border px-1.5 text-[11px] text-muted-foreground">
-                                {t('monitors.status.paused')}
-                            </span>
-                        )}
-                        {status === 'maintenance' && (
-                            <span className="rounded-full border border-status-maintenance/40 px-1.5 text-[11px] text-status-maintenance">
-                                {t('maintenance.status')}
-                            </span>
-                        )}
-                        <TagList tags={monitor.tags} className="min-w-0 shrink-[999] flex-nowrap overflow-hidden" />
-                    </div>
-                    <div className="flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
-                        {monitor.service && (
-                            <>
-                                <Link
-                                    href={`/services/${monitor.service.id}`}
-                                    aria-label={t('monitors.service.show', { name: monitor.service.name })}
-                                    className="relative z-10 flex max-w-[45%] min-w-0 shrink-0 items-center gap-1 rounded-sm font-sans outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                                >
-                                    <Boxes className="size-3 shrink-0" />
-                                    <span className="truncate">{monitor.service.name}</span>
-                                </Link>
-                                <span aria-hidden className="text-subtle">
-                                    ·
-                                </span>
-                            </>
-                        )}
-                        {/* A URL already says it is checked over HTTP; every other kind needs naming. */}
-                        {(monitor.kind !== 'http' || !monitor.target) && (
-                            <span className="text-subtle">{t(`monitors.kind.${monitor.kind}`)}</span>
-                        )}
-                        {monitor.target && <span className="truncate">{monitor.target}</span>}
-                    </div>
-                    {/* The figure columns are gone on a phone, so the two that matter most follow the target. */}
-                    {monitor.last_checked_at && (
-                        <p className="mt-0.5 font-mono text-xs text-muted-foreground tabular-nums md:hidden">
-                            {uptime} · {formatDuration(monitor.avg_response_ms)}
-                        </p>
-                    )}
-                </div>
-            </div>
-
-            <UptimeBar buckets={monitor.buckets} label={t('monitors.bar.label', { uptime })} />
-
-            <span className="text-right font-mono text-sm tabular-nums max-md:hidden">{uptime}</span>
-            <span
-                key={`response-${checks}`}
-                className={cn('text-right font-mono text-sm text-muted-foreground tabular-nums max-md:hidden', ticking)}
-            >
-                {formatDuration(monitor.avg_response_ms)}
-            </span>
-            <span
-                key={`checked-${checks}`}
-                className={cn('text-right text-sm text-muted-foreground max-lg:hidden', ticking)}
-            >
-                {monitor.last_checked_at ? (
-                    <Time value={monitor.last_checked_at} format="relative" />
-                ) : (
-                    t('monitors.never')
-                )}
-            </span>
-
-            <div className="flex justify-end max-md:absolute max-md:top-3 max-md:right-3">
-                <MonitorRowActions monitor={monitor} isAdmin={isAdmin} className="row-action" />
-            </div>
-        </li>
     );
 }
 
@@ -562,13 +583,13 @@ function SortMenu({ sort, onChoose }: { sort: MonitorSort; onChoose: (sort: Moni
 }
 
 /** How many monitors are in each status; a count narrows the list to that status, and a second click lifts it. */
-function StatusCounts({ monitors, active }: { monitors: MonitorSummary[]; active: Filters }) {
+function StatusCounts({ monitors, active }: { monitors: ListedMonitor[]; active: Filters }) {
     const order: DisplayStatus[] = ['up', 'degraded', 'down', 'maintenance', 'pending', 'paused'];
 
     return (
         <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
             {order.map((status) => {
-                const count = monitors.filter((monitor) => displayStatus(monitor) === status).length;
+                const count = monitors.filter((monitor) => monitor.status === status).length;
 
                 return (
                     count > 0 && (
@@ -615,31 +636,5 @@ function NewMonitorButton() {
                 <Plus /> {t('monitors.new')}
             </Link>
         </Button>
-    );
-}
-
-/** Ticks one monitor or a whole set; a set that is partly picked shows a dash. */
-function SelectBox({
-    ids,
-    selection,
-    label,
-    className,
-}: {
-    ids: string[];
-    selection: MonitorSelection;
-    label: string;
-    className?: string;
-}) {
-    const count = ids.filter(selection.isSelected).length;
-    const checked = count === 0 ? false : count === ids.length ? true : 'indeterminate';
-
-    return (
-        <Checkbox
-            aria-label={label}
-            checked={checked}
-            disabled={ids.length === 0}
-            onCheckedChange={() => selection.toggle(ids, checked !== true)}
-            className={className}
-        />
     );
 }

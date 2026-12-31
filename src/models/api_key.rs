@@ -1,4 +1,5 @@
 use laravel::auth::Authenticatable;
+use laravel::console::clap;
 use laravel::hash::PasswordHash;
 use laravel::model::{BelongsTo, model};
 use laravel::prelude::*;
@@ -40,25 +41,31 @@ pub struct ApiKey {
     pub created_by: BelongsTo<Option<User>>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum, clap::ValueEnum)]
 #[serde(rename_all = "snake_case")]
 pub enum ApiAccess {
     /// Reads everything, changes nothing.
     Read,
     /// Reads and changes everything an admin can.
     Write,
+    /// Starts, renews and finishes its own maintenance, and sees nothing else.
+    Maintenance,
 }
 
 /// How long a new or rotated key works.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, Enum)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, Enum, clap::ValueEnum)]
 pub enum KeyLifetime {
     #[serde(rename = "30_days")]
+    #[value(name = "30_days")]
     ThirtyDays,
     #[serde(rename = "90_days")]
+    #[value(name = "90_days")]
     NinetyDays,
     #[serde(rename = "1_year")]
+    #[value(name = "1_year")]
     OneYear,
     #[serde(rename = "never")]
+    #[value(name = "never")]
     Never,
 }
 
@@ -99,10 +106,14 @@ impl ApiKey {
 
     /// A personal key is also held to its owner's role, so demoting someone to viewer makes their keys read-only.
     pub async fn can_write(&self) -> laravel::Result<bool> {
-        if self.access != ApiAccess::Write {
-            return Ok(false);
-        }
+        Ok(self.access == ApiAccess::Write && self.has_admin_rights().await?)
+    }
 
+    pub async fn can_maintain(&self) -> laravel::Result<bool> {
+        Ok(matches!(self.access, ApiAccess::Write | ApiAccess::Maintenance) && self.has_admin_rights().await?)
+    }
+
+    async fn has_admin_rights(&self) -> laravel::Result<bool> {
         let Some(user_id) = self.user_id else {
             return Ok(true);
         };

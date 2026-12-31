@@ -1,6 +1,17 @@
 import { Time } from '@/components/time';
 import { Head, Link, router } from '@inertiajs/react';
-import { Boxes, ChevronLeft, MessageSquare, Pause, Play, RefreshCw, Trash2, TriangleAlert, Wrench } from 'lucide-react';
+import {
+    Boxes,
+    ChevronLeft,
+    FolderClosed,
+    MessageSquare,
+    Pause,
+    Play,
+    RefreshCw,
+    Trash2,
+    TriangleAlert,
+    Wrench,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { channelIcons } from '@/components/channel-icon';
@@ -17,12 +28,14 @@ import { AppLayout } from '@/layouts/app-layout';
 import { formatCount, formatDateTime, formatRelative, formatSpan } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import type { CheckResult, IncidentSummary, TimelineStep } from '@/types';
+import type { CheckResult, IncidentSummary, MonitorGroup, TimelineStep } from '@/types';
 
 interface Props {
     incident: IncidentSummary;
     /** The service the monitor sits in, if any. */
     service: { id: string; name: string } | null;
+    /** The group of the monitor or the service. */
+    group: MonitorGroup | null;
     /** The service incident this one is part of. */
     parent: { id: string; service: string } | null;
     /** The other services a service incident dragged along, with the worst it did to them. */
@@ -35,7 +48,7 @@ interface Props {
     reach: number;
 }
 
-export default function Show({ incident, service, parent, affected, timeline, results, reach }: Props) {
+export default function Show({ incident, service, group, parent, affected, timeline, results, reach }: Props) {
     useLive(['incident', 'parent', 'affected', 'timeline', 'results']);
     const isAdmin = useIsAdmin();
     const { monitor } = incident;
@@ -104,6 +117,21 @@ export default function Show({ incident, service, parent, affected, timeline, re
                                     className="inline-flex shrink-0 items-center gap-1 hover:text-foreground hover:underline"
                                 >
                                     <Boxes className="size-3.5" /> {service.name}
+                                </Link>
+                            </>
+                        )}
+                        {group && (
+                            <>
+                                <span aria-hidden className="text-subtle">
+                                    ·
+                                </span>
+                                <Link
+                                    href={`/groups/${group.id}`}
+                                    aria-label={t('monitors.group.openNamed', { name: group.name })}
+                                    className="inline-flex max-w-[45%] shrink-0 items-center gap-1 hover:text-foreground hover:underline"
+                                >
+                                    <FolderClosed className="size-3.5 shrink-0" />
+                                    <span className="truncate">{group.name}</span>
                                 </Link>
                             </>
                         )}

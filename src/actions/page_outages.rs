@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use laravel::db;
+use laravel::db::{self, Builder, col};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::str::Uuid;
@@ -26,7 +26,12 @@ const LONGEST_SUBJECT: usize = 100;
 
 /// The pages that email outages by themselves.
 pub async fn automatic_pages() -> laravel::Result<Vec<StatusPage>> {
-    let mut pages = StatusPage::query()
+    welcoming(StatusPage::query()).await
+}
+
+/// Those among these pages that email outages by themselves.
+async fn welcoming(pages: Builder<StatusPage>) -> laravel::Result<Vec<StatusPage>> {
+    let mut pages = pages
         .filter(StatusPage::outage_mails_enabled.eq(true))
         .order_by(StatusPage::id.asc())
         .get()
@@ -45,14 +50,13 @@ pub async fn automatic_pages() -> laravel::Result<Vec<StatusPage>> {
 /// Notes on every page that emails outages which of these monitors and services it shows as down. Returns those pages.
 /// Noting something twice changes nothing.
 pub async fn open(subjects: &[Uuid]) -> laravel::Result<Vec<StatusPage>> {
-    let maintenance = maintenance::current().await?;
     let mut noted = Vec::new();
 
-    for page in automatic_pages().await? {
-        let down: Vec<Shown> = status_pages::shown(&page, &maintenance)
+    for page in covering(subjects).await? {
+        let down: Vec<Shown> = status_pages::shown_among(&page, subjects)
             .await?
             .into_iter()
-            .filter(|shown| shown.status == ServiceStatus::Down && subjects.contains(&shown.id()))
+            .filter(|shown| shown.status == ServiceStatus::Down)
             .collect();
 
         if !down.is_empty() {
@@ -66,18 +70,18 @@ pub async fn open(subjects: &[Uuid]) -> laravel::Result<Vec<StatusPage>> {
 
 /// The pages that would email about these, whether they are down or not.
 pub async fn covering(subjects: &[Uuid]) -> laravel::Result<Vec<StatusPage>> {
-    let maintenance = maintenance::current().await?;
-    let mut covering = Vec::new();
+    let mut ids: Vec<Uuid> = Vec::new();
 
-    for page in automatic_pages().await? {
-        let shown = status_pages::shown(&page, &maintenance).await?;
-
-        if shown.iter().any(|shown| subjects.contains(&shown.id())) {
-            covering.push(page);
-        }
+    for (table, column) in [("monitor_status_page", "monitor_id"), ("page_services", "service_id")] {
+        ids.extend(
+            db::table(table)
+                .filter(col(column).is_in(subjects))
+                .pluck::<Uuid>("status_page_id")
+                .await?,
+        );
     }
 
-    Ok(covering)
+    welcoming(StatusPage::query().filter(StatusPage::id.is_in(ids))).await
 }
 
 async fn note(page: &StatusPage, down: &[Shown]) -> laravel::Result<()> {

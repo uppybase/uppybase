@@ -1,45 +1,64 @@
+use laravel::db;
 use laravel::prelude::*;
-use laravel::str::Uuid;
+use laravel::validation::invalid;
 
 use crate::actions::logs::{self, Event};
+use crate::actions::monitor_selections::{self, Selection};
 use crate::actions::tags::{self, TagChoice};
-use crate::http::handlers::monitor_selections;
 use crate::http::toast;
-use crate::models::Monitor;
 
 #[laravel::input]
 #[validate(authenticated)]
 pub struct TagAddition {
-    #[validate(required, max_items(500))]
-    monitor_ids: Vec<Uuid>,
+    selection: Selection,
     tag: TagChoice,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct TagRemoval {
+    selection: Selection,
+    /// The tag by name.
+    #[validate(required, max_length(32))]
+    tag: String,
 }
 
 /// Adds one tag to every selected monitor and leaves their other tags alone.
 pub async fn store(Valid(addition): Valid<TagAddition>) -> laravel::Result<Redirect> {
-    let tag_ids = tags::resolve(vec![addition.tag]).await?;
-    let monitors = Monitor::query()
-        .with(Monitor::tags)
-        .filter(Monitor::id.is_in(&addition.monitor_ids))
-        .get()
-        .await?;
+    let name = addition.tag.name.clone();
+    let outcome = db::transaction(async |_| {
+        let monitors = addition.selection.hold().await?;
+        let Some(tag_id) = tags::resolve(vec![addition.tag]).await?.ids.first().copied() else {
+            invalid!("tag.name" => "The name field is required.");
+        };
+        let outcome = monitor_selections::add_tag(monitors, tag_id).await?;
+        outcome
+            .log(logs::record(Event::MonitorsTagged).with("tag", name.trim()))
+            .await?;
 
-    for monitor in &monitors {
-        let mut ids: Vec<Uuid> = monitor.tags.iter().map(|tag| tag.id).collect();
-        for id in &tag_ids {
-            if !ids.contains(id) {
-                ids.push(*id);
-            }
-        }
+        Ok(outcome)
+    })
+    .await?;
+    toast::outcome("monitors_tagged", &outcome)?;
 
-        monitor.tags().sync(&ids).await?;
-    }
+    Ok(Redirect::back())
+}
 
-    logs::record(Event::MonitorsTagged)
-        .with("count", monitors.len())
-        .with("names", monitor_selections::names(&monitors))
-        .await?;
-    toast::success("monitors_tagged", &monitors.len().to_string())?;
+pub async fn destroy(Valid(removal): Valid<TagRemoval>) -> laravel::Result<Redirect> {
+    let outcome = db::transaction(async |_| {
+        let monitors = removal.selection.hold().await?;
+        let Some(tag) = tags::named(&removal.tag).await? else {
+            invalid!(tag => "This tag does not exist anymore.");
+        };
+        let outcome = monitor_selections::remove_tag(monitors, &tag).await?;
+        outcome
+            .log(logs::record(Event::MonitorsUntagged).with("tag", &tag.name))
+            .await?;
+
+        Ok(outcome)
+    })
+    .await?;
+    toast::outcome("monitors_untagged", &outcome)?;
 
     Ok(Redirect::back())
 }

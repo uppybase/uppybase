@@ -523,12 +523,12 @@ async fn decide(at: &At<'_>, condition: &Condition) -> laravel::Result<Outcome> 
             return Ok(Outcome::Ended);
         };
 
-        let traits = Traits::of(&scene.subject).await?;
-        let passes = |rule: &ConditionRule| holds(rule, &scene, &traits);
-        let is_met = match condition.matching {
-            Matching::All => condition.rules.iter().all(passes),
-            Matching::Any => condition.rules.iter().any(passes),
-        };
+        let down_for = scene.outage.as_ref().map_or(0, |outage| {
+            let until = outage.resolved_at.unwrap_or_else(|| laravel::now().timestamp());
+
+            (until.as_second() - outage.started_at.as_second()).max(0)
+        });
+        let is_met = Traits::of(&scene.subject).await?.meet(condition, down_for);
 
         let handle = if is_met { "true" } else { "false" };
 
@@ -546,7 +546,7 @@ async fn decide(at: &At<'_>, condition: &Condition) -> laravel::Result<Outcome> 
 
 /// What a condition can ask of a subject. A service has no tags, environment or kind of its own.
 #[derive(Default)]
-struct Traits {
+pub struct Traits {
     monitor: Option<Uuid>,
     service: Option<Uuid>,
     group: Option<Uuid>,
@@ -556,7 +556,7 @@ struct Traits {
 }
 
 impl Traits {
-    async fn of(subject: &Subject) -> laravel::Result<Self> {
+    pub async fn of(subject: &Subject) -> laravel::Result<Self> {
         Ok(match subject {
             Subject::Monitor(monitor) => Self {
                 monitor: Some(monitor.id),
@@ -573,9 +573,19 @@ impl Traits {
             },
         })
     }
+
+    /// Whether the condition holds for a subject that has been in trouble for so many seconds.
+    pub fn meet(&self, condition: &Condition, down_for: i64) -> bool {
+        let passes = |rule: &ConditionRule| holds(rule, down_for, self);
+
+        match condition.matching {
+            Matching::All => condition.rules.iter().all(passes),
+            Matching::Any => condition.rules.iter().any(passes),
+        }
+    }
 }
 
-fn holds(rule: &ConditionRule, scene: &Scene, traits: &Traits) -> bool {
+fn holds(rule: &ConditionRule, down_for: i64, traits: &Traits) -> bool {
     let listed = |ids: &[Uuid]| match &rule.value {
         ConditionValue::List(values) => values
             .iter()
@@ -599,11 +609,6 @@ fn holds(rule: &ConditionRule, scene: &Scene, traits: &Traits) -> bool {
             let ConditionValue::Number(seconds) = rule.value else {
                 return false;
             };
-            let down_for = scene.outage.as_ref().map_or(0, |outage| {
-                let until = outage.resolved_at.unwrap_or_else(|| laravel::now().timestamp());
-
-                (until.as_second() - outage.started_at.as_second()).max(0)
-            });
 
             return match rule.operator {
                 ConditionOperator::Gte => down_for >= seconds,
@@ -1181,7 +1186,8 @@ impl Quiet {
             }));
         }
 
-        let maintenance = maintenance::current().await?;
+        let ids: Vec<Uuid> = subject.monitors().iter().map(|monitor| monitor.id).collect();
+        let maintenance = maintenance::current_for(&ids).await?;
         let ends_at = subject
             .monitors()
             .iter()

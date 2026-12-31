@@ -10,8 +10,15 @@ pub struct CheckMonitor {
     pub monitor_id: Uuid,
 }
 
-#[job(timeout = 2.minutes())]
+// One check per monitor is queued or running at a time. A job that ends, or whose worker was killed, makes room for the
+// next by itself; the limit is for one that vanished from the queue. It is well past the longest wait a busy worker
+// causes, or the monitors it is behind on would pile up again.
+#[job(timeout = 2.minutes(), unique_for = 15.minutes())]
 impl CheckMonitor {
+    fn unique_id(&self) -> Uuid {
+        self.monitor_id
+    }
+
     async fn handle(self) -> laravel::Result<()> {
         if is_retired().await? {
             return Ok(());
@@ -21,7 +28,7 @@ impl CheckMonitor {
             return Ok(());
         };
 
-        if monitor.paused || maintenance::current().await?.covers(monitor.id) {
+        if monitor.paused || maintenance::is_over(monitor.id).await? {
             return Ok(());
         }
 

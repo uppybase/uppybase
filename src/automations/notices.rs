@@ -2,6 +2,7 @@ use laravel::cache;
 use laravel::mail as mailer;
 use laravel::prelude::*;
 
+use crate::actions::alert_worker;
 use crate::actions::logs::{self, Event};
 use crate::automations::events::Payload;
 use crate::mail::{self, AlertingFailed, AlertsPaused, ChannelFailed, Fallback};
@@ -44,6 +45,7 @@ async fn email_admins(monitor: String, reason: &str) -> laravel::Result<()> {
                 monitor: monitor.clone(),
                 reason: reason.to_owned(),
             })
+            .on_queue(alert_worker::QUEUE)
             .await?;
     }
 
@@ -76,6 +78,7 @@ async fn email_admins_of_the_pause(limit: i32) -> laravel::Result<()> {
                 sender: sender.clone(),
                 limit,
             })
+            .on_queue(alert_worker::QUEUE)
             .await?;
     }
 
@@ -111,6 +114,7 @@ async fn email_admins_of_the_failure(
                 error: error.to_owned(),
                 fallback: fallback.clone(),
             })
+            .on_queue(alert_worker::QUEUE)
             .await?;
     }
 

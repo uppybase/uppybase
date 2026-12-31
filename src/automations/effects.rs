@@ -141,9 +141,13 @@ impl Occurrence<'_> {
 
 /// The enabled channels a node's targets come down to for this subject. "The monitor's channels" is
 /// what monitors always alerted: every channel, or the ones picked on the monitor. For a service they are the channels
-/// of all its monitors together.
+/// of all its monitors together. Always in the same order, as holding alerts locks what each channel is owed.
 pub async fn channels(targets: &Targets, subject: &Subject) -> laravel::Result<Vec<NotificationChannel>> {
-    let enabled = || NotificationChannel::query().filter(NotificationChannel::enabled.eq(true));
+    let enabled = || {
+        NotificationChannel::query()
+            .filter(NotificationChannel::enabled.eq(true))
+            .order_by(NotificationChannel::id.asc())
+    };
     let monitors = subject.monitors();
 
     let ids = match targets {

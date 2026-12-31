@@ -1,6 +1,7 @@
 import { router } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
+import { ManagedByNotice } from '@/components/managed-by';
 import { ServiceForm } from '@/components/service-form';
 import {
     AlertDialog,
@@ -17,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { AppLayout } from '@/layouts/app-layout';
 import { FormPage } from '@/layouts/form-page';
 import { t } from '@/lib/i18n';
-import type { MonitorGroup } from '@/types';
+import type { ManagedBy, MonitorGroup } from '@/types';
 import type { KindOption, ServiceData, ServiceMonitorOption, ServiceOption } from '@/types/services';
 
 interface Props {
@@ -26,11 +27,16 @@ interface Props {
     services: ServiceOption[];
     groupOptions: MonitorGroup[];
     kinds: KindOption[];
+    managedBy: ManagedBy | null;
 }
 
-export default function Edit({ service, monitors, services, groupOptions, kinds }: Props) {
+export default function Edit({ service, monitors, services, groupOptions, kinds, managedBy }: Props) {
     return (
-        <FormPage title={t('services.edit_.title')} back={{ href: `/services/${service.id}`, label: service.name }}>
+        <FormPage
+            title={t('services.edit_.title')}
+            managedBy={managedBy}
+            back={{ href: `/services/${service.id}`, label: service.name }}
+        >
             <div className="grid gap-6">
                 <ServiceForm
                     key={service.id}
@@ -60,6 +66,7 @@ export default function Edit({ service, monitors, services, groupOptions, kinds 
                                     {t('services.danger.confirmDescription')}
                                 </AlertDialogDescription>
                             </AlertDialogHeader>
+                            <ManagedByNotice managedBy={managedBy} />
                             <AlertDialogFooter>
                                 <AlertDialogCancel>{t('services.cancel')}</AlertDialogCancel>
                                 <AlertDialogAction onClick={() => router.delete(`/services/${service.id}`)}>

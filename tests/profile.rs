@@ -1,4 +1,4 @@
-use app::models::{Clock, Invitation, Role, StartPage, User};
+use app::models::{Clock, Invitation, MonitorGroup, MonitorSort, Role, StartPage, User};
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
@@ -182,6 +182,48 @@ async fn people_choose_the_time_zone_and_clock_their_times_are_shown_in(app: App
         .json(json!({ "clock": "24h" }))
         .await
         .assert_unauthorized();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_list_of_monitors_is_remembered_as_each_person_left_it(app: Application) -> laravel::Result<()> {
+    let viewer = User::factory().viewer().create().await?;
+    let other = User::factory().create().await?;
+    let group = MonitorGroup::factory().create().await?;
+    let gone = "01a23667-f4a3-79b4-9c4d-36eaba60ccf6";
+    let none = "00000000-0000-0000-0000-000000000000";
+    let choose = async |body: serde_json::Value| {
+        app.put("/settings/profile/monitor-list")
+            .acting_as(&viewer)
+            .json(body)
+            .await
+            .assert_no_content();
+    };
+
+    choose(json!({ "sort": "uptime" })).await;
+    choose(json!({ "groups": [
+        { "id": group.id, "is_open": false },
+        { "id": null, "is_open": true },
+        { "id": gone, "is_open": true },
+    ] }))
+    .await;
+
+    let viewer = User::find_or_fail(viewer.id).await?;
+    app.get("/monitors").acting_as(&viewer).await.assert_inertia().equals(
+        "preferences",
+        json!({ "sort": "uptime", "groups": { group.id.to_string(): false, none: true } }),
+    );
+    app.get("/monitors")
+        .acting_as(&other)
+        .await
+        .assert_inertia()
+        .equals("preferences", json!({ "sort": null, "groups": {} }));
+
+    choose(json!({ "groups": [{ "id": group.id, "is_open": null }] })).await;
+    let list = User::find_or_fail(viewer.id).await?.monitor_list.unwrap();
+    assert_eq!(list.sort, Some(MonitorSort::Uptime));
+    assert_eq!(list.groups.len(), 1);
 
     Ok(())
 }

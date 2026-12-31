@@ -1,9 +1,9 @@
 use laravel::inertia::{self, Page, props};
-use laravel::model::create;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 use serde::{Deserialize, Serialize};
 
+use crate::actions::api_keys::{self, Issuer};
 use crate::actions::logs::{self, Event};
 use crate::http::toast;
 use crate::models::{ApiAccess, ApiKey, KeyLifetime, User};
@@ -68,28 +68,17 @@ pub async fn store(
         invalid!(owner => "Only admins can create team keys.");
     }
 
-    if form.access == ApiAccess::Write && !user.is_admin() {
+    if form.access != ApiAccess::Read && !user.is_admin() {
         invalid!(access => "Viewers can only create read-only keys.");
     }
 
-    let token = ApiKey::generate_token();
-    let user_id = (form.owner == KeyOwner::Personal).then_some(user.id);
-
-    let key = create!(ApiKey {
-        user_id,
-        created_by_id: user.id,
-        name: &form.name,
-        token_hash: ApiKey::hash(&token),
-        token_prefix: ApiKey::prefix(&token),
-        access: form.access,
-        expires_at: form.lifetime.expires_at(),
-    })
-    .await?;
-    logs::record(Event::ApiKeyCreated)
-        .on(&key)
-        .with("access", key.access)
-        .with("team", key.is_team())
-        .await?;
+    let issuer = match form.owner {
+        KeyOwner::Team => Issuer::Team {
+            created_by: Some(&user),
+        },
+        KeyOwner::Personal => Issuer::Personal(&user),
+    };
+    let token = api_keys::issue(issuer, &form.name, form.access, form.lifetime).await?;
 
     // The token exists only in this one response; afterwards only its hash is known...
     inertia::flash("apiKey", serde_json::json!({ "name": form.name, "token": token }))?;

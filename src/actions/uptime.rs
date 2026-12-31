@@ -22,6 +22,17 @@ pub struct Bucket {
     pub max_response_ms: Option<i64>,
 }
 
+/// The checks, failures and average response time of a bucket. A page that shows thousands of buckets sends these,
+/// without names and with only the start of the first, so its data stays small.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Slice(i64, i64, Option<i64>);
+
+impl From<&Bucket> for Slice {
+    fn from(bucket: &Bucket) -> Self {
+        Self(bucket.checks, bucket.failures, bucket.avg_response_ms)
+    }
+}
+
 #[derive(db::FromRow)]
 struct BucketRow {
     monitor_id: Uuid,
@@ -181,12 +192,13 @@ pub struct Totals {
     pub avg_response_ms: Option<i64>,
 }
 
-pub fn totals(buckets: &[Bucket]) -> Totals {
+pub fn totals<'a>(buckets: impl IntoIterator<Item = &'a Bucket>) -> Totals {
+    let buckets: Vec<&Bucket> = buckets.into_iter().collect();
     let checks: i64 = buckets.iter().map(|bucket| bucket.checks).sum();
     let failures: i64 = buckets.iter().map(|bucket| bucket.failures).sum();
 
     let timed: Vec<&Bucket> = buckets
-        .iter()
+        .into_iter()
         .filter(|bucket| bucket.avg_response_ms.is_some())
         .collect();
     let timed_checks: i64 = timed.iter().map(|bucket| bucket.checks - bucket.failures).sum();
@@ -408,10 +420,40 @@ pub fn share(monitor: &Monitor, buckets: &[Bucket], down_seconds: i64) -> Option
         return None;
     }
 
-    let since = buckets.first()?.starts_at.max(monitor.created_at.as_second());
+    Some(share_since(
+        monitor.created_at,
+        buckets.first()?.starts_at,
+        down_seconds,
+    ))
+}
+
+/// The share of the time since `since`, a Unix time, that a monitor created then was not down, from 0 to 1.
+pub fn share_since(created_at: Timestamp, since: i64, down_seconds: i64) -> f64 {
+    let since = since.max(created_at.as_second());
     let observed = (laravel::now().timestamp().as_second() - since).max(1);
 
-    Some(1.0 - down_seconds.min(observed) as f64 / observed as f64)
+    1.0 - down_seconds.min(observed) as f64 / observed as f64
+}
+
+/// The mean uptime since `since`, a Unix time, of the monitors that were checked since then.
+pub async fn average(monitors: &[Monitor], since: i64) -> laravel::Result<Option<f64>> {
+    let checked: Vec<&Monitor> = monitors
+        .iter()
+        .filter(|monitor| monitor.last_checked_at.is_some_and(|at| at.as_second() >= since))
+        .collect();
+    let ids: Vec<Uuid> = checked.iter().map(|monitor| monitor.id).collect();
+    let downtime = downtime(&ids, since).await?;
+
+    let shares: f64 = checked
+        .iter()
+        .map(|monitor| {
+            let down_seconds = downtime.get(&monitor.id).copied().unwrap_or(0);
+
+            share_since(monitor.created_at, since, down_seconds)
+        })
+        .sum();
+
+    Ok((!checked.is_empty()).then_some(shares / checked.len() as f64))
 }
 
 fn into_history(
@@ -444,7 +486,8 @@ fn into_history(
     history
 }
 
-fn empty(oldest: i64, count: i64, bucket_seconds: i64) -> Vec<Bucket> {
+/// Buckets without a single check, from the bucket with this number on.
+pub fn empty(oldest: i64, count: i64, bucket_seconds: i64) -> Vec<Bucket> {
     (oldest..oldest + count)
         .map(|index| Bucket {
             starts_at: index * bucket_seconds,

@@ -73,6 +73,21 @@ export interface Bucket {
     max_response_ms: number | null;
 }
 
+/** Checks, failures and average response time of one stretch of a history, for lists that hold thousands of them. */
+export type Slice = [checks: number, failures: number, avg_response_ms: number | null];
+
+/** What the overview shows of a monitor that only changes when someone edits it. */
+/** The tool that keeps a record, and which of its configurations does. */
+export interface ManagedBy {
+    tool: string;
+    scope: string | null;
+}
+
+export type MonitorListing = Pick<
+    MonitorSummary,
+    'id' | 'name' | 'kind' | 'target' | 'tags' | 'group' | 'environment' | 'service'
+> & { managed_by: ManagedBy | null };
+
 export interface MonitorSummary {
     id: string;
     name: string;
@@ -327,6 +342,8 @@ export interface Channel {
     backup_channel_id: string | null;
     /** Alerts by email with no backup outside email. */
     needs_backup: boolean;
+    /** Only on the list of channels. */
+    managed_by?: ManagedBy | null;
 }
 
 /** The flat shape the channel form sends; fields that don't apply to the chosen kind stay empty. */
@@ -373,6 +390,18 @@ export interface Toast {
     /** How many services an import brought in. */
     services?: number;
     detail?: string | null;
+    /** How many of a selection already were as asked. */
+    unchanged?: number;
+    /** How many monitors of a selection alert nobody anymore. */
+    silenced?: number;
+    /** The monitors of a selection that were left alone, by why; `monitors` holds the first of them. */
+    skipped?: SkippedMonitors[];
+}
+
+export interface SkippedMonitors {
+    reason: 'scheduled' | 'timeout' | 'too_long' | 'all_channels';
+    count: number;
+    monitors: { id: string; name: string }[];
 }
 
 export interface StatusPageSummary {
@@ -383,6 +412,7 @@ export interface StatusPageSummary {
     monitors_count: number;
     services_count: number;
     custom_domain: string | null;
+    managed_by: ManagedBy | null;
     overall: OverallStatus;
 }
 
@@ -460,6 +490,8 @@ export interface Announcement {
     level: AnnouncementLevel;
     resolved_at: string | null;
     created_at: string;
+    /** Set when it was posted on several pages at once. */
+    shared_announcement_id: string | null;
 }
 
 export interface MonitorOption {
@@ -467,6 +499,7 @@ export interface MonitorOption {
     name: string;
     kind: MonitorKind;
     group: string | null;
+    tags: string[];
 }
 
 export type OverallStatus = 'operational' | 'partial_outage' | 'major_outage' | 'maintenance' | 'unknown';
@@ -504,14 +537,17 @@ export interface PublicStatus {
         paused: boolean;
         maintenance: boolean;
         uptime: number | null;
-        buckets: Bucket[];
+        /** One for each day since `history_starts_at`, oldest first. */
+        days: Slice[];
     }[];
+    /** Unix seconds at which the first day of the history starts. */
+    history_starts_at: number;
     incidents: { name: string; started_at: string; resolved_at: string | null }[];
     maintenance: PublicMaintenance[];
     generated_at: string;
 }
 
-export type ApiAccess = 'read' | 'write';
+export type ApiAccess = 'read' | 'write' | 'maintenance';
 
 export interface ApiKey {
     id: string;

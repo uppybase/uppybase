@@ -1,10 +1,11 @@
 import { Time } from '@/components/time';
 import { EmptyState } from '@/components/empty-state';
 import { Head, Link, router } from '@inertiajs/react';
-import { Activity, Boxes, CalendarRange, CircleCheck, Download } from 'lucide-react';
+import { Activity, Boxes, CalendarRange, CircleCheck, Download, FolderClosed, Layers, Tag } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-import { FilterMenu, inPlace } from '@/components/monitor-filters';
+import { activePill, FilterMenu, inPlace, pill } from '@/components/monitor-filters';
+import { MonitorSearchMenu } from '@/components/search-menu';
 import { Segmented } from '@/components/segmented';
 import { StatusDot } from '@/components/status-dot';
 import { useLive } from '@/hooks/use-live';
@@ -24,9 +25,15 @@ interface Props {
     /** Whether only unresolved incidents are listed. */
     open: boolean;
     openCount: number;
-    /** Every monitor, to narrow the list to one. */
-    monitors: { id: string; name: string }[];
-    monitor: string | null;
+    hasMonitors: boolean;
+    /** The one monitor the list is narrowed to; without a name when it no longer exists. */
+    monitor: { id: string; name: string | null } | null;
+    groups: string[];
+    group: string | null;
+    tags: string[];
+    tag: string | null;
+    environments: string[];
+    environment: string | null;
     period: Period | null;
     /** How many incidents the filters leave, listed or not. */
     total: number;
@@ -37,23 +44,24 @@ interface Props {
 interface Filters {
     open: boolean;
     monitor: string | null;
+    group: string | null;
+    tag: string | null;
+    environment: string | null;
     period: Period | null;
 }
 
 /** The list narrowed to these filters; they live in the URL so reloads and polling keep them. */
-function incidentsHref({ open, monitor, period }: Filters, path = '/incidents', shown?: number): string {
+function incidentsHref({ open, ...filters }: Filters, path = '/incidents', shown?: number): string {
     const params = new URLSearchParams();
 
     if (open) {
         params.set('open', '1');
     }
 
-    if (monitor) {
-        params.set('monitor', monitor);
-    }
-
-    if (period) {
-        params.set('period', period);
+    for (const [key, value] of Object.entries(filters)) {
+        if (value) {
+            params.set(key, value);
+        }
     }
 
     if (shown) {
@@ -67,10 +75,26 @@ function incidentsHref({ open, monitor, period }: Filters, path = '/incidents', 
 
 const columns = 'grid items-center gap-x-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_11rem_6rem]';
 
-export default function Index({ incidents, open, openCount, monitors, monitor, period, total, more }: Props) {
-    useLive(['incidents', 'openCount']);
+export default function Index({
+    incidents,
+    open,
+    openCount,
+    hasMonitors,
+    monitor,
+    groups,
+    group,
+    tags,
+    tag,
+    environments,
+    environment,
+    period,
+    total,
+    more,
+}: Props) {
+    useLive(['incidents', 'openCount', 'total', 'more']);
 
-    const active: Filters = { open, monitor, period };
+    const active: Filters = { open, monitor: monitor?.id ?? null, group, tag, environment, period };
+    const isNarrowed = Boolean(monitor || group || tag || environment || period);
     const periods = (['7d', '30d', '90d'] as const).map((value) => ({
         value,
         label: t(`incidents.periods.${value}`),
@@ -100,16 +124,50 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                 />
             </div>
 
-            {monitors.length > 0 && (
+            {hasMonitors && (
                 <nav aria-label={t('incidents.filters.label')} className="mt-4 flex flex-wrap items-center gap-1.5">
-                    <FilterMenu
+                    <MonitorSearchMenu
                         icon={Activity}
                         label={t('incidents.filters.monitor')}
                         allLabel={t('incidents.filters.allMonitors')}
-                        options={monitors.map(({ id, name }) => ({ value: id, label: name }))}
-                        value={monitor}
-                        hrefFor={(next) => incidentsHref({ ...active, monitor: next })}
+                        current={
+                            monitor
+                                ? { value: monitor.id, label: monitor.name ?? t('incidents.unknownMonitor') }
+                                : undefined
+                        }
+                        triggerClassName={cn(pill, monitor && activePill)}
+                        onChoose={(next) => router.visit(incidentsHref({ ...active, monitor: next }), inPlace)}
                     />
+                    {groups.length > 0 && (
+                        <FilterMenu
+                            icon={FolderClosed}
+                            label={t('monitors.filters.group')}
+                            allLabel={t('monitors.filters.allGroups')}
+                            options={groups.map((name) => ({ value: name, label: name }))}
+                            value={group}
+                            hrefFor={(next) => incidentsHref({ ...active, group: next })}
+                        />
+                    )}
+                    {tags.length > 0 && (
+                        <FilterMenu
+                            icon={Tag}
+                            label={t('incidents.filters.tag')}
+                            allLabel={t('incidents.filters.allTags')}
+                            options={tags.map((name) => ({ value: name, label: name }))}
+                            value={tag}
+                            hrefFor={(next) => incidentsHref({ ...active, tag: next })}
+                        />
+                    )}
+                    {environments.length > 0 && (
+                        <FilterMenu
+                            icon={Layers}
+                            label={t('monitors.filters.environment')}
+                            allLabel={t('monitors.filters.allEnvironments')}
+                            options={environments.map((name) => ({ value: name, label: name }))}
+                            value={environment}
+                            hrefFor={(next) => incidentsHref({ ...active, environment: next })}
+                        />
+                    )}
                     <FilterMenu
                         icon={CalendarRange}
                         label={t('incidents.filters.period')}
@@ -118,6 +176,15 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                         value={period}
                         hrefFor={(next) => incidentsHref({ ...active, period: next as Period | null })}
                     />
+                    {isNarrowed && (
+                        <Link
+                            href={open ? '/incidents?open=1' : '/incidents'}
+                            {...inPlace}
+                            className="ml-1 rounded-sm text-xs text-muted-foreground underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                        >
+                            {t('incidents.filters.clear')}
+                        </Link>
+                    )}
                     {incidents.length > 0 && (
                         // A file, so a plain link: Inertia would try to render the response as a page.
                         <a
@@ -138,7 +205,13 @@ export default function Index({ incidents, open, openCount, monitors, monitor, p
                     icon={CircleCheck}
                     tone="up"
                     title={t('incidents.empty.title')}
-                    description={t(open ? 'incidents.empty.open' : 'incidents.empty.description')}
+                    description={t(
+                        isNarrowed
+                            ? 'incidents.empty.filtered'
+                            : open
+                              ? 'incidents.empty.open'
+                              : 'incidents.empty.description',
+                    )}
                 />
             ) : (
                 <div className="mt-6 rounded-xl border bg-card">

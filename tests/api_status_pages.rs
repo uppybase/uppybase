@@ -61,7 +61,7 @@ async fn a_status_page_can_be_created_updated_and_deleted(app: Application) -> l
             "name": "Acme status",
             "slug": "Acme",
             "published": true,
-            "monitor_ids": [api.id, "01a23667-f4a3-79b4-9c4d-36eaba60ccf6"],
+            "monitor_ids": [api.id],
         }))
         .await;
 
