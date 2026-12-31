@@ -409,6 +409,8 @@ async fn documents_that_cannot_be_read_are_refused(app: Application) -> laravel:
     assert_eq!(refusal["supported"], json!([1]));
 
     client.refused(422, "invalid_document", &json!([])).await;
+    let nothing = client.app.post(APPLY).token(&client.write).await;
+    nothing.assert_status(422).assert_json_path("code", "invalid_document");
     let refusal = client
         .refused(422, "invalid_document", &json!({ "monitors": [] }))
         .await;

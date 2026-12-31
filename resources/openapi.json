@@ -3777,6 +3777,9 @@
                     }
                 },
                 "responses": {
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
                     "200": {
                         "description": "What applying it would do.",
                         "content": {
@@ -3869,6 +3872,9 @@
                     }
                 },
                 "responses": {
+                    "400": {
+                        "$ref": "#/components/responses/BadRequest"
+                    },
                     "200": {
                         "description": "What was done.",
                         "content": {

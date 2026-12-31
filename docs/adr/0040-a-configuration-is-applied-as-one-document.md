@@ -24,6 +24,7 @@ A tool that keeps many monitors had to send a request for each, and to work out 
 - A new field of a monitor has to be added to the document, the comparison and the reference as well. A default that changes in the API does not change in version 1 of the document.
 - New code that pauses, resumes, publishes, unpublishes, enables or disables a record has to clear `pruned_at`.
 - A document that is applied holds the rows it changes until all of them are written. Checks of those monitors wait for that; others go on.
+- Deleting a monitor takes its results along while the request waits. Five hundred with a month of checks every five minutes, over four million rows, took 17 seconds. With far more it runs into the time limit of two minutes and undoes itself; take them out of the document in parts then.
 - A key that is taken by someone else during a run undoes the run with a `409`. Reserving thousands of keys first would take a lock for each.
 - Version 1 starts with monitors. The other kinds are refused until they are built, so a document never seems to do what it does not.
 
