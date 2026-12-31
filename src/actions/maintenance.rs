@@ -72,6 +72,13 @@ pub enum Schedule {
 }
 
 impl Schedule {
+    pub fn once(starts_at: Timestamp, ends_at: Timestamp) -> Self {
+        Schedule::Once {
+            starts_at: as_stored(starts_at),
+            ends_at: as_stored(ends_at),
+        }
+    }
+
     // A repeating window is stored with its first occurrence from now on, which is also where the series begins...
     fn first_occurrence(&self) -> laravel::Result<(Occurrence, Option<Recurrence>)> {
         match self {
@@ -103,6 +110,12 @@ impl Schedule {
             Schedule::Repeating(recurrence) => window.recurrence.as_ref() == Some(recurrence),
         }
     }
+}
+
+/// The time as the database keeps it, in microseconds. A finer one would differ from itself once it is read back, and a
+/// plan that is sent again would look like a new one.
+fn as_stored(time: Timestamp) -> Timestamp {
+    Timestamp::from_microsecond(time.as_microsecond()).unwrap_or(time)
 }
 
 /// The windows in effect right now, read once and asked about many monitors.
@@ -306,14 +319,11 @@ pub async fn start(start: Start) -> laravel::Result<(Saved<MaintenanceWindow>, O
         match stored {
             Some(id) => Box::pin(start_again(id, start)).await,
             None => {
-                let now = laravel::now().timestamp();
+                let now = as_stored(laravel::now().timestamp());
                 let window = Box::pin(insert(MaintenanceSettings {
                     title: start.title,
                     description: start.description,
-                    schedule: Schedule::Once {
-                        starts_at: now,
-                        ends_at: now + start.minutes.minutes(),
-                    },
+                    schedule: Schedule::once(now, now + start.minutes.minutes()),
                     covers: start.covers,
                     identity: start.identity,
                     author: start.author,
@@ -331,7 +341,7 @@ pub async fn start(start: Start) -> laravel::Result<(Saved<MaintenanceWindow>, O
 
 async fn start_again(id: Uuid, start: Start) -> laravel::Result<(Saved<MaintenanceWindow>, Option<Event>)> {
     let mut window = held(id).await?;
-    let now = laravel::now().timestamp();
+    let now = as_stored(laravel::now().timestamp());
     let is_planned = window.recurrence.is_some() || window.starts_at > now;
 
     // A start never replaces what someone planned: the plan would be gone without a trace.
@@ -378,7 +388,7 @@ async fn start_again(id: Uuid, start: Start) -> laravel::Result<(Saved<Maintenan
 
 /// Has the work go on for at least so many minutes from now, and returns by how many seconds that moved its end.
 async fn lengthen(window: &mut MaintenanceWindow, minutes: i32) -> laravel::Result<Option<i64>> {
-    let ends_at = laravel::now().timestamp() + minutes.minutes();
+    let ends_at = as_stored(laravel::now().timestamp()) + minutes.minutes();
 
     if window.ends_at >= ends_at {
         return Ok(None);
@@ -400,7 +410,7 @@ pub async fn finish(window: MaintenanceWindow) -> laravel::Result<Saved<Maintena
             return Ok(Saved::Unchanged(window));
         }
 
-        let now = laravel::now().timestamp();
+        let now = as_stored(laravel::now().timestamp());
         // The scheduler does this for every window in progress, but one can come and go between two of its rounds.
         check_soon(&coverage::of_one(&window).await?, now).await?;
 

@@ -372,7 +372,7 @@ impl MaintenanceWindowForm {
         let identity = Identity::new(&self.key, &self.managed_by);
         let schedule = match (self.recurrence, self.starts_at, self.ends_at) {
             (Some(recurrence), _, _) => Schedule::Repeating(recurrence.recurrence()?),
-            (None, Some(starts_at), Some(ends_at)) => Schedule::Once { starts_at, ends_at },
+            (None, Some(starts_at), Some(ends_at)) => Schedule::once(starts_at, ends_at),
             (None, _, _) => invalid!(starts_at => "A window needs a start and an end time, or a recurrence."),
         };
 

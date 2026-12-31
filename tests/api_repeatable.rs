@@ -729,6 +729,8 @@ async fn ids_of_nothing_are_named_over_the_api(app: Application) -> laravel::Res
 
 #[laravel::test]
 async fn finished_maintenance_stays_finished_until_it_is_planned_anew(app: Application) -> laravel::Result<()> {
+    // The clock of a Linux server is finer than what the database keeps, and so may be the times in a request...
+    app.travel_to(laravel::now().timestamp() + 712.nanoseconds());
     let api = Api::new(&app).await?;
     let at = |minutes: i64| (laravel::now().timestamp() + minutes.minutes()).to_string();
     let once = json!({ "title": "Move", "starts_at": at(-10), "ends_at": at(60), "all_monitors": true });
