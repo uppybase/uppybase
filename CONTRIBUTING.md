@@ -46,6 +46,8 @@ npm run check
 npm run types:check
 ```
 
+The command-line client in `cli/` is a crate of its own. After a change there, or to `resources/openapi.json`, run `cargo fmt`, `cargo clippy --all-targets` and `cargo test` in that directory too.
+
 [AGENTS.md](AGENTS.md) describes the layout of the code and its conventions. One of them matters more than the rest: never edit a migration that is already on `main`. A schema change is always a new file in `database/migrations/`, because installed databases have run the existing files and will not run them again. CI refuses a pull request that does. If an edit leaves the schema exactly as it was, such as a renamed type after a framework upgrade, end a commit message with `Changes-migrations: <why>`.
 
 The reasons behind the larger choices are written down in [docs/adr](docs/adr/README.md). If your change makes or reverses one of those, add a record there.
@@ -80,7 +82,7 @@ This part is for maintainers. [ADR 0029](docs/adr/0029-releases-come-from-main-a
 
 **Start with a release candidate**, such as `1.3.0-rc.1`, when the release changes the database, `compose.yaml` or `install.sh`, or brings a large feature. Try it with a copy of real data first, with [`try.sh`](README.md#trying-a-version-first). Then let it run on a real server for at least a day, and a week for a large feature. From then on only fixes go in. Other releases can go out directly.
 
-1. Open a pull request that sets the version in `Cargo.toml`, with `cargo check` so that `Cargo.lock` follows, and adds the notes as `docs/releases/1.3.0.md`. [The template](docs/releases/README.md) says what belongs in them. A candidate can do without notes.
+1. Open a pull request that sets the version in `Cargo.toml` and `cli/Cargo.toml`, with `cargo check` in both directories so that each `Cargo.lock` follows, and adds the notes as `docs/releases/1.3.0.md`. [The template](docs/releases/README.md) says what belongs in them. A candidate can do without notes.
 2. Merge it, then tag that commit on `main`:
 
     ```shell
