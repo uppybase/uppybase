@@ -658,7 +658,11 @@ mod signals {
                 .stdout(terminal.try_clone().unwrap())
                 .stderr(terminal)
                 .pre_exec(|| {
-                    if libc::setsid() == -1 || libc::ioctl(0, libc::TIOCSCTTY.into(), 0) == -1 {
+                    // Its type differs between macOS and Linux...
+                    #[allow(clippy::useless_conversion)]
+                    let take_terminal = libc::TIOCSCTTY.into();
+
+                    if libc::setsid() == -1 || libc::ioctl(0, take_terminal, 0) == -1 {
                         return Err(std::io::Error::last_os_error());
                     }
                     Ok(())
