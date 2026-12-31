@@ -29,7 +29,7 @@ pub fn plan(args: &PlanArgs, connection: &Connection) -> Outcome {
             plan::show(&answer);
             if let Some(fingerprint) = answer["fingerprint"].as_str().filter(|_| answer["changed"] == true) {
                 console::note(&format!(
-                    "To carry out exactly this plan: uppy apply --expect {fingerprint}"
+                    "To carry out exactly this plan, run `uppy apply` with the same options and --expect {fingerprint}"
                 ));
             }
         }

@@ -45,7 +45,7 @@ fn a_plan_shows_what_changes_also_what_uppy_does_not_know() {
         .prints("* launch    satellite  moon\n      speed: 1 -> 2")
         .prints("still used by something outside these files")
         .prints("Plan: 1 to create, 1 to update, 997 unchanged, 1 no longer in the files.")
-        .says("uppy apply --expect v1:abc");
+        .says("--expect v1:abc");
     assert!(!ran.stdout.contains('\u{1b}'));
     assert_eq!(server.count("POST", "/apply/preview"), 1);
 }
