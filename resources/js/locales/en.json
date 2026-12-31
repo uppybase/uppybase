@@ -2909,7 +2909,7 @@
                 "offboarded": "Deleted {subject} with its {count} monitors and everything only it had"
             },
             "configuration": {
-                "applied": "Applied a configuration that changed {count} records"
+                "applied": "Applied a configuration, records changed: {count}"
             },
             "service": {
                 "down": "{subject} went down",
