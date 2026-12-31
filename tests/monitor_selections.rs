@@ -341,7 +341,7 @@ async fn monitors_are_found_by_the_tool_that_keeps_them(app: Application) -> lar
 
 #[laravel::test]
 async fn an_interval_goes_to_the_monitors_it_suits(app: Application) -> laravel::Result<()> {
-    app.freeze_time();
+    app.freeze_second();
     let now = laravel::now().timestamp();
     let later = laravel::now().plus(1.hour()).timestamp();
     let admin = User::factory().create().await?;
