@@ -399,6 +399,18 @@ pub struct HttpHeader {
     pub value: Option<String>,
 }
 
+impl HttpHeader {
+    /// The header among `known` that `sent[index]` stands for. A name that is sent more than once stands for each of them
+    /// in turn.
+    pub fn counterpart<'a>(known: &'a [Self], sent: &[Self], index: usize) -> Option<&'a Self> {
+        let is_same = |header: &&Self| header.name.eq_ignore_ascii_case(&sent[index].name);
+        let before = sent[..index].iter().filter(is_same).count();
+        let mut same = known.iter().filter(is_same);
+
+        same.clone().nth(before).or_else(|| same.next())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HttpAuth {

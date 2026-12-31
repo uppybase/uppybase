@@ -1,17 +1,18 @@
 use std::collections::HashMap;
 
 use laravel::db;
-use laravel::model::{SyncChanges, create, update};
+use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
 use crate::actions::heartbeats::{self, Rhythm};
-use crate::actions::identity::{self, Identity, Saved, differing, differing_parts};
+use crate::actions::identity::{self, Identity, Saved};
 use crate::actions::logs::{self, Event};
 use crate::actions::maintenance::Maintenance;
+use crate::actions::monitor_changes::{self, Known, Stored};
 use crate::actions::probes::Outcome;
-use crate::actions::tags::{self, Chosen, TagChoice};
+use crate::actions::tags::{self, TagChoice};
 use crate::actions::{
     domains, engine, environments, groups, installation, maintenance, offboarding, rollups, service_incidents, services,
 };
@@ -295,13 +296,62 @@ pub async fn put(
     .await
 }
 
+/// What the names in the settings of a monitor stand for.
+pub struct Links {
+    pub group_id: Option<Uuid>,
+    pub environment_id: Option<Uuid>,
+    /// `None` leaves the monitor's tags as they are.
+    pub tag_ids: Option<Vec<Uuid>>,
+    /// `None` leaves its choice of channels as it is.
+    pub channel_ids: Option<Vec<Uuid>>,
+}
+
+impl Links {
+    /// Makes the labels that do not exist yet. This comes before the monitor is written: a written monitor holds on to its
+    /// group, and a new tag waits for whoever is changing a name, who may be waiting for that group.
+    async fn resolve(settings: &MonitorSettings, stored: Option<&Monitor>) -> laravel::Result<Self> {
+        let group_id = match &settings.group {
+            Some(name) => groups::resolve(name.as_deref()).await?,
+            None => stored.and_then(|monitor| monitor.group_id),
+        };
+        let environment_id = match &settings.environment {
+            Some(name) => environments::resolve(name.as_deref()).await?,
+            None => stored.and_then(|monitor| monitor.environment_id),
+        };
+        let tag_ids = match &settings.tags {
+            Some(choices) => Some(tags::resolve(choices.clone()).await?),
+            None => None,
+        };
+        // Ids of channels deleted while the form was open are dropped instead of failing the save...
+        let channel_ids = match &settings.notification_channel_ids {
+            Some(ids) => {
+                let channels = NotificationChannel::find_many(ids.iter().copied()).await?;
+
+                Some(channels.iter().map(|channel| channel.id).collect())
+            }
+            None => None,
+        };
+
+        Ok(Self {
+            group_id,
+            environment_id,
+            tag_ids,
+            channel_ids,
+        })
+    }
+}
+
 // Boxed where it is called, like the other steps of a save: in place a debug build overflows the stack of its thread...
 async fn insert(settings: MonitorSettings) -> laravel::Result<Monitor> {
+    let links = Links::resolve(&settings, None).await?;
+
+    Box::pin(add(settings, links)).await
+}
+
+/// Creates a monitor whose labels exist.
+pub async fn add(settings: MonitorSettings, links: Links) -> laravel::Result<Monitor> {
     let push_token = (settings.probe.kind() == ProbeKind::Push).then(|| laravel::str::random(32));
     let (expected_at, next_check_at) = settings.first_expectation();
-    let group_id = groups::resolve(settings.group.flatten().as_deref()).await?;
-    let environment_id = environments::resolve(settings.environment.flatten().as_deref()).await?;
-    let tags = chosen_tags(settings.tags).await?;
 
     let monitor = create!(Monitor {
         name: settings.name,
@@ -319,14 +369,19 @@ async fn insert(settings: MonitorSettings) -> laravel::Result<Monitor> {
         next_check_at,
         expected_at,
         alert_all_channels: settings.alert_all_channels.unwrap_or(true),
-        group_id,
-        environment_id,
+        group_id: links.group_id,
+        environment_id: links.environment_id,
         key: settings.identity.key_or(None),
         managed_by: settings.identity.managed_by_or(None),
     })
     .await?;
 
-    Box::pin(relate(&monitor, tags, settings.notification_channel_ids)).await?;
+    if let Some(ids) = links.tag_ids.filter(|ids| !ids.is_empty()) {
+        monitor.tags().attach(ids).await?;
+    }
+    if let Some(ids) = links.channel_ids.filter(|ids| !ids.is_empty()) {
+        monitor.notification_channels().attach(ids).await?;
+    }
 
     Ok(monitor)
 }
@@ -336,26 +391,33 @@ async fn change(
     settings: impl FnOnce(&Monitor) -> laravel::Result<MonitorSettings>,
 ) -> laravel::Result<Saved<Monitor>> {
     identity::hold::<Monitor>(id).await?;
-    let mut monitor = Monitor::find_or_fail(id).await?;
+    let monitor = Monitor::find_or_fail(id).await?;
     let settings = settings(&monitor)?;
     settings.identity.claim::<Monitor>(monitor.key.as_ref()).await?;
 
-    let stored = monitor.clone();
+    let paused = settings.paused.filter(|paused| *paused != monitor.paused);
+    let known = Known::load(&settings).await?;
+    let stored = Stored::load(monitor, &settings).await?;
+    let changes = monitor_changes::compare(&stored, &settings, &known)?;
+    let links = Links::resolve(&settings, Some(&stored.monitor)).await?;
+    let mut monitor = stored.monitor;
+    Box::pin(write(&mut monitor, settings, links)).await?;
+
+    if let Some(paused) = paused {
+        set_paused(&mut monitor, paused).await?;
+    }
+
+    Ok(Saved::changed(monitor, monitor_changes::logged(&changes)))
+}
+
+/// Saves the settings of a monitor that nobody else can change, and leaves columns that already are as asked alone.
+/// Whether it is paused is left to the caller.
+pub async fn write(monitor: &mut Monitor, settings: MonitorSettings, links: Links) -> laravel::Result<()> {
     let push_token = match (&settings.probe, monitor.push_token.clone()) {
         (Probe::Push(_), None) => Some(laravel::str::random(32)),
         (_, existing) => existing,
     };
-    let (expected_at, next_check_at, run_started_at) = settings.next_expectation(&monitor);
-    let group_id = match &settings.group {
-        Some(name) => groups::resolve(name.as_deref()).await?,
-        None => monitor.group_id,
-    };
-    let environment_id = match &settings.environment {
-        Some(name) => environments::resolve(name.as_deref()).await?,
-        None => monitor.environment_id,
-    };
-    let tags = chosen_tags(settings.tags).await?;
-
+    let (expected_at, next_check_at, run_started_at) = settings.next_expectation(monitor);
     // A warning was about the old threshold; under a new one the next check decides afresh, without a renewal notice...
     let certificate_warned_at = monitor
         .certificate_warned_at
@@ -378,41 +440,21 @@ async fn change(
         expected_at,
         run_started_at,
         alert_all_channels: settings.alert_all_channels.unwrap_or(monitor.alert_all_channels),
-        group_id,
-        environment_id,
+        group_id: links.group_id,
+        environment_id: links.environment_id,
         key: settings.identity.key_or(monitor.key.as_ref()),
         managed_by: settings.identity.managed_by_or(monitor.managed_by.as_ref()),
     })
     .await?;
 
-    let mut changed = differing!(
-        stored,
-        monitor,
-        [
-            name,
-            interval_seconds,
-            timeout_seconds,
-            retries,
-            retry_interval_seconds,
-            reminder_minutes,
-            degraded_after_ms,
-            certificate_warning_days,
-            inverted,
-            group_id,
-            environment_id,
-            alert_all_channels,
-            key,
-            managed_by,
-        ]
-    );
-    changed.extend(differing_parts(&*stored.probe, &*monitor.probe)?);
-    changed.extend(Box::pin(relate(&monitor, tags, settings.notification_channel_ids)).await?);
-
-    if let Some(paused) = settings.paused.filter(|paused| *paused != monitor.paused) {
-        set_paused(&mut monitor, paused).await?;
+    if let Some(ids) = links.tag_ids {
+        monitor.tags().sync(&ids).await?;
+    }
+    if let Some(ids) = links.channel_ids {
+        monitor.notification_channels().sync(&ids).await?;
     }
 
-    Ok(Saved::changed(monitor, changed))
+    Ok(())
 }
 
 async fn set_paused(monitor: &mut Monitor, paused: bool) -> laravel::Result<()> {
@@ -435,47 +477,6 @@ pub async fn delete(monitor: Monitor) -> laravel::Result<()> {
     monitor.delete().await?;
 
     flows::stop_runs_about(id).await
-}
-
-/// Comes before the monitor is written, like the group and the environment. A written monitor holds on to its group, and
-/// a new tag waits for whoever is changing a name, who may be waiting for that group.
-async fn chosen_tags(choices: Option<Vec<TagChoice>>) -> laravel::Result<Option<Chosen>> {
-    match choices {
-        Some(choices) => tags::resolve(choices).await.map(Some),
-        None => Ok(None),
-    }
-}
-
-/// Says which of the tags and channels changed.
-async fn relate(
-    monitor: &Monitor,
-    tags: Option<Chosen>,
-    channel_ids: Option<Vec<Uuid>>,
-) -> laravel::Result<Vec<String>> {
-    let mut changed = Vec::new();
-
-    if let Some(chosen) = tags {
-        let changes = monitor.tags().sync(&chosen.ids).await?;
-
-        if chosen.recolored || changes != SyncChanges::default() {
-            changed.push("tags".to_owned());
-        }
-    }
-
-    // Ids of channels deleted while the form was open are dropped instead of failing the save...
-    if let Some(ids) = channel_ids {
-        let ids: Vec<Uuid> = NotificationChannel::find_many(ids)
-            .await?
-            .iter()
-            .map(|channel| channel.id)
-            .collect();
-
-        if monitor.notification_channels().sync(&ids).await? != SyncChanges::default() {
-            changed.push("notification_channels".to_owned());
-        }
-    }
-
-    Ok(changed)
 }
 
 /// Resumes the paused monitors among these and says how many that were. They are checked right away, except that a
