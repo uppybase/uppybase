@@ -14,7 +14,7 @@ description = "The command-line client of uppybase"
 clap = { version = "4.6", features = ["derive", "wrap_help"] }
 regex-lite = "0.1"
 serde = "1"
-# Pinned: how it reads a value decides what people have configured. See docs/adr/0040.
+# Pinned: how it reads a value decides what people have configured. See docs/adr/0041.
 serde-saphyr = { version = "=3.1.0", default-features = false, features = ["deserialize"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls", "platform-verifier"] }

@@ -1,4 +1,4 @@
-# 0040. uppy is a thin client in a crate of its own
+# 0041. uppy is a thin client in a crate of its own
 
 - Status: Accepted
 - Date: 2026-12-31

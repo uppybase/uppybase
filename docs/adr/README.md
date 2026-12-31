@@ -59,4 +59,4 @@ A line marked **To confirm** holds a reason that was reconstructed from the code
 | [0037](0037-stored-secrets-stay-with-their-server.md) | Stored secrets stay with their server | Accepted |
 | [0038](0038-an-announcement-on-many-pages-is-a-copy-on-each.md) | An announcement on many pages is a copy on each | Accepted |
 | [0039](0039-a-client-is-a-group-and-leaves-in-two-steps.md) | A client is a group, and leaves in two steps | Accepted |
-| [0040](0040-uppy-is-a-thin-client-in-a-crate-of-its-own.md) | uppy is a thin client in a crate of its own | Accepted |
+| [0041](0041-uppy-is-a-thin-client-in-a-crate-of-its-own.md) | uppy is a thin client in a crate of its own | Accepted |

@@ -258,4 +258,4 @@ cargo clippy --all-targets -- -D warnings
 UPDATE_SCHEMA=1 cargo test --test schema    # after a change to resources/openapi.json
 ```
 
-The tests run the real program against a server they make up. The decisions behind it are in [ADR 0040](../docs/adr/0040-uppy-is-a-thin-client-in-a-crate-of-its-own.md).
+The tests run the real program against a server they make up. The decisions behind it are in [ADR 0041](../docs/adr/0041-uppy-is-a-thin-client-in-a-crate-of-its-own.md).
