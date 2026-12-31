@@ -2,6 +2,8 @@
 
 mod support;
 
+use std::collections::BTreeSet;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -929,6 +931,46 @@ async fn a_few_monitors_are_gone_with_the_answer(app: Application) -> laravel::R
         .await;
     assert_eq!(applied["items"][0].get("queued"), None);
     assert_eq!(Monitor::query().count().await?, 1);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn what_a_newer_version_may_know_is_told_apart(app: Application) -> laravel::Result<()> {
+    let client = Client::new(&app).await?;
+    let mut newer = ping("shop");
+    newer["regions"] = json!(["eu"]);
+    let mut other = ping("office");
+    other["probe"] = json!({ "type": "teleport" });
+    let mut document = document(json!([newer, other]));
+    document["escalations"] = json!([]);
+
+    let refused = client.refused(422, "invalid_document", &document).await;
+    let codes: BTreeSet<(&str, &str)> = refused["errors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|error| (error["path"].as_str().unwrap(), error["code"].as_str().unwrap()))
+        .collect();
+    let expected = [
+        ("escalations", "unknown_field"),
+        ("monitors[0].regions", "unknown_field"),
+        ("monitors[1].probe.type", "unknown_value"),
+    ];
+    assert_eq!(codes, expected.into());
+    let hint = refused["hint"].as_str().unwrap();
+    assert!(hint.contains(env!("CARGO_PKG_VERSION")), "{hint}");
+
+    // Nothing of it was done, and any other mistake has nothing to do with versions...
+    assert_eq!(Monitor::query().count().await?, 0);
+    let refused = client
+        .refused(
+            422,
+            "invalid_document",
+            &support::document(json!({ "monitors": [{ "key": "shop" }] })),
+        )
+        .await;
+    assert_eq!(refused["hint"], Value::Null);
 
     Ok(())
 }

@@ -318,7 +318,7 @@ impl Options {
             let name = place.word(&message)?;
             let kind = Kind::ALL.into_iter().find(|kind| name == kind.list());
 
-            kind.or_else(|| place.refuse(message))
+            kind.or_else(|| place.refuse_unknown(message))
         };
         let allow_empty = fields.optional("allow_empty", |place| {
             Some(place.list(Kind::ALL.len())?.iter().filter_map(kind).collect())

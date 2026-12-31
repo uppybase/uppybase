@@ -9422,7 +9422,7 @@
                     },
                     "code": {
                         "type": "string",
-                        "description": "`wrong_type` for a value of the wrong JSON type, such as a number sent as text. With a `409` each problem has one of the codes of the answer."
+                        "description": "`wrong_type` for a value of the wrong JSON type, such as a number sent as text. `unknown_field` and `unknown_value` for what this version of uppybase does not have, and a newer one may. With a `409` each problem has one of the codes of the answer."
                     },
                     "message": {
                         "type": "string"
@@ -9453,6 +9453,10 @@
                             "type": "integer"
                         },
                         "description": "The versions this server knows, with `unsupported_version`."
+                    },
+                    "hint": {
+                        "type": "string",
+                        "description": "What may help, in words to show to whoever reads the message."
                     }
                 }
             },

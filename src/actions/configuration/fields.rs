@@ -61,6 +61,9 @@ impl Problems {
     }
 }
 
+pub const UNKNOWN_FIELD: &str = "unknown_field";
+pub const UNKNOWN_VALUE: &str = "unknown_value";
+
 /// The item a problem is about.
 #[derive(Clone, Copy)]
 pub struct Item<'a> {
@@ -95,6 +98,13 @@ impl<'a> Place<'a> {
     /// Notes what is wrong with the value. It is `None` for whoever reads on to find the rest.
     pub fn refuse<T>(&self, message: impl Into<String>) -> Option<T> {
         report(self.problems, &self.path, self.item, None, message);
+
+        None
+    }
+
+    /// The same for a value that a newer version may know.
+    pub fn refuse_unknown<T>(&self, message: impl Into<String>) -> Option<T> {
+        report(self.problems, &self.path, self.item, Some(UNKNOWN_VALUE), message);
 
         None
     }
@@ -190,7 +200,7 @@ impl<'a> Place<'a> {
         let is_known = among.contains(&self.word(&message)?);
         let choice = is_known.then(|| T::deserialize(self.value).ok()).flatten();
 
-        choice.or_else(|| self.refuse(message))
+        choice.or_else(|| self.refuse_unknown(message))
     }
 
     /// Text that means something only when it is one of a few things, which `message` tells.
@@ -246,7 +256,8 @@ impl<'a> Place<'a> {
         };
 
         for name in own.keys().filter(|name| !allowed.contains(&name.as_str())) {
-            fields.refuse::<()>(name, "Unknown field.");
+            let path = fields.path_of(name);
+            report(self.problems, &path, self.item, Some(UNKNOWN_FIELD), "Unknown field.");
         }
 
         Some(fields)
