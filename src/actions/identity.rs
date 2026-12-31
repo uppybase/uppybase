@@ -33,9 +33,9 @@ impl ValidationRule for Key {
     }
 }
 
-const PROBLEM: &str = "A key has at most 128 characters, starts with a letter or digit, and holds letters, digits, dots, dashes, underscores and colons.";
+pub const PROBLEM: &str = "A key has at most 128 characters, starts with a letter or digit, and holds letters, digits, dots, dashes, underscores and colons.";
 
-fn is_key(key: &str) -> bool {
+pub fn is_key(key: &str) -> bool {
     key.len() <= 128
         && key.starts_with(|first: char| first.is_ascii_alphanumeric())
         && key
@@ -110,6 +110,24 @@ pub async fn reserve<M: Model<Key = Uuid>>(key: &str) -> laravel::Result<Option<
 
 pub async fn find<M: Model<Key = Uuid>>(key: &str) -> laravel::Result<Option<Uuid>> {
     db::table(M::META.table).filter(col("key").eq(key)).value("id").await
+}
+
+/// Answers that the key is taken when saving ran into the unique index. A configuration that is applied makes many records
+/// and reserves none of their keys, so one can turn up after this looked. Ask outside the transaction that failed.
+pub async fn or_taken<M: Model<Key = Uuid>, T>(saved: laravel::Result<T>, key: Option<&str>) -> laravel::Result<T> {
+    let (error, key) = match (saved, key) {
+        (Err(error), Some(key)) if db::is_unique_violation(&error) => (error, key),
+        (saved, _) => return saved,
+    };
+
+    match find::<M>(key).await? {
+        Some(id) => Err(KeyTaken {
+            key: key.to_owned(),
+            id,
+        }
+        .into()),
+        None => Err(error),
+    }
 }
 
 /// Keeps others from changing the row until this transaction ends. Rows that refer to it can still be added, or a

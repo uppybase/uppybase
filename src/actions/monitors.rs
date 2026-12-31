@@ -256,12 +256,15 @@ fn http_problem(http: &HttpProbe) -> Option<&'static str> {
 }
 
 pub async fn create(settings: MonitorSettings) -> laravel::Result<Monitor> {
-    db::transaction(async |_| {
+    let key = settings.identity.key_or(None);
+    let created = db::transaction(async |_| {
         settings.identity.claim::<Monitor>(None).await?;
 
         Box::pin(insert(settings)).await
     })
-    .await
+    .await;
+
+    identity::or_taken::<Monitor, _>(created, key.as_deref()).await
 }
 
 /// Saves what differs from the stored monitor and nothing else. The settings are made from the monitor as it is once
@@ -278,7 +281,7 @@ pub async fn put(
     key: &str,
     settings: impl FnOnce(Option<&Monitor>) -> laravel::Result<MonitorSettings>,
 ) -> laravel::Result<Saved<Monitor>> {
-    db::transaction(async |_| {
+    let saved = db::transaction(async |_| {
         let known = match identity::reserve::<Monitor>(key).await? {
             Some(id) => {
                 // A large delete that was holding it takes its key away, and then it is not the one anymore...
@@ -293,7 +296,9 @@ pub async fn put(
             None => Ok(Saved::Created(Box::pin(insert(settings(None)?)).await?)),
         }
     })
-    .await
+    .await;
+
+    identity::or_taken::<Monitor, _>(saved, Some(key)).await
 }
 
 /// What the names in the settings of a monitor stand for.
@@ -395,7 +400,7 @@ async fn change(
     let settings = settings(&monitor)?;
     settings.identity.claim::<Monitor>(monitor.key.as_ref()).await?;
 
-    let paused = settings.paused.filter(|paused| *paused != monitor.paused);
+    let paused = settings.paused;
     let known = Known::load(&settings).await?;
     let stored = Stored::load(monitor, &settings).await?;
     let changes = monitor_changes::compare(&stored, &settings, &known)?;
@@ -403,8 +408,11 @@ async fn change(
     let mut monitor = stored.monitor;
     Box::pin(write(&mut monitor, settings, links)).await?;
 
-    if let Some(paused) = paused {
-        set_paused(&mut monitor, paused).await?;
+    match paused {
+        Some(paused) if paused != monitor.paused => set_paused(&mut monitor, paused).await?,
+        // Whoever says that it is paused decides so from now on...
+        Some(true) => update!(monitor { pruned_at: None }).await?,
+        _ => {}
     }
 
     Ok(Saved::changed(monitor, monitor_changes::logged(&changes)))
@@ -459,7 +467,11 @@ pub async fn write(monitor: &mut Monitor, settings: MonitorSettings, links: Link
 
 async fn set_paused(monitor: &mut Monitor, paused: bool) -> laravel::Result<()> {
     let event = if paused {
-        update!(monitor { paused: true }).await?;
+        update!(monitor {
+            paused: true,
+            pruned_at: None
+        })
+        .await?;
 
         Event::MonitorPaused
     } else {
@@ -477,6 +489,25 @@ pub async fn delete(monitor: Monitor) -> laravel::Result<()> {
     monitor.delete().await?;
 
     flows::stop_runs_about(id).await
+}
+
+/// Stops the checks of these monitors. For one that a configuration had switched off this is a decision of its own, so it
+/// stays off when that configuration names it again.
+pub async fn pause(ids: &[Uuid]) -> laravel::Result<()> {
+    db::transaction(async |_| {
+        identity::hold_all::<Monitor>(ids).await?;
+        update!(Monitor::query()
+            .filter(Monitor::id.is_in(ids))
+            .filter(Monitor::paused.eq(false) | Monitor::pruned_at.is_not_null())
+        {
+            paused: true,
+            pruned_at: None,
+        })
+        .await?;
+
+        Ok(())
+    })
+    .await
 }
 
 /// Resumes the paused monitors among these and says how many that were. They are checked right away, except that a
@@ -497,11 +528,13 @@ pub async fn resume(ids: &[Uuid]) -> laravel::Result<u64> {
         let resumed = update!(Monitor::query().filter(Monitor::id.is_in(&push_ids)) {
             paused: false,
             deleting: false,
+            pruned_at: None,
         })
         .await?;
         let checked = update!(Monitor::query().filter(Monitor::id.is_in(&checked_ids)) {
             paused: false,
             deleting: false,
+            pruned_at: None,
             next_check_at: laravel::now(),
         })
         .await?;

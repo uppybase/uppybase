@@ -404,13 +404,17 @@ async fn lengthen(window: &mut MaintenanceWindow, minutes: i32) -> laravel::Resu
 /// comes back next time. Work that is not in progress stays as it is.
 pub async fn finish(window: MaintenanceWindow) -> laravel::Result<Saved<MaintenanceWindow>> {
     let saved = db::transaction(async |_| {
+        let now = as_stored(laravel::now().timestamp());
+        // Monitors come before windows wherever both are held, or two could wait for each other...
+        if window.is_active() {
+            waiting(&coverage::of_one(&window).await?, now).await?;
+        }
         let mut window = held(window.id).await?;
 
         if !window.is_active() {
             return Ok(Saved::Unchanged(window));
         }
 
-        let now = as_stored(laravel::now().timestamp());
         // The scheduler does this for every window in progress, but one can come and go between two of its rounds.
         check_soon(&coverage::of_one(&window).await?, now).await?;
 
@@ -602,16 +606,8 @@ pub async fn hold_due(maintenance: &Maintenance) -> laravel::Result<()> {
 }
 
 async fn check_soon(coverage: &Coverage, now: Timestamp) -> laravel::Result<()> {
-    let waiting = Monitor::query().filter(Monitor::next_check_at.gt(now));
-    let waiting = match coverage {
-        Coverage::Only(ids) => waiting.filter(Monitor::id.is_in(ids.iter().copied().collect::<Vec<Uuid>>())),
-        Coverage::All => waiting,
-    };
-
-    // Held in the order a change to many monitors takes them, or the two could wait for each other...
     db::transaction(async |_| {
-        let ids: Vec<Uuid> = waiting.pluck(Monitor::id).await?;
-        identity::hold_all::<Monitor>(&ids).await?;
+        let ids = waiting(coverage, now).await?;
         update!(Monitor::query().filter(Monitor::id.is_in(&ids) & Monitor::next_check_at.gt(now)) {
             next_check_at: now,
         })
@@ -620,6 +616,19 @@ async fn check_soon(coverage: &Coverage, now: Timestamp) -> laravel::Result<()> 
         Ok(())
     })
     .await
+}
+
+/// The covered monitors that are not due yet, held in the order a change to many monitors takes them.
+async fn waiting(coverage: &Coverage, now: Timestamp) -> laravel::Result<Vec<Uuid>> {
+    let waiting = Monitor::query().filter(Monitor::next_check_at.gt(now));
+    let waiting = match coverage {
+        Coverage::Only(ids) => waiting.filter(Monitor::id.is_in(ids.iter().copied().collect::<Vec<Uuid>>())),
+        Coverage::All => waiting,
+    };
+    let ids: Vec<Uuid> = waiting.pluck(Monitor::id).await?;
+    identity::hold_all::<Monitor>(&ids).await?;
+
+    Ok(ids)
 }
 
 /// When the latest window covering the monitor ended, if that was less than `within` ago. What a window covered is not

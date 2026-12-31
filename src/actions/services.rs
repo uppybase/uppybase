@@ -287,11 +287,7 @@ pub async fn monitor_ids(service: &Service) -> laravel::Result<Vec<Uuid>> {
 
 /// Stops the checks of every monitor in the service.
 pub async fn pause(service: &Service) -> laravel::Result<()> {
-    let ids = monitor_ids(service).await?;
-
-    update!(Monitor::query().filter(Monitor::id.is_in(&ids)) { paused: true }).await?;
-
-    Ok(())
+    monitors::pause(&monitor_ids(service).await?).await
 }
 
 /// Only monitors that were paused are checked right away, so running ones keep their rhythm.

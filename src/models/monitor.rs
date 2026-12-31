@@ -80,6 +80,10 @@ pub struct Monitor {
     #[default]
     #[serde(skip)]
     pub deleting: bool,
+    /// When a configuration that no longer names this monitor switched it off; `None` once anyone or anything else decides
+    /// whether it is off.
+    #[serde(skip)]
+    pub pruned_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -287,12 +291,12 @@ impl Probe {
             return self;
         };
 
-        for header in http.headers.iter_mut().filter(|header| header.value.is_none()) {
-            header.value = stored
-                .headers
-                .iter()
-                .find(|known| known.name.eq_ignore_ascii_case(&header.name))
-                .and_then(|known| known.value.clone());
+        let sent = http.headers.clone();
+        for (index, header) in http.headers.iter_mut().enumerate() {
+            if header.value.is_none() {
+                header.value =
+                    HttpHeader::counterpart(&stored.headers, &sent, index).and_then(|known| known.value.clone());
+            }
         }
 
         match (&mut http.auth, &stored.auth) {
@@ -314,7 +318,7 @@ impl Probe {
 }
 
 /// Whether two addresses have the same scheme, host and port, read the way the check itself reads them.
-fn is_same_server(a: &str, b: &str) -> bool {
+pub fn is_same_server(a: &str, b: &str) -> bool {
     match (Url::parse(a), Url::parse(b)) {
         (Ok(a), Ok(b)) => a.origin() == b.origin(),
         _ => a == b,

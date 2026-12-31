@@ -35,6 +35,10 @@ pub struct NotificationChannel {
     pub key: Option<String>,
     #[serde(skip)]
     pub managed_by: Option<ManagedBy>,
+    /// When a configuration that no longer names this channel switched it off; `None` once anyone or anything else decides
+    /// whether it is off.
+    #[serde(skip)]
+    pub pruned_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

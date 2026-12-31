@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use app::actions::group_holdings::Holdings;
-use app::actions::{monitors, names, offboarding};
+use app::actions::{identity, maintenance, monitors, names, offboarding};
 use app::models::{
     ApiKey, LogEntry, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Tag, User,
 };
@@ -449,6 +449,64 @@ async fn a_group_is_not_deleted_while_its_offboarding_starts(_app: Application) 
         task::try_join!(start, delete)?;
 
         assert!(offboarding::of(&group).await?.is_some());
+
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn a_key_that_something_else_uses_up_meanwhile_is_a_conflict(_app: Application) -> laravel::Result<()> {
+    on_a_database_of_its_own("key_race", async |app| {
+        let token = token().await?;
+        let request = async {
+            a_moment().await;
+            Ok(app
+                .put("/api/v1/monitors/by-key/shop")
+                .token(&token)
+                .json(json!({ "name": "Shop", "probe": { "type": "ping", "host": "example.com" } }))
+                .await)
+        };
+        // One that does not reserve the key, as a configuration does not...
+        let other = db::transaction(async |_| {
+            let monitor = create!(Monitor::factory() { key: "shop" }).await?;
+            someone_waits().await?;
+
+            Ok(monitor)
+        });
+        let (answer, monitor) = task::try_join!(request, other)?;
+
+        answer.assert_status(409).assert_json_path("id", monitor.id);
+
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn finishing_maintenance_takes_the_monitors_before_the_window(_app: Application) -> laravel::Result<()> {
+    on_a_database_of_its_own("maintenance_order", async |_| {
+        let monitor = create!(Monitor::factory() { next_check_at: laravel::now() + 1.hours() }).await?;
+        let window = create!(MaintenanceWindow::factory() {
+            starts_at: laravel::now() - 1.hours(),
+            ends_at: laravel::now() + 1.hours(),
+        })
+        .await?;
+        window.monitors().attach(&monitor).await?;
+
+        let finish = async {
+            a_moment().await;
+            maintenance::finish(window.clone()).await
+        };
+        let change = db::transaction(async |_| {
+            identity::hold::<Monitor>(monitor.id).await?;
+            someone_waits().await?;
+
+            identity::hold::<MaintenanceWindow>(window.id).await
+        });
+        let (finished, ()) = task::try_join!(finish, change)?;
+
+        assert!(!finished.is_unchanged());
 
         Ok(())
     })
