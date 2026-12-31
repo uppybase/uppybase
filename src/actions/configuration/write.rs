@@ -9,8 +9,10 @@ use crate::actions::logs::{self, Event};
 use crate::actions::monitors::{self, Links, MonitorSettings};
 use crate::actions::notification_channels::{self as channels, Wanted};
 use crate::actions::services::{self, Stored};
-use crate::actions::{changes, environments, monitor_selections};
-use crate::models::{Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Service, Tag, TagColor};
+use crate::actions::{changes, environments, monitor_selections, status_pages};
+use crate::models::{
+    Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Service, StatusPage, Tag, TagColor,
+};
 
 /// Writes everything in the plan, which nobody else can change by now.
 pub async fn write(plan: &mut Plan) -> laravel::Result<()> {
@@ -18,6 +20,7 @@ pub async fn write(plan: &mut Plan) -> laravel::Result<()> {
     Box::pin(write_channels(std::mem::take(&mut plan.channels))).await?;
     Box::pin(write_monitors(std::mem::take(&mut plan.monitors))).await?;
     Box::pin(write_services(std::mem::take(&mut plan.services))).await?;
+    Box::pin(write_pages(std::mem::take(&mut plan.pages))).await?;
     Box::pin(clear_up(plan)).await?;
     plan.tell_new_ids();
 
@@ -180,8 +183,57 @@ async fn write_services(steps: Steps<Stored, services::Wanted>) -> laravel::Resu
     Ok(())
 }
 
+async fn write_pages(steps: Steps<status_pages::Stored, status_pages::Wanted>) -> laravel::Result<()> {
+    for (id, wanted) in steps.create {
+        let page = Box::pin(status_pages::add(id, wanted)).await?;
+        logs::record(Event::StatusPageCreated).on(&page).await?;
+    }
+
+    for update in steps.update {
+        let Update {
+            mut stored,
+            wanted,
+            changes,
+            switched,
+        } = update;
+        let mut fields = changes::logged(&changes);
+
+        if !changes.is_empty() {
+            Box::pin(status_pages::write(&mut stored, wanted)).await?;
+        }
+        if let Some(published) = switched {
+            if published != stored.page.published {
+                fields.push("published".to_owned());
+            }
+            status_pages::switch(&mut stored.page, published).await?;
+        }
+        if !fields.is_empty() {
+            logs::record(Event::StatusPageUpdated)
+                .on(&stored.page)
+                .with("fields", fields)
+                .await?;
+        }
+    }
+
+    Ok(())
+}
+
 /// Deals with what the document no longer names. What uses something goes before what it uses.
 async fn clear_up(plan: &Plan) -> laravel::Result<()> {
+    let unpublished = plan.ids(Kind::StatusPage, Action::Unpublish);
+    status_pages::prune(&unpublished).await?;
+
+    for page in StatusPage::find_many(unpublished).await? {
+        logs::record(Event::StatusPageUpdated)
+            .on(&page)
+            .with("fields", ["published"])
+            .await?;
+    }
+    for page in StatusPage::find_many(plan.ids(Kind::StatusPage, Action::Delete)).await? {
+        logs::record(Event::StatusPageDeleted).on(&page).await?;
+        status_pages::delete(page).await?;
+    }
+
     for service in Service::find_many(plan.ids(Kind::Service, Action::Delete)).await? {
         logs::record(Event::ServiceDeleted).on(&service).await?;
         services::delete(service).await?;

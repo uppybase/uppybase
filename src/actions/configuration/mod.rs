@@ -7,6 +7,7 @@ pub mod document;
 pub mod fields;
 pub mod item;
 pub mod monitors;
+pub mod pages;
 pub mod plan;
 pub mod prune;
 pub mod references;

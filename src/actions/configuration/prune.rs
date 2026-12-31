@@ -65,6 +65,23 @@ pub fn plan(planner: &mut Planner<'_>) {
             });
         }
 
+        let subscribers = snapshot.subscribers.get(&record.id);
+        if let Some(count) = subscribers.filter(|_| action == Action::Delete) {
+            let people = match count {
+                1 => "1 subscriber".to_owned(),
+                count => format!("{count} subscribers"),
+            };
+            plan.warnings.push(Warning {
+                code: "subscribers_removed",
+                kind: Some(record.kind),
+                key: record.key.clone(),
+                message: format!(
+                    "Deleting {} also removes its {people}, who have to subscribe again.",
+                    record.name
+                ),
+            });
+        }
+
         plan.entries.push(Entry {
             queued: is_queued && record.kind == Kind::Monitor && action == Action::Delete,
             ..Entry::unnamed(record, action, is_running.then_some("in_progress"))

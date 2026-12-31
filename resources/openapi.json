@@ -8426,6 +8426,10 @@
                             "services": {
                                 "type": "object",
                                 "description": "`group`, `depends_on` and `muted`."
+                            },
+                            "status_pages": {
+                                "type": "object",
+                                "description": "Any field of a status page except `key`, `adopt_id`, `name`, `slug` and `custom_domain`."
                             }
                         }
                     },
@@ -8452,6 +8456,14 @@
                             "$ref": "#/components/schemas/ApplyService"
                         },
                         "description": "The same for services."
+                    },
+                    "status_pages": {
+                        "type": "array",
+                        "maxItems": 5000,
+                        "items": {
+                            "$ref": "#/components/schemas/ApplyStatusPage"
+                        },
+                        "description": "The same for status pages."
                     }
                 }
             },
@@ -8463,7 +8475,7 @@
                         "type": "string",
                         "enum": ["none", "pause", "delete"],
                         "default": "none",
-                        "description": "What to do with records of this `managed_by` that the document no longer names. `pause` pauses monitors and disables channels, and what was switched off this way comes back when the document names it again. What something else still uses stays as it is."
+                        "description": "What to do with records of this `managed_by` that the document no longer names. `pause` pauses monitors, disables channels and takes status pages offline, and what was switched off this way comes back when the document names it again. What something else still uses stays as it is. Deleting a status page also removes its subscribers."
                     },
                     "max_prunes": {
                         "type": "integer",
@@ -8734,6 +8746,122 @@
                 },
                 "additionalProperties": false,
                 "description": "Has no id: the role of the service with the same kind and name is the one that is kept."
+            },
+            "ApplyStatusPage": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["key", "name", "slug"],
+                "description": "What it shows may be in the same document.",
+                "properties": {
+                    "key": {
+                        "$ref": "#/components/schemas/Key"
+                    },
+                    "adopt_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "The id of an existing status page to give this key, for one that has none or another."
+                    },
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                    },
+                    "slug": {
+                        "type": "string",
+                        "maxLength": 63,
+                        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                        "description": "The page's address, `/status/{slug}`. Unique; to swap the addresses of two pages, use two runs."
+                    },
+                    "description": {
+                        "type": ["string", "null"],
+                        "maxLength": 500
+                    },
+                    "monitors": {
+                        "type": "array",
+                        "maxItems": 5000,
+                        "items": {
+                            "$ref": "#/components/schemas/Key"
+                        },
+                        "description": "The monitors to show, in the order the page lists them. None when left out."
+                    },
+                    "services": {
+                        "type": "array",
+                        "maxItems": 200,
+                        "description": "The services to show, in the order the page lists them. None when left out.",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["key"],
+                            "properties": {
+                                "key": {
+                                    "$ref": "#/components/schemas/Key"
+                                },
+                                "public_name": {
+                                    "type": ["string", "null"],
+                                    "maxLength": 64,
+                                    "description": "What visitors read instead of the service's own name. `null` shows its own name."
+                                },
+                                "roles": {
+                                    "type": "array",
+                                    "maxItems": 50,
+                                    "description": "The roles visitors may see. None when left out.",
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "required": ["kind"],
+                                        "properties": {
+                                            "kind": {
+                                                "$ref": "#/components/schemas/RoleKind"
+                                            },
+                                            "name": {
+                                                "type": ["string", "null"],
+                                                "maxLength": 64,
+                                                "description": "The name of the role in the service. Left out, the role that goes by its kind."
+                                            },
+                                            "public_name": {
+                                                "type": ["string", "null"],
+                                                "maxLength": 64,
+                                                "description": "What visitors read instead of the role's own name. `null` shows its own name."
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "custom_domain": {
+                        "type": ["string", "null"],
+                        "maxLength": 253,
+                        "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$",
+                        "description": "A domain name without scheme, path or port. Unique, and not uppybase's own host."
+                    },
+                    "logo_url": {
+                        "type": ["string", "null"],
+                        "format": "uri",
+                        "maxLength": 2048,
+                        "pattern": "^https://",
+                        "description": "The `https://` address of an image to show next to the page's name."
+                    },
+                    "theme": {
+                        "$ref": "#/components/schemas/PageTheme"
+                    },
+                    "footer_text": {
+                        "type": ["string", "null"],
+                        "maxLength": 500
+                    },
+                    "subscriptions_enabled": {
+                        "type": "boolean",
+                        "description": "Whether visitors can subscribe to the page by email. Turning it on needs working mail."
+                    },
+                    "outage_mails_enabled": {
+                        "type": "boolean",
+                        "description": "Whether subscribers also get an email when something on the page is down for five minutes and when everything works again. Otherwise they only get what the team sends."
+                    },
+                    "published": {
+                        "type": "boolean",
+                        "description": "Kept as it is when left out, and `false` for a new page."
+                    }
+                }
             },
             "ApplyChannel": {
                 "type": "object",
@@ -9025,7 +9153,7 @@
                             "properties": {
                                 "code": {
                                     "type": "string",
-                                    "enum": ["still_used", "in_progress", "secrets_not_compared"]
+                                    "enum": ["still_used", "in_progress", "subscribers_removed", "secrets_not_compared"]
                                 },
                                 "kind": {
                                     "$ref": "#/components/schemas/ApplyKind"

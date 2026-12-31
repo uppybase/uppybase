@@ -401,7 +401,7 @@ The API never returns secrets, and keeps the stored ones when a request leaves t
 
 #### Many monitors at once
 
-`POST /api/v1/apply` takes all monitors, services and notification channels that a script keeps in one document, up to 5000, and changes what differs: all of it or nothing. Send the same document to `/api/v1/apply/preview` to see what that would do first, for which a read key is enough.
+`POST /api/v1/apply` takes all monitors, services, status pages and notification channels that a script keeps in one document, up to 5000, and changes what differs: all of it or nothing. Send the same document to `/api/v1/apply/preview` to see what that would do first, for which a read key is enough.
 
 ```bash
 curl https://uptime.example.com/api/v1/apply/preview \
@@ -417,7 +417,7 @@ curl https://uptime.example.com/api/v1/apply/preview \
   }'
 ```
 
-A document is about the records with its `managed_by` and leaves others alone. What it no longer names stays, and is mentioned in the answer; with `"options": {"prune": "pause"}` monitors are paused and channels disabled, and with `"delete"` it is deleted. What a monitor leaves out goes back to the default, except for its secrets and whether it is paused.
+A document is about the records with its `managed_by` and leaves others alone. What it no longer names stays, and is mentioned in the answer; with `"options": {"prune": "pause"}` monitors are paused, channels disabled and status pages taken offline, and with `"delete"` it is deleted. What a monitor leaves out goes back to the default, except for its secrets and whether it is paused.
 
 #### Maintenance around a deploy
 

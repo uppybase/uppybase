@@ -501,7 +501,8 @@ pub async fn switch(service: &mut Service, is_muted: bool) -> laravel::Result<()
     logs::record(event).on(&*service).await
 }
 
-/// The stored role behind each of these. An id decides. Without one, kind and name do; of several roles that share those, the one with the same monitors is meant, and otherwise the first.
+/// The stored role behind each of these. An id decides. Without one, kind and name do; of several roles that share
+/// those, the one with the same monitors is meant, and otherwise the first.
 fn pair(roles: &[RoleSettings], mut existing: Vec<ServiceRole>) -> Vec<Option<ServiceRole>> {
     let mut pairs: Vec<Option<ServiceRole>> = roles.iter().map(|_| None).collect();
     let tests: [fn(&RoleSettings, &ServiceRole) -> bool; 3] = [

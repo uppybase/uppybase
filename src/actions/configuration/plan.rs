@@ -13,13 +13,13 @@ use super::fields::{Problem, Problems};
 use super::item::{Head, Purpose};
 use super::references::{References, Target, Targets};
 use super::snapshot::{Record, Snapshot};
-use super::{channels, monitors, prune, services as service_items};
+use super::{channels, monitors, pages, prune, services as service_items};
 use crate::actions::changes::Change;
 use crate::actions::monitor_changes::Known;
 use crate::actions::monitors::{Links, MonitorSettings};
 use crate::actions::names::{self, Directory};
-use crate::actions::{notification_channels, services};
-use crate::models::{Monitor, NotificationChannel, RoleKind, ServiceRole};
+use crate::actions::{notification_channels, services, status_pages};
+use crate::models::{Monitor, NotificationChannel, RoleKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -113,6 +113,7 @@ pub struct Plan {
     pub channels: Steps<NotificationChannel, notification_channels::Wanted>,
     pub monitors: Steps<Monitor, (MonitorSettings, Links)>,
     pub services: Steps<services::Stored, services::Wanted>,
+    pub pages: Steps<status_pages::Stored, status_pages::Wanted>,
     unchanged: usize,
 }
 
@@ -136,6 +137,12 @@ impl<M, W> Default for Steps<M, W> {
             create: Vec::new(),
             update: Vec::new(),
         }
+    }
+}
+
+impl<M, W> Steps<M, W> {
+    pub fn is_empty(&self) -> bool {
+        self.create.is_empty() && self.update.is_empty()
     }
 }
 
@@ -215,6 +222,8 @@ pub struct Planner<'a> {
     pub references: References,
     /// The roles of every service as they will be, by the id of the service.
     pub roles: HashMap<Uuid, Vec<Role>>,
+    /// The kind and name of each of them.
+    pub roles_by_id: HashMap<Uuid, (RoleKind, String)>,
     /// What the items use, by the id of what each is about.
     pub uses: Vec<(Uuid, Uuid)>,
     pub plan: Plan,
@@ -285,6 +294,7 @@ impl Plan {
             targets,
             references,
             roles: roles(&snapshot),
+            roles_by_id: HashMap::new(),
             uses: Vec::new(),
             plan: Self::default(),
         };
@@ -292,6 +302,8 @@ impl Plan {
         channels::plan(&mut planner)?;
         monitors::plan(&mut planner)?;
         service_items::plan(&mut planner);
+        planner.know_roles();
+        pages::plan(&mut planner);
         prune::plan(&mut planner);
 
         let Planner {
@@ -386,13 +398,15 @@ impl Plan {
 
 /// The roles that services have now.
 fn roles(snapshot: &Snapshot) -> HashMap<Uuid, Vec<Role>> {
-    let role = |role: &ServiceRole| (role.id, role.kind, role.name.clone());
+    let mut roles: HashMap<Uuid, Vec<Role>> = HashMap::new();
 
-    snapshot
-        .services
-        .iter()
-        .map(|(id, stored)| (*id, stored.roles.iter().map(role).collect()))
-        .collect()
+    for (id, stored) in &snapshot.services {
+        let own = stored.roles.iter();
+
+        roles.insert(*id, own.map(|role| (role.id, role.kind, role.name.clone())).collect());
+    }
+
+    roles
 }
 
 impl Planner<'_> {
@@ -406,6 +420,12 @@ impl Planner<'_> {
             .or_else(label)
             .cloned()
             .unwrap_or_else(|| id.to_string())
+    }
+
+    fn know_roles(&mut self) {
+        let roles = self.roles.values().flatten();
+
+        self.roles_by_id = roles.map(|(id, kind, name)| (*id, (*kind, name.clone()))).collect();
     }
 
     /// Puts what becomes of an item in the plan.

@@ -15,8 +15,9 @@ use super::snapshot::Snapshot;
 use super::write;
 use super::{Answer, Refusal};
 use crate::actions::logs::{self, Event};
-use crate::actions::{identity, names};
-use crate::models::{ManagedBy, Monitor, NotificationChannel, Service};
+use crate::actions::{identity, names, status_pages};
+use crate::jobs::ForgetStatusPages;
+use crate::models::{ManagedBy, Monitor, NotificationChannel, Service, StatusPage};
 
 /// How long to wait for someone else who applies the same configuration.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -39,6 +40,13 @@ pub async fn preview(sent: &[u8], may_compare_secrets: bool) -> laravel::Result<
 pub async fn apply(sent: &[u8]) -> laravel::Result<Answer> {
     let document = read(sent, Purpose::Apply).await?;
     let applied = db::transaction_with_attempts(2, async |_| Box::pin(carry_out(&document)).await).await;
+
+    if applied
+        .as_ref()
+        .is_ok_and(|answer| answer.changed && shows_to_visitors(&document))
+    {
+        status_pages::forget_everything().await?;
+    }
 
     applied.map_err(|error| {
         if db::is_unique_violation(&error) {
@@ -115,6 +123,10 @@ async fn carry_out(document: &Document) -> laravel::Result<Answer> {
 
     Box::pin(write::write(&mut plan)).await?;
 
+    if shows_to_visitors(document) {
+        ForgetStatusPages.dispatch().await?;
+    }
+
     let summary = plan.summary();
     logs::record(Event::ConfigurationApplied)
         .with("tool", &document.managed_by.tool)
@@ -126,6 +138,11 @@ async fn carry_out(document: &Document) -> laravel::Result<Answer> {
         .await?;
 
     Ok(Answer::new(plan, fingerprint, true))
+}
+
+/// Whether visitors may read something else on a status page once this is done.
+fn shows_to_visitors(document: &Document) -> bool {
+    document.manages(Kind::StatusPage) || document.manages(Kind::MaintenanceWindow)
 }
 
 /// Only one at a time applies a configuration, until this transaction ends.
@@ -194,6 +211,13 @@ impl Held {
             .map(|update| update.stored.service.id)
             .collect();
         is_new |= self.hold::<Service>(services, deleted(Kind::Service)).await?;
+        let pages = plan.pages.update.iter().map(|update| update.stored.page.id).collect();
+        is_new |= self
+            .hold::<StatusPage>(
+                ids(pages, Kind::StatusPage, Action::Unpublish),
+                deleted(Kind::StatusPage),
+            )
+            .await?;
         is_new |= self
             .hold::<NotificationChannel>(
                 ids(channels, Kind::NotificationChannel, Action::Disable),
@@ -202,8 +226,7 @@ impl Held {
             .await?;
 
         // Names come after the rows that will go by them...
-        let takes_names =
-            !plan.labels.is_empty() || !plan.services.create.is_empty() || !plan.services.update.is_empty();
+        let takes_names = !plan.labels.is_empty() || !plan.services.is_empty() || !plan.pages.is_empty();
         if takes_names && !self.has_names {
             names::lock().await?;
             self.has_names = true;

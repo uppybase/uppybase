@@ -7,9 +7,9 @@ use laravel::str::Uuid;
 
 use super::document::{Document, Kind, Prune};
 use crate::actions::monitor_changes::{Known, Stored};
-use crate::actions::{group_holdings, services};
+use crate::actions::{group_holdings, mail_settings, services, status_pages};
 use crate::models::{
-    MaintenanceWindow, ManagedBy, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Tag,
+    MaintenanceWindow, ManagedBy, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, RoleKind, Tag,
 };
 
 pub struct Snapshot {
@@ -20,6 +20,14 @@ pub struct Snapshot {
     pub monitors: HashMap<Uuid, Stored>,
     /// All services, when the document has something to say about them or what shows them.
     pub services: HashMap<Uuid, services::Stored>,
+    /// The kind and name of every role of those.
+    pub roles: HashMap<Uuid, (RoleKind, String)>,
+    /// All status pages, when the document has any.
+    pub pages: HashMap<Uuid, status_pages::Stored>,
+    /// Whether mail can be sent. Only looked up for status pages.
+    pub has_mail: bool,
+    /// How many people get mail from each page that may be deleted.
+    pub subscribers: HashMap<Uuid, i64>,
     /// Only read when something may be cleared up.
     pub uses: Uses,
 }
@@ -78,6 +86,19 @@ impl Snapshot {
             true => Box::pin(services::Stored::all()).await?,
             false => HashMap::new(),
         };
+        let roles = services.values().flat_map(|stored| &stored.roles);
+        let roles = roles.map(|role| (role.id, (role.kind, role.name.clone()))).collect();
+        let (pages, has_mail) = match document.manages(Kind::StatusPage) {
+            true => (
+                Box::pin(status_pages::Stored::all()).await?,
+                mail_settings::is_configured().await?,
+            ),
+            false => Default::default(),
+        };
+        let subscribers = match document.manages(Kind::StatusPage) && document.options.prune == Prune::Delete {
+            true => subscribers().await?,
+            false => HashMap::new(),
+        };
         let uses = match document.options.prune {
             Prune::None => Uses::default(),
             _ => Box::pin(Uses::load(&windows)).await?,
@@ -89,6 +110,10 @@ impl Snapshot {
             channels: channels.into_iter().map(|channel| (channel.id, channel)).collect(),
             monitors,
             services,
+            roles,
+            pages,
+            has_mail,
+            subscribers,
             uses,
         })
     }
@@ -96,6 +121,16 @@ impl Snapshot {
     pub fn records(&self, kind: Kind) -> &[Record] {
         self.records.get(&kind).map_or(&[], Vec::as_slice)
     }
+}
+
+async fn subscribers() -> laravel::Result<HashMap<Uuid, i64>> {
+    let counts: Vec<(Uuid, i64)> = db::query!(
+        "SELECT status_page_id, count(*) FROM page_subscribers WHERE confirmed_at IS NOT NULL GROUP BY status_page_id"
+    )
+    .select_as()
+    .await?;
+
+    Ok(counts.into_iter().collect())
 }
 
 async fn labels() -> laravel::Result<Known> {

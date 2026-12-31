@@ -237,17 +237,3 @@ impl<T: Subject> Saved<T> {
         }
     }
 }
-
-/// The names of the fields in which two versions of a record differ. Never their values: some of those are secret.
-macro_rules! differing {
-    ($before:expr, $after:expr, [$($field:ident),+ $(,)?]) => {{
-        let mut fields: Vec<String> = Vec::new();
-        $(if $before.$field != $after.$field {
-            fields.push(stringify!($field).trim_end_matches("_id").to_owned());
-        })+
-
-        fields
-    }};
-}
-
-pub(crate) use differing;
