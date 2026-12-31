@@ -208,6 +208,8 @@ async fn what_is_exported_changes_nothing_when_it_is_sent_back(app: Application)
         &json!({ "key": "plain-ntfy", "name": "ntfy", "kind": "ntfy", "topic": "plain" })
     );
 
+    assert_eq!(item(&exported, "status_pages", "public"), &pages()[0]);
+
     // Nothing secret is, but it is told...
     let text = exported.to_string();
     for secret in ["a-secret", "123:abc", "tk_secret", "ann:secret", "uuuuuu", "another"] {

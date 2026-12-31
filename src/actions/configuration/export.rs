@@ -413,9 +413,8 @@ impl<'a> Exporter<'a> {
         if page.outage_mails_enabled {
             item.insert("outage_mails_enabled".to_owned(), json!(true));
         }
-        if !page.published {
-            item.insert("published".to_owned(), json!(false));
-        }
+        // A new page is offline, so a document that says nothing would put a page that is made again offline...
+        item.insert("published".to_owned(), json!(page.published));
 
         let monitors: Vec<String> = stored
             .monitor_ids
