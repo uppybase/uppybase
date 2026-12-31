@@ -337,6 +337,46 @@ async fn an_export_says_what_a_document_cannot(app: Application) -> laravel::Res
 }
 
 #[laravel::test]
+async fn a_role_that_lost_a_monitor_is_exported_with_what_it_can_still_ask(app: Application) -> laravel::Result<()> {
+    let client = Client::new(&app).await?;
+    let mut all = everything();
+    all["services"][0]["roles"][3]["min_up"] = json!(2);
+    client.apply(&all).await;
+    Monitor::query().filter(Monitor::key.eq("m5")).delete().await?;
+
+    let exported = export(&client, OURS).await;
+    assert!(notes(&exported).contains(&("incomplete", "shop")));
+    assert_eq!(item(&exported, "services", "shop")["roles"][3]["min_up"], 1);
+    client.settle(&exported["document"]).await;
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_monitor_that_is_left_out_is_not_referred_to_by_a_key_it_does_not_have(
+    app: Application,
+) -> laravel::Result<()> {
+    let client = Client::new(&app).await?;
+    client.apply(&everything()).await;
+    let nobody = None::<ManagedBy>;
+    let none = None::<String>;
+    update!(Monitor::query().filter(Monitor::key.eq("m6")) {
+        key: none.clone(),
+        managed_by: nobody.clone(),
+        paused: true,
+        pruned_at: laravel::now(),
+    })
+    .await?;
+    update!(Service::query().filter(Service::key.eq("hosting")) { key: none, managed_by: nobody }).await?;
+
+    let exported = export(&client, UNMANAGED).await;
+    assert!(notes(&exported).contains(&("no_key", "hosting")));
+    assert_eq!(item(&exported, "services", "hosting")["roles"], json!([]));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn an_export_is_about_what_was_asked(app: Application) -> laravel::Result<()> {
     let client = Client::new(&app).await?;
     client.apply(&everything()).await;

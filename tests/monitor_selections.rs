@@ -1,4 +1,5 @@
 use app::actions::logs::Event;
+use app::actions::monitor_selections;
 use app::jobs::DeleteMonitors;
 use app::models::{
     ApiAccess, ApiKey, CronSchedule, LogEntry, ManagedBy, Monitor, MonitorEnvironment, MonitorGroup, MonitorStatus,
@@ -99,6 +100,33 @@ async fn a_tag_is_added_to_selected_monitors_next_to_their_own(app: Application)
 
     assert_eq!(tag_names(&first).await?, ["Critical", "legacy"]);
     assert_eq!(tag_names(&second).await?, ["Critical"]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_monitor_with_as_many_tags_as_fit_gets_no_more(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let full = Monitor::factory().create().await?;
+    let other = Monitor::factory().create().await?;
+    for number in 0..20 {
+        let tag = create!(Tag::factory() { name: format!("tag-{number}") }).await?;
+        full.tags().attach(&tag).await?;
+    }
+
+    let selection = json!({ "monitor_ids": [full.id, other.id] });
+    send(
+        &app,
+        &admin,
+        "post",
+        "tags",
+        &json!({ "selection": selection, "tag": { "name": "one-more" } }),
+    )
+    .await
+    .assert_redirect_to("/");
+
+    assert_eq!(tag_names(&full).await?.len(), 20);
+    assert_eq!(tag_names(&other).await?, ["one-more"]);
 
     Ok(())
 }
@@ -556,6 +584,23 @@ async fn a_large_delete_pauses_at_once_and_deletes_in_the_background(app: Applic
 
     let left = Monitor::query().get().await?;
     assert_eq!(left.iter().map(|monitor| monitor.id).collect::<Vec<_>>(), [survivor.id]);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_deletion_that_was_lost_is_queued_again(app: Application) -> laravel::Result<()> {
+    app.freeze_time();
+    let queue = queue::fake();
+    let monitors = Monitor::factory().count(11).create().await?;
+    monitor_selections::delete(&monitors).await?;
+
+    monitor_selections::delete_forgotten().await?;
+    queue.assert_pushed_times::<DeleteMonitors>(1);
+
+    app.travel(61.minutes());
+    monitor_selections::delete_forgotten().await?;
+    queue.assert_pushed_times::<DeleteMonitors>(2);
 
     Ok(())
 }

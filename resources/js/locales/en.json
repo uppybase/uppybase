@@ -624,7 +624,8 @@
                     "scheduled": "Their job runs on a schedule, so they have no interval",
                     "timeout": "Their timeout is not shorter than this interval",
                     "too_long": "Only push monitors can wait longer than 24 hours",
-                    "all_channels": "They alert every channel, so there is no selection to change"
+                    "all_channels": "They alert every channel, so there is no selection to change",
+                    "too_many_tags": "They have 20 tags already"
                 },
                 "more": "and {count} more",
                 "close": "Close"

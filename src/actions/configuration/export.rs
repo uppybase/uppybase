@@ -127,8 +127,6 @@ impl<'a> Exporter<'a> {
             let mut exported = Vec::with_capacity(own.len());
             for record in own {
                 let key = record.key.clone().unwrap_or_else(|| new_key(record, &mut taken));
-                exporter.keys.insert(record.id, key.clone());
-
                 // It is no longer in the configuration, and naming it would switch it on again...
                 if record.is_off && record.was_pruned {
                     exporter.note(
@@ -139,6 +137,7 @@ impl<'a> Exporter<'a> {
                     );
                     continue;
                 }
+                exporter.keys.insert(record.id, key.clone());
                 exported.push((record, key));
             }
             exporter.exported.insert(kind, exported);
@@ -340,8 +339,8 @@ impl<'a> Exporter<'a> {
             }
             members.sort();
 
-            if role.members.is_empty() {
-                let message = format!("The role {} has no monitors, so it is left out.", role.name);
+            if members.is_empty() {
+                let message = format!("The role {} has no monitors to name, so it is left out.", role.name);
                 self.note(Kind::Service, key, "incomplete", message);
                 continue;
             }
@@ -357,8 +356,16 @@ impl<'a> Exporter<'a> {
             if role.requirement != role.kind.default_requirement(members.len()) {
                 said.insert("requirement".to_owned(), json!(role.requirement));
             }
-            if role.min_up.is_some() {
-                said.insert("min_up".to_owned(), json!(role.min_up));
+            if let Some(min_up) = role.min_up {
+                let most = i32::try_from(members.len()).unwrap_or(i32::MAX);
+                if min_up > most {
+                    let message = format!(
+                        "The role {} needs {min_up} monitors to be up and names {most}, so {most} is what it says here.",
+                        role.name
+                    );
+                    self.note(Kind::Service, key, "incomplete", message);
+                }
+                said.insert("min_up".to_owned(), json!(min_up.min(most)));
             }
             if role.external {
                 said.insert("external".to_owned(), json!(true));

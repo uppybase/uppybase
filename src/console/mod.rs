@@ -8,8 +8,8 @@ use laravel::prelude::*;
 use laravel::schedule::{self, Schedule};
 
 use crate::actions::{
-    api_keys, backups as backup_actions, installation as installation_actions, mail_log, monitors, page_mails,
-    page_outages, retention,
+    api_keys, backups as backup_actions, installation as installation_actions, mail_log, monitor_selections, monitors,
+    page_mails, page_outages, retention,
 };
 use crate::automations::limits;
 
@@ -67,6 +67,13 @@ fn schedule(schedule: &mut Schedule) {
         .call(mail_log::close_lost)
         .name("close-lost-mail")
         .every_minute()
+        .on_one_runner()
+        .without_overlapping_for(10.minutes());
+
+    schedule
+        .call(monitor_selections::delete_forgotten)
+        .name("delete-forgotten-monitors")
+        .hourly()
         .on_one_runner()
         .without_overlapping_for(10.minutes());
 
