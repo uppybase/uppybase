@@ -16,7 +16,7 @@ use super::write;
 use super::{Answer, Refusal};
 use crate::actions::logs::{self, Event};
 use crate::actions::{identity, names};
-use crate::models::{ManagedBy, Monitor, NotificationChannel};
+use crate::models::{ManagedBy, Monitor, NotificationChannel, Service};
 
 /// How long to wait for someone else who applies the same configuration.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -187,6 +187,13 @@ impl Held {
         let mut is_new = self
             .hold::<Monitor>(ids(monitors, Kind::Monitor, Action::Pause), deleted(Kind::Monitor))
             .await?;
+        let services: Vec<Uuid> = plan
+            .services
+            .update
+            .iter()
+            .map(|update| update.stored.service.id)
+            .collect();
+        is_new |= self.hold::<Service>(services, deleted(Kind::Service)).await?;
         is_new |= self
             .hold::<NotificationChannel>(
                 ids(channels, Kind::NotificationChannel, Action::Disable),
@@ -195,7 +202,9 @@ impl Held {
             .await?;
 
         // Names come after the rows that will go by them...
-        if !plan.labels.is_empty() && !self.has_names {
+        let takes_names =
+            !plan.labels.is_empty() || !plan.services.create.is_empty() || !plan.services.update.is_empty();
+        if takes_names && !self.has_names {
             names::lock().await?;
             self.has_names = true;
             is_new = true;

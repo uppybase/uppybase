@@ -51,8 +51,13 @@ impl Head {
     }
 
     pub fn problem(&self, field: &str, code: Option<&'static str>, message: impl Into<String>) -> Problem {
+        self.problem_at(&format!("{}.{field}", self.path), code, message)
+    }
+
+    /// The same for something deeper in the item.
+    pub fn problem_at(&self, path: &str, code: Option<&'static str>, message: impl Into<String>) -> Problem {
         Problem {
-            path: format!("{}.{field}", self.path),
+            path: path.to_owned(),
             kind: Some(self.kind.name()),
             key: Some(self.key.clone()),
             code,

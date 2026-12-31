@@ -10,6 +10,7 @@ use super::channels::ChannelItem;
 use super::fields::{self as about, Fields, Place, Problems};
 use super::item::{Head, Item};
 use super::monitors::MonitorItem;
+use super::services::ServiceItem;
 use crate::actions::identity;
 use crate::models::ManagedBy;
 
@@ -73,6 +74,7 @@ pub struct Document {
     pub kinds: Vec<Kind>,
     pub channels: Vec<ChannelItem>,
     pub monitors: Vec<MonitorItem>,
+    pub services: Vec<ServiceItem>,
 }
 
 pub struct Options {
@@ -166,7 +168,7 @@ impl Document {
             defaults: defaults.as_ref(),
             problems,
         };
-        let (channels, monitors) = (lists.read(), lists.read());
+        let (channels, monitors, services) = (lists.read(), lists.read(), lists.read());
 
         Ok(Self {
             managed_by: managed_by.ok_or(Unreadable::Invalid)?,
@@ -174,6 +176,7 @@ impl Document {
             kinds,
             channels,
             monitors,
+            services,
         })
     }
 
@@ -190,12 +193,13 @@ impl Document {
         match kind {
             Kind::NotificationChannel => all(&self.channels),
             Kind::Monitor => all(&self.monitors),
+            Kind::Service => all(&self.services),
             _ => Vec::new(),
         }
     }
 }
 
-const KNOWN: &[Kind] = &[Kind::NotificationChannel, Kind::Monitor];
+const KNOWN: &[Kind] = &[Kind::NotificationChannel, Kind::Monitor, Kind::Service];
 
 const NOT_YET: &str = "This version of uppybase cannot apply these yet.";
 

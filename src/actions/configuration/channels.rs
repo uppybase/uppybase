@@ -536,7 +536,7 @@ fn plan_one(
         }
     };
 
-    let name_of = |id| planner.references.name(id);
+    let name_of = |id| planner.name(id);
     let changes = match stored {
         Some(stored) => notification_channels::compare(stored, &wanted, &name_of),
         None => describe(&wanted, &name_of),

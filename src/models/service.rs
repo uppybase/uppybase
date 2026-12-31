@@ -61,25 +61,6 @@ pub struct ServiceRole {
     pub members: HasMany<ServiceRoleMember>,
 }
 
-impl ServiceRole {
-    /// Whether the role is described the same, whoever plays it.
-    pub fn reads_like(&self, other: &ServiceRole) -> bool {
-        let description = |role: &ServiceRole| {
-            (
-                role.kind,
-                role.name.clone(),
-                role.impact,
-                role.requirement,
-                role.min_up,
-                role.external,
-                role.position,
-            )
-        };
-
-        description(self) == description(other)
-    }
-}
-
 #[model]
 pub struct ServiceRoleMember {
     pub id: Uuid,

@@ -8,14 +8,16 @@ use super::plan::{Action, Labels, Plan, Steps, Update};
 use crate::actions::logs::{self, Event};
 use crate::actions::monitors::{self, Links, MonitorSettings};
 use crate::actions::notification_channels::{self as channels, Wanted};
+use crate::actions::services::{self, Stored};
 use crate::actions::{changes, environments, monitor_selections};
-use crate::models::{Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Tag, TagColor};
+use crate::models::{Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Service, Tag, TagColor};
 
 /// Writes everything in the plan, which nobody else can change by now.
 pub async fn write(plan: &mut Plan) -> laravel::Result<()> {
     make_labels(&plan.labels).await?;
     Box::pin(write_channels(std::mem::take(&mut plan.channels))).await?;
     Box::pin(write_monitors(std::mem::take(&mut plan.monitors))).await?;
+    Box::pin(write_services(std::mem::take(&mut plan.services))).await?;
     Box::pin(clear_up(plan)).await?;
     plan.tell_new_ids();
 
@@ -141,8 +143,50 @@ async fn write_monitors(steps: Steps<Monitor, (MonitorSettings, Links)>) -> lara
     Ok(())
 }
 
+/// A service can depend on one that comes later in the document, so new ones are tied to others once all exist.
+async fn write_services(steps: Steps<Stored, services::Wanted>) -> laravel::Result<()> {
+    let mut needs = Vec::new();
+
+    for (id, wanted) in steps.create {
+        needs.push((id, wanted.needs.clone()));
+        let service = Box::pin(services::add(id, wanted)).await?;
+        logs::record(Event::ServiceCreated).on(&service).await?;
+    }
+
+    for update in steps.update {
+        let Update {
+            mut stored,
+            wanted,
+            changes,
+            switched,
+        } = update;
+
+        if !changes.is_empty() {
+            Box::pin(services::write(&mut stored, wanted)).await?;
+            logs::record(Event::ServiceUpdated)
+                .on(&stored.service)
+                .with("fields", changes::logged(&changes))
+                .await?;
+        }
+        if let Some(muted) = switched {
+            services::switch(&mut stored.service, muted).await?;
+        }
+    }
+
+    for (id, needs) in needs {
+        services::connect(id, &needs).await?;
+    }
+
+    Ok(())
+}
+
 /// Deals with what the document no longer names. What uses something goes before what it uses.
 async fn clear_up(plan: &Plan) -> laravel::Result<()> {
+    for service in Service::find_many(plan.ids(Kind::Service, Action::Delete)).await? {
+        logs::record(Event::ServiceDeleted).on(&service).await?;
+        services::delete(service).await?;
+    }
+
     let paused = plan.ids(Kind::Monitor, Action::Pause);
     let deleted = Monitor::find_many(plan.ids(Kind::Monitor, Action::Delete)).await?;
 

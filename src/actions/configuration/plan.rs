@@ -1,5 +1,7 @@
 //! What has to happen to make an installation as a document says. Working that out changes nothing.
 
+use std::collections::HashMap;
+
 use hmac::{Hmac, KeyInit, Mac};
 use laravel::str::{Uuid, uuid7};
 use serde::Serialize;
@@ -11,13 +13,13 @@ use super::fields::{Problem, Problems};
 use super::item::{Head, Purpose};
 use super::references::{References, Target, Targets};
 use super::snapshot::{Record, Snapshot};
-use super::{channels, monitors, prune};
+use super::{channels, monitors, prune, services as service_items};
 use crate::actions::changes::Change;
 use crate::actions::monitor_changes::Known;
 use crate::actions::monitors::{Links, MonitorSettings};
 use crate::actions::names::{self, Directory};
-use crate::actions::notification_channels;
-use crate::models::{Monitor, NotificationChannel};
+use crate::actions::{notification_channels, services};
+use crate::models::{Monitor, NotificationChannel, RoleKind, ServiceRole};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -110,6 +112,7 @@ pub struct Plan {
     pub labels: Labels,
     pub channels: Steps<NotificationChannel, notification_channels::Wanted>,
     pub monitors: Steps<Monitor, (MonitorSettings, Links)>,
+    pub services: Steps<services::Stored, services::Wanted>,
     unchanged: usize,
 }
 
@@ -147,6 +150,12 @@ pub struct Labels {
 impl Labels {
     pub fn is_empty(&self) -> bool {
         self.tags.is_empty() && self.groups.is_empty() && self.environments.is_empty()
+    }
+
+    fn name(&self, id: Uuid) -> Option<&String> {
+        let mut new = self.tags.iter().chain(&self.groups).chain(&self.environments);
+
+        new.find(|(new, _)| *new == id).map(|(_, name)| name)
     }
 
     /// The id of what goes by this name now or once this plan is carried out.
@@ -190,6 +199,9 @@ impl Labels {
     }
 }
 
+/// The id, kind and name of a role.
+pub type Role = (Uuid, RoleKind, String);
+
 /// Works out a plan, kind by kind.
 pub struct Planner<'a> {
     pub document: &'a Document,
@@ -201,6 +213,8 @@ pub struct Planner<'a> {
     pub conflicts: Vec<Problem>,
     pub targets: Targets,
     pub references: References,
+    /// The roles of every service as they will be, by the id of the service.
+    pub roles: HashMap<Uuid, Vec<Role>>,
     /// What the items use, by the id of what each is about.
     pub uses: Vec<(Uuid, Uuid)>,
     pub plan: Plan,
@@ -270,12 +284,14 @@ impl Plan {
             conflicts,
             targets,
             references,
+            roles: roles(&snapshot),
             uses: Vec::new(),
             plan: Self::default(),
         };
 
         channels::plan(&mut planner)?;
         monitors::plan(&mut planner)?;
+        service_items::plan(&mut planner);
         prune::plan(&mut planner);
 
         let Planner {
@@ -368,7 +384,30 @@ impl Plan {
     }
 }
 
+/// The roles that services have now.
+fn roles(snapshot: &Snapshot) -> HashMap<Uuid, Vec<Role>> {
+    let role = |role: &ServiceRole| (role.id, role.kind, role.name.clone());
+
+    snapshot
+        .services
+        .iter()
+        .map(|(id, stored)| (*id, stored.roles.iter().map(role).collect()))
+        .collect()
+}
+
 impl Planner<'_> {
+    /// What a document calls something: a record by its key and a label by its name. A record without a key goes by its
+    /// id.
+    pub fn name(&self, id: Uuid) -> String {
+        let label = || self.plan.labels.name(id).or_else(|| self.snapshot.known.label(id));
+
+        self.references
+            .key(id)
+            .or_else(label)
+            .cloned()
+            .unwrap_or_else(|| id.to_string())
+    }
+
     /// Puts what becomes of an item in the plan.
     pub fn settle<M: Clone, W>(&mut self, steps: fn(&mut Plan) -> &mut Steps<M, W>, comparison: Comparison<'_, M, W>) {
         let Comparison {

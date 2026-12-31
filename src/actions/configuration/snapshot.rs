@@ -6,8 +6,8 @@ use laravel::db::{self, col};
 use laravel::str::Uuid;
 
 use super::document::{Document, Kind, Prune};
-use crate::actions::group_holdings;
 use crate::actions::monitor_changes::{Known, Stored};
+use crate::actions::{group_holdings, services};
 use crate::models::{
     MaintenanceWindow, ManagedBy, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Tag,
 };
@@ -18,6 +18,8 @@ pub struct Snapshot {
     pub channels: HashMap<Uuid, NotificationChannel>,
     /// The monitors the document names and those of its scope.
     pub monitors: HashMap<Uuid, Stored>,
+    /// All services, when the document has something to say about them or what shows them.
+    pub services: HashMap<Uuid, services::Stored>,
     /// Only read when something may be cleared up.
     pub uses: Uses,
 }
@@ -72,6 +74,10 @@ impl Snapshot {
             Kind::MaintenanceWindow,
             windows.iter().map(window_record).collect::<Vec<Record>>(),
         );
+        let services = match document.kinds.iter().any(|kind| *kind >= Kind::Service) {
+            true => Box::pin(services::Stored::all()).await?,
+            false => HashMap::new(),
+        };
         let uses = match document.options.prune {
             Prune::None => Uses::default(),
             _ => Box::pin(Uses::load(&windows)).await?,
@@ -82,6 +88,7 @@ impl Snapshot {
             known: Box::pin(labels()).await?,
             channels: channels.into_iter().map(|channel| (channel.id, channel)).collect(),
             monitors,
+            services,
             uses,
         })
     }

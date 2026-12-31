@@ -8422,6 +8422,10 @@
                             "monitors": {
                                 "type": "object",
                                 "description": "Any field of a monitor except `key`, `adopt_id`, `name` and `probe`."
+                            },
+                            "services": {
+                                "type": "object",
+                                "description": "`group`, `depends_on` and `muted`."
                             }
                         }
                     },
@@ -8440,6 +8444,14 @@
                             "$ref": "#/components/schemas/ApplyMonitor"
                         },
                         "description": "Every monitor this configuration keeps. Without this field its monitors are left alone; an empty list says that there are none."
+                    },
+                    "services": {
+                        "type": "array",
+                        "maxItems": 5000,
+                        "items": {
+                            "$ref": "#/components/schemas/ApplyService"
+                        },
+                        "description": "The same for services."
                     }
                 }
             },
@@ -8590,6 +8602,138 @@
                         "description": "Kept as it is when left out."
                     }
                 }
+            },
+            "ApplyService": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["key", "name", "roles"],
+                "description": "The monitors and services it names may be in the same document, also further on.",
+                "properties": {
+                    "key": {
+                        "$ref": "#/components/schemas/Key"
+                    },
+                    "adopt_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "The id of an existing service to give this key, for one that has none or another."
+                    },
+                    "name": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "Unique, regardless of case. To swap the names of two services, use two runs."
+                    },
+                    "group": {
+                        "type": ["string", "null"],
+                        "maxLength": 64,
+                        "description": "Made when it does not exist yet."
+                    },
+                    "roles": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "items": {
+                            "$ref": "#/components/schemas/ApplyServiceRole"
+                        }
+                    },
+                    "depends_on": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "description": "The services this one needs. None when left out. Services that need each other in a circle are refused.",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["key"],
+                            "properties": {
+                                "key": {
+                                    "$ref": "#/components/schemas/Key"
+                                },
+                                "impact": {
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/RoleImpact"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ],
+                                    "description": "`critical` when left out."
+                                }
+                            }
+                        }
+                    },
+                    "muted": {
+                        "type": "boolean",
+                        "description": "Kept as it is when left out."
+                    }
+                }
+            },
+            "ApplyServiceRole": {
+                "type": "object",
+                "required": ["kind", "monitors"],
+                "properties": {
+                    "kind": {
+                        "$ref": "#/components/schemas/RoleKind"
+                    },
+                    "name": {
+                        "type": ["string", "null"],
+                        "maxLength": 64,
+                        "description": "Left out, the role goes by its kind."
+                    },
+                    "impact": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/RoleImpact"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Left out, the default of the kind: `supporting` for cache, queue, workers and storage, `critical` for the rest."
+                    },
+                    "requirement": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/RoleRequirement"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Left out, the default of the kind."
+                    },
+                    "min_up": {
+                        "type": ["integer", "null"],
+                        "minimum": 1,
+                        "description": "Required when `requirement` is `custom`: between 1 and the number of monitors."
+                    },
+                    "external": {
+                        "type": "boolean",
+                        "default": false
+                    },
+                    "monitors": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 200,
+                        "description": "The monitors that play the role, by key. A monitor sits in at most one service, but may play several roles in it.",
+                        "items": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "required": ["key"],
+                            "properties": {
+                                "key": {
+                                    "$ref": "#/components/schemas/Key"
+                                },
+                                "primary": {
+                                    "type": "boolean",
+                                    "default": false,
+                                    "description": "At most one per role."
+                                }
+                            }
+                        }
+                    }
+                },
+                "additionalProperties": false,
+                "description": "Has no id: the role of the service with the same kind and name is the one that is kept."
             },
             "ApplyChannel": {
                 "type": "object",

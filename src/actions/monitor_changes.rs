@@ -109,7 +109,12 @@ impl Known {
     }
 
     fn name(&self, id: Uuid) -> String {
-        self.names.get(&id).cloned().unwrap_or_else(|| id.to_string())
+        self.label(id).cloned().unwrap_or_else(|| id.to_string())
+    }
+
+    /// The name of a tag, group or environment.
+    pub fn label(&self, id: Uuid) -> Option<&String> {
+        self.names.get(&id)
     }
 
     pub fn channel(&self, id: Uuid) -> String {

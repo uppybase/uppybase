@@ -26,7 +26,7 @@ A tool that keeps many monitors had to send a request for each, and to work out 
 - A document that is applied holds the rows it changes until all of them are written. Checks of those monitors wait for that; others go on.
 - Deleting a monitor takes its results along, and nobody can wait for that when there are many: five hundred with a month of checks every five minutes, over four million rows, took 17 seconds in the request. So more than ten are only let go. They are paused, lose their key and `managed_by`, and are taken out of services, status pages and maintenance, all in the transaction; the worker deletes them after it. The answer calls them `queued`. The next run does not see them, and a key that comes back makes a new monitor. If the worker fails they are left as paused monitors that nothing keeps, and the log says so.
 - A key that is taken by someone else during a run undoes the run with a `409`. Reserving thousands of keys first would take a lock for each.
-- Services, status pages and maintenance windows are refused until they are built, so a document never seems to do what it does not.
+- Status pages and maintenance windows are refused until they are built, so a document never seems to do what it does not.
 
 ## Alternatives considered
 

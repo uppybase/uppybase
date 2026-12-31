@@ -10,6 +10,7 @@ pub mod monitors;
 pub mod plan;
 pub mod prune;
 pub mod references;
+pub mod services;
 pub mod snapshot;
 pub mod write;
 

@@ -182,9 +182,13 @@ impl References {
         references
     }
 
+    pub fn known(&self, kind: Kind, key: &str) -> Option<Uuid> {
+        self.ids.get(&kind)?.get(key).copied()
+    }
+
     /// What has this key. `of` is the item that says so, or a mistake is not told of the right one.
     pub fn find(&self, kind: Kind, reference: &Reference, of: &Head, problems: &Problems) -> Option<Uuid> {
-        let id = self.ids.get(&kind).and_then(|ids| ids.get(&reference.key)).copied();
+        let id = self.known(kind, &reference.key);
 
         if id.is_none() {
             // One in the defaults is wrong once, not for every item...
@@ -208,8 +212,8 @@ impl References {
         ids.map(|(key, id)| (*id, key.clone())).collect()
     }
 
-    /// What a document calls the record. One without a key goes by its id.
-    pub fn name(&self, id: Uuid) -> String {
-        self.keys.get(&id).cloned().unwrap_or_else(|| id.to_string())
+    /// The key of the record, also when it only gets it now.
+    pub fn key(&self, id: Uuid) -> Option<&String> {
+        self.keys.get(&id)
     }
 }
