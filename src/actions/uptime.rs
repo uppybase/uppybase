@@ -453,7 +453,7 @@ pub async fn average(monitors: &[Monitor], since: i64) -> laravel::Result<Option
         })
         .sum();
 
-    Ok((!checked.is_empty()).then(|| shares / checked.len() as f64))
+    Ok((!checked.is_empty()).then_some(shares / checked.len() as f64))
 }
 
 fn into_history(
