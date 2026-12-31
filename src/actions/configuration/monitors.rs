@@ -3,15 +3,18 @@
 use std::collections::BTreeSet;
 
 use laravel::str::Uuid;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use super::document::{adopt_id, key};
+use super::document::Kind;
 use super::fields::{Fields, Place};
+use super::item::{Head, Item, Purpose, Reference, SecretProblem, Sent, label, optional_text, read_secret};
+use super::plan::{Comparison, Labels, Planner, switching};
+use crate::actions::changes::Change;
 use crate::actions::domains;
 use crate::actions::heartbeats::{GRACE, LONGEST_INTERVAL, MAX_RUN};
 use crate::actions::identity::Identity;
-use crate::actions::monitor_changes::{self, Change, Known};
-use crate::actions::monitors::MonitorSettings;
+use crate::actions::monitor_changes::{self, Known, Stored};
+use crate::actions::monitors::{Links, MonitorSettings};
 use crate::actions::tags::TagChoice;
 use crate::models::{
     CronSchedule, HttpAuth, HttpHeader, HttpProbe, JsonAssertion, JsonOperator, ManagedBy, Monitor, Probe, ProbeKind,
@@ -45,14 +48,8 @@ const TIMEOUT: i32 = 10;
 const RETRIES: i32 = 2;
 const RETRY_INTERVAL: i32 = 15;
 
-/// What sets one monitor apart from the others, so it makes no sense for all of them.
-const WITHOUT_DEFAULT: &[&str] = &["key", "adopt_id", "name", "probe"];
-
 pub struct MonitorItem {
-    pub path: String,
-    pub key: String,
-    pub adopt_id: Option<Uuid>,
-    pub name: String,
+    head: Head,
     probe: Probe,
     secrets: Vec<(Secret, Sent)>,
     interval_seconds: i32,
@@ -63,18 +60,12 @@ pub struct MonitorItem {
     degraded_after_ms: Option<i32>,
     certificate_warning_days: Option<i32>,
     inverted: bool,
-    pub tags: Vec<String>,
-    pub group: Option<String>,
-    pub environment: Option<String>,
+    tags: Vec<String>,
+    group: Option<String>,
+    environment: Option<String>,
     /// `None` alerts every channel.
-    pub channels: Option<Vec<Reference>>,
-    pub paused: Option<bool>,
-}
-
-/// The key of something else, and where the document says it.
-pub struct Reference {
-    pub path: String,
-    pub key: String,
+    channels: Option<Vec<Reference>>,
+    paused: Option<bool>,
 }
 
 /// Where a probe has a secret.
@@ -85,50 +76,20 @@ enum Secret {
     Token,
 }
 
-/// What a document says about a secret.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Sent {
-    /// The stored one stays.
-    Nothing,
-    Value,
-    /// There should be none.
-    Null,
-    /// There is one, but whoever sent this does not know it.
-    Unknown,
-}
+impl Item for MonitorItem {
+    const KIND: Kind = Kind::Monitor;
+    const FIELDS: &'static [&'static str] = FIELDS;
+    const WITHOUT_DEFAULT: &'static [&'static str] = &["key", "adopt_id", "name", "probe"];
 
-/// What a caller may learn, and what it asks for.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Purpose {
-    /// A plan for a key that may only read. It says nothing that depends on a stored secret.
-    PreviewBlind,
-    Preview,
-    Apply,
-}
-
-/// Why a secret of an item cannot be used.
-pub struct SecretProblem {
-    pub field: String,
-    pub code: Option<&'static str>,
-    pub message: &'static str,
-}
-
-impl MonitorItem {
-    pub fn read<'a>(place: &Place<'a>, defaults_path: &'a str, defaults: &'a Map<String, Value>) -> Option<Self> {
-        let fields = place.object(FIELDS)?.or(defaults_path, defaults);
-        let key = fields.required("key", key);
-        let adopt_id = adopt_id(&fields);
-        let name = fields.required("name", |place| place.name(255));
+    fn read(place: &Place<'_>, fields: &Fields<'_>) -> Option<Self> {
+        let head = Head::read(Self::KIND, place, fields, "name", 255);
         let probe = fields.required("probe", read_probe);
         let kind = probe.as_ref().map(|(probe, _)| probe.kind());
-        let rest = Shared::read(&fields, kind);
+        let rest = Shared::read(fields, kind);
         let (probe, secrets) = probe?;
 
         Some(Self {
-            path: place.path.clone(),
-            key: key?,
-            adopt_id,
-            name: name?,
+            head: head?,
             probe,
             secrets,
             interval_seconds: rest.interval_seconds,
@@ -147,6 +108,16 @@ impl MonitorItem {
         })
     }
 
+    fn check_defaults(fields: &Fields<'_>) {
+        Shared::read(fields, None);
+    }
+
+    fn head(&self) -> &Head {
+        &self.head
+    }
+}
+
+impl MonitorItem {
     /// The settings this asks for. What it leaves out is the default, except for a few things that are kept as they are:
     /// secrets, which nobody can read back, and whether the monitor is paused.
     pub fn settings(&self, managed_by: &ManagedBy, probe: Probe, channel_ids: Option<Vec<Uuid>>) -> MonitorSettings {
@@ -156,7 +127,7 @@ impl MonitorItem {
         });
 
         MonitorSettings {
-            name: self.name.clone(),
+            name: self.head.name.clone(),
             probe,
             interval_seconds: self.interval_seconds,
             timeout_seconds: self.timeout_seconds,
@@ -173,7 +144,7 @@ impl MonitorItem {
             notification_channel_ids: channel_ids,
             paused: self.paused,
             identity: Identity {
-                key: Some(Some(self.key.clone())),
+                key: Some(Some(self.head.key.clone())),
                 managed_by: Some(Some(managed_by.clone())),
             },
         }
@@ -193,11 +164,7 @@ impl MonitorItem {
             match sent {
                 Sent::Value | Sent::Null => {}
                 Sent::Unknown if purpose == Purpose::Apply => {
-                    return Err(SecretProblem {
-                        field: secret.field(),
-                        code: Some("secret_unknown"),
-                        message: "This secret is not known, so it cannot be stored. Send its value, or leave it out to keep the stored one.",
-                    });
+                    return Err(SecretProblem::unknown(secret.field()));
                 }
                 Sent::Unknown => {
                     let value = known.and_then(|known| secret.stored(known, &http));
@@ -218,10 +185,7 @@ impl MonitorItem {
     pub fn not_compared(&self, purpose: Purpose) -> Vec<String> {
         self.secrets
             .iter()
-            .filter(|(_, sent)| match purpose {
-                Purpose::PreviewBlind => *sent != Sent::Nothing,
-                _ => *sent == Sent::Unknown,
-            })
+            .filter(|(_, sent)| purpose.leaves_out(*sent))
             .map(|(secret, _)| secret.field())
             .collect()
     }
@@ -251,11 +215,11 @@ impl Secret {
     /// The stored secret for a probe that names this place and says nothing of its secret. Whether a login has a password
     /// is not for everyone to know, so nothing here depends on that.
     fn kept(self, known: Option<&HttpProbe>, sent: &HttpProbe) -> Result<Option<String>, SecretProblem> {
-        let refuse = |message| {
+        let refuse = |message: &str| {
             Err(SecretProblem {
                 field: self.field(),
                 code: None,
-                message,
+                message: message.to_owned(),
             })
         };
         let is_same_server = known.is_some_and(|known| is_same_server(&known.url, &sent.url));
@@ -294,8 +258,100 @@ impl Secret {
     }
 }
 
+/// Works out what becomes of the monitors.
+pub fn plan(planner: &mut Planner<'_>) -> laravel::Result<()> {
+    let (document, snapshot) = (planner.document, planner.snapshot);
+    let targets = planner.targets.of(Kind::Monitor).to_vec();
+
+    for (item, target) in document.monitors.iter().zip(targets) {
+        let stored = target.stored().and_then(|id| snapshot.monitors.get(&id));
+        let (Some(id), Some(settings)) = (target.id(), settings(planner, item, stored)) else {
+            continue;
+        };
+        let links = links(&mut planner.plan.labels, &settings, &snapshot.known);
+        let changes = match stored {
+            Some(stored) => monitor_changes::compare(stored, &settings, &snapshot.known)?,
+            None => describe(&settings, &snapshot.known)?,
+        };
+        let monitor = stored.map(|stored| &stored.monitor);
+
+        planner
+            .uses
+            .extend(links.channel_ids.iter().flatten().map(|channel_id| (id, *channel_id)));
+        planner.settle(
+            |plan| &mut plan.monitors,
+            Comparison {
+                head: &item.head,
+                target,
+                stored: monitor,
+                switched: monitor.and_then(|monitor| {
+                    switching(
+                        "paused",
+                        monitor.paused,
+                        true,
+                        monitor.pruned_at.is_some(),
+                        settings.paused,
+                    )
+                }),
+                wanted: (settings, links),
+                changes,
+                not_compared: item.not_compared(planner.purpose),
+            },
+        );
+    }
+
+    Ok(())
+}
+
+/// The settings an item asks for, or `None` when something is wrong with it that only shows next to what is stored.
+fn settings(planner: &Planner<'_>, item: &MonitorItem, stored: Option<&Stored>) -> Option<MonitorSettings> {
+    let problems = planner.problems;
+
+    problems.none_in(|| {
+        let channel_ids = item.channels.as_ref().map(|channels| {
+            let find = |channel| {
+                let references = &planner.references;
+
+                references.find(Kind::NotificationChannel, channel, &item.head, problems)
+            };
+
+            channels.iter().filter_map(find).collect()
+        });
+        let probe = match item.probe(stored.map(|stored| &stored.monitor), planner.purpose) {
+            Ok(probe) => probe,
+            Err(wrong) => {
+                problems.add(item.head.problem(&wrong.field, wrong.code, wrong.message));
+
+                return None;
+            }
+        };
+        let settings = item.settings(&planner.document.managed_by, probe, channel_ids);
+
+        if let Some((field, message)) = settings.problem() {
+            problems.add(item.head.problem(field, None, message));
+        }
+
+        Some(settings)
+    })
+}
+
+/// What the names in the settings stand for. One that nothing goes by yet is planned.
+fn links(labels: &mut Labels, settings: &MonitorSettings, known: &Known) -> Links {
+    let tags = settings.tags.iter().flatten();
+    let tag_ids: BTreeSet<Uuid> = tags.map(|tag| labels.plan_tag(known, &tag.name)).collect();
+    let group = settings.group.iter().flatten().next();
+    let environment = settings.environment.iter().flatten().next();
+
+    Links {
+        group_id: group.map(|name| labels.plan_group(known, name)),
+        environment_id: environment.map(|name| labels.plan_environment(known, name)),
+        tag_ids: Some(tag_ids.into_iter().collect()),
+        channel_ids: settings.notification_channel_ids.clone(),
+    }
+}
+
 /// In what a new monitor with these settings differs from one that has nothing but a name and a probe.
-pub fn describe(settings: &MonitorSettings, known: &Known) -> laravel::Result<Vec<Change>> {
+fn describe(settings: &MonitorSettings, known: &Known) -> laravel::Result<Vec<Change>> {
     let is_push = settings.probe.kind() == ProbeKind::Push;
     let tags: BTreeSet<&str> = settings
         .tags
@@ -399,44 +455,9 @@ impl Shared {
     }
 }
 
-/// Checks the defaults by themselves, so a mistake in one shows up even when every item names the field.
-pub fn check_defaults(place: &Place<'_>) {
-    let Some(fields) = place.object(FIELDS) else {
-        return;
-    };
-
-    for name in WITHOUT_DEFAULT.iter().filter(|name| fields.has(name)) {
-        fields.refuse::<()>(name, "This field cannot have a default.");
-    }
-
-    Shared::read(&fields, None);
-}
-
-/// A blank name means none, as everywhere else.
-fn label(fields: &Fields<'_>, name: &str, most: usize) -> Option<String> {
-    let label = fields.nullable(name, |place| place.text(most))?;
-    let label = label.trim();
-
-    (!label.is_empty()).then(|| label.to_owned())
-}
-
 fn read_channels(fields: &Fields<'_>) -> Option<Vec<Reference>> {
     let all = fields.optional("alert_all_channels", Place::boolean);
-    let chosen = fields.optional("notification_channels", |place| {
-        let channels = place.list(100)?;
-
-        Some(
-            channels
-                .iter()
-                .filter_map(|place| {
-                    Some(Reference {
-                        path: place.path.clone(),
-                        key: key(place)?,
-                    })
-                })
-                .collect(),
-        )
-    });
+    let chosen = fields.optional("notification_channels", |place| Reference::list(place, 100));
 
     if all == Some(true) && fields.has("notification_channels") {
         return fields.refuse(
@@ -539,13 +560,6 @@ fn read_schedule(place: &Place<'_>) -> Option<CronSchedule> {
         Some(problem) => place.refuse(problem),
         None => Some(schedule),
     }
-}
-
-/// Text that is as good as absent when there is nothing in it.
-fn optional_text(fields: &Fields<'_>, name: &str, most: usize) -> Option<String> {
-    let text = fields.nullable(name, |place| place.text(most));
-
-    text.filter(|text| !text.is_empty())
 }
 
 fn read_http(place: &Place<'_>) -> Option<(Probe, Vec<(Secret, Sent)>)> {
@@ -660,7 +674,7 @@ fn read_header(place: &Place<'_>) -> Option<(HttpHeader, Sent)> {
             false => place.refuse("May only hold letters, digits, dashes, dots and underscores."),
         }
     });
-    let (value, sent) = read_secret(&fields, "value", false);
+    let (value, sent) = read_secret(&fields, "value", false, usize::MAX);
 
     Some((HttpHeader { name: name?, value }, sent))
 }
@@ -669,44 +683,18 @@ fn read_auth(place: &Place<'_>) -> Option<(HttpAuth, Secret, Sent)> {
     let kind: String = place.variant("type", &["basic", "bearer"])?;
 
     if kind == "bearer" {
-        let (token, sent) = read_secret(&place.object(&["type", "token"])?, "token", false);
+        let (token, sent) = read_secret(&place.object(&["type", "token"])?, "token", false, usize::MAX);
 
         return Some((HttpAuth::Bearer { token }, Secret::Token, sent));
     }
 
     let fields = place.object(&["type", "username", "password"])?;
     let username = fields.required("username", |place| place.filled(usize::MAX));
-    let (password, sent) = read_secret(&fields, "password", true);
+    let (password, sent) = read_secret(&fields, "password", true, usize::MAX);
     let auth = HttpAuth::Basic {
         username: username?,
         password,
     };
 
     Some((auth, Secret::Password, sent))
-}
-
-/// A secret, which `{"$secret": "unknown"}` says there is one of without saying it.
-fn read_secret(fields: &Fields<'_>, name: &str, is_optional: bool) -> (Option<String>, Sent) {
-    let Some(place) = fields.get(name) else {
-        return (None, Sent::Nothing);
-    };
-
-    match place.value {
-        Value::Null if is_optional => (None, Sent::Null),
-        Value::Null => {
-            place.refuse::<()>("Cannot be null. Leave it out to keep the stored one.");
-
-            (None, Sent::Nothing)
-        }
-        Value::Object(sent) => {
-            let is_unknown = sent.len() == 1 && sent.get("$secret").and_then(Value::as_str) == Some("unknown");
-
-            if !is_unknown {
-                place.refuse_type::<()>("Must be text, or {\"$secret\": \"unknown\"} in a preview.");
-            }
-
-            (None, Sent::Unknown)
-        }
-        _ => (place.filled(usize::MAX), Sent::Value),
-    }
 }

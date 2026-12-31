@@ -3182,6 +3182,8 @@
             "monitors": "monitors",
             "services": "services",
             "enabled": "on or off",
+            "kind": "type",
+            "rate_limit": "alert limit",
             "rate_limit_count": "alert limit",
             "rate_limit_window_seconds": "limit period",
             "retry_attempts": "attempts",

@@ -1,3 +1,5 @@
+use std::fmt;
+
 use laravel::db::{self, Condition};
 use laravel::model::{Column, Model};
 use serde::Serialize;
@@ -14,6 +16,15 @@ pub struct ManagedBy {
     pub tool: String,
     #[validate(max_length(128))]
     pub scope: Option<String>,
+}
+
+impl fmt::Display for ManagedBy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.scope {
+            Some(scope) => write!(f, "{}/{scope}", self.tool),
+            None => write!(f, "{}", self.tool),
+        }
+    }
 }
 
 impl ManagedBy {

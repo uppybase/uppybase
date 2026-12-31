@@ -295,6 +295,13 @@ pub async fn channels_of(group: &MonitorGroup) -> laravel::Result<Split<Notifica
 
 /// The channels an automation alerts by its own choice.
 async fn channels_of_automations() -> laravel::Result<Vec<Uuid>> {
+    let chosen = channels_by_automation().await?;
+
+    Ok(chosen.into_iter().map(|(_, channel_id)| channel_id).collect())
+}
+
+/// The same, with the automation that does.
+pub async fn channels_by_automation() -> laravel::Result<Vec<(Flow, Uuid)>> {
     let flows = Flow::query().filter(Flow::archived_at.is_null()).get().await?;
     let flow_ids: Vec<Uuid> = flows.iter().map(|flow| flow.id).collect();
     let published: Vec<Uuid> = flows.iter().filter_map(|flow| flow.published_version_id).collect();
@@ -305,9 +312,12 @@ async fn channels_of_automations() -> laravel::Result<Vec<Uuid>> {
         .get()
         .await?;
 
+    let flows: HashMap<Uuid, Flow> = flows.into_iter().map(|flow| (flow.id, flow)).collect();
+
     Ok(versions
         .iter()
-        .flat_map(|version| named_channels(&version.graph))
+        .filter_map(|version| Some((flows.get(&version.flow_id)?, named_channels(&version.graph))))
+        .flat_map(|(flow, channels)| channels.into_iter().map(|id| (flow.clone(), id)))
         .collect())
 }
 

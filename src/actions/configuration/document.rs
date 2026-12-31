@@ -1,12 +1,15 @@
 //! What someone wants an installation to look like, as version 1 of the document says it. These types are its own: what
 //! the rest of the API leaves to chance, such as an unknown field, is an error here.
 
-use laravel::str::Uuid;
+use std::collections::HashSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::fields::{Fields, Item, Place, Problem, Problems};
-use super::monitors::{self, MonitorItem};
+use super::channels::ChannelItem;
+use super::fields::{self as about, Fields, Place, Problems};
+use super::item::{Head, Item};
+use super::monitors::MonitorItem;
 use crate::actions::identity;
 use crate::models::ManagedBy;
 
@@ -46,6 +49,11 @@ impl Kind {
         }
     }
 
+    /// How a sentence names one.
+    pub fn called(self) -> String {
+        self.name().replace('_', " ")
+    }
+
     /// The list of a document that holds them.
     pub fn list(self) -> &'static str {
         match self {
@@ -63,6 +71,7 @@ pub struct Document {
     pub options: Options,
     /// The kinds the document has a list of, which may be empty. Others are left alone.
     pub kinds: Vec<Kind>,
+    pub channels: Vec<ChannelItem>,
     pub monitors: Vec<MonitorItem>,
 }
 
@@ -143,15 +152,27 @@ impl Document {
             None => Options::default(),
         };
         let kinds: Vec<Kind> = Kind::ALL.into_iter().filter(|kind| document.has(kind.list())).collect();
-        for kind in kinds.iter().filter(|kind| **kind != Kind::Monitor) {
+        for kind in kinds.iter().filter(|kind| !KNOWN.contains(kind)) {
             document.refuse::<()>(kind.list(), NOT_YET);
         }
-        let monitors = read_monitors(&document, problems);
+        let defaults = document.optional("defaults", |place| place.object(LISTS));
+        for kind in Kind::ALL.iter().filter(|kind| !KNOWN.contains(kind)) {
+            if let Some(defaults) = defaults.as_ref().filter(|defaults| defaults.has(kind.list())) {
+                defaults.refuse::<()>(kind.list(), NOT_YET);
+            }
+        }
+        let lists = Lists {
+            document: &document,
+            defaults: defaults.as_ref(),
+            problems,
+        };
+        let (channels, monitors) = (lists.read(), lists.read());
 
         Ok(Self {
             managed_by: managed_by.ok_or(Unreadable::Invalid)?,
             options,
             kinds,
+            channels,
             monitors,
         })
     }
@@ -160,99 +181,98 @@ impl Document {
         self.kinds.contains(&kind)
     }
 
-    pub fn has_items(&self, kind: Kind) -> bool {
+    /// What the items of this kind are about, in the order of the document.
+    pub fn heads(&self, kind: Kind) -> Vec<&Head> {
+        fn all<I: Item>(items: &[I]) -> Vec<&Head> {
+            items.iter().map(Item::head).collect()
+        }
+
         match kind {
-            Kind::Monitor => !self.monitors.is_empty(),
-            _ => false,
+            Kind::NotificationChannel => all(&self.channels),
+            Kind::Monitor => all(&self.monitors),
+            _ => Vec::new(),
         }
     }
 }
 
-const NOT_YET: &str = "This version of uppybase cannot apply these yet, only monitors.";
+const KNOWN: &[Kind] = &[Kind::NotificationChannel, Kind::Monitor];
 
-fn read_monitors(document: &Fields<'_>, problems: &Problems) -> Vec<MonitorItem> {
-    let lists: &'static [&'static str] = &[
-        "notification_channels",
-        "monitors",
-        "services",
-        "status_pages",
-        "maintenance_windows",
-    ];
-    let defaults = document.optional("defaults", |place| place.object(lists));
-    let none = Map::new();
-    let mut path = String::new();
-    let mut of_monitors = &none;
+const NOT_YET: &str = "This version of uppybase cannot apply these yet.";
 
-    if let Some(defaults) = &defaults {
-        for kind in Kind::ALL.into_iter().filter(|kind| *kind != Kind::Monitor) {
-            if defaults.has(kind.list()) {
-                defaults.refuse::<()>(kind.list(), NOT_YET);
+const LISTS: &[&str] = &[
+    "notification_channels",
+    "monitors",
+    "services",
+    "status_pages",
+    "maintenance_windows",
+];
+
+struct Lists<'a> {
+    document: &'a Fields<'a>,
+    defaults: Option<&'a Fields<'a>>,
+    problems: &'a Problems,
+}
+
+impl Lists<'_> {
+    fn read<I: Item>(&self) -> Vec<I> {
+        let list = I::KIND.list();
+        let none = Map::new();
+        let place = self.defaults.and_then(|defaults| defaults.get(list));
+        let (mut path, mut defaults) = ("", &none);
+
+        if let Some(place) = &place {
+            path = &place.path;
+            defaults = place.value.as_object().unwrap_or(&none);
+
+            if let Some(fields) = place.object(I::FIELDS) {
+                for name in I::WITHOUT_DEFAULT.iter().filter(|name| fields.has(name)) {
+                    fields.refuse::<()>(name, "This field cannot have a default.");
+                }
+                I::check_defaults(&fields);
             }
         }
 
-        if let Some(place) = defaults.get(Kind::Monitor.list()) {
-            monitors::check_defaults(&place);
-            path.clone_from(&place.path);
-            of_monitors = place.value.as_object().unwrap_or(&none);
-        }
+        let items = self.document.optional(list, |place| place.list(MOST_ITEMS));
+        let items: Vec<I> = items
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|place| {
+                let key = place.value["key"].as_str().filter(|key| identity::is_key(key));
+                let place = place.of(about::Item {
+                    kind: I::KIND.name(),
+                    key,
+                });
+
+                self.problems.none_in(|| {
+                    let fields = place.object(I::FIELDS)?.or(path, defaults);
+
+                    I::read(&place, &fields)
+                })
+            })
+            .collect();
+
+        self.refuse_doubles(&items);
+
+        items
     }
 
-    let items = document.optional(Kind::Monitor.list(), |place| place.list(MOST_ITEMS));
-    let items: Vec<MonitorItem> = items
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|place| {
-            let key = place.value["key"].as_str().filter(|key| identity::is_key(key));
-            let place = place.of(Item {
-                kind: Kind::Monitor.name(),
-                key,
-            });
+    /// Two items cannot be one record.
+    fn refuse_doubles<I: Item>(&self, items: &[I]) {
+        let mut keys = HashSet::new();
+        let mut ids = HashSet::new();
 
-            problems.none_in(|| MonitorItem::read(&place, &path, of_monitors))
-        })
-        .collect();
+        for head in items.iter().map(Item::head) {
+            if !keys.insert(&head.key) {
+                self.problems
+                    .add(head.problem("key", None, "Another item has this key too."));
+            }
 
-    refuse_doubles(&items, problems);
-
-    items
-}
-
-/// Two items cannot be one record.
-fn refuse_doubles(items: &[MonitorItem], problems: &Problems) {
-    let mut keys = std::collections::HashSet::new();
-    let mut ids = std::collections::HashSet::new();
-    let refuse = |item: &MonitorItem, field: &str, message: &str| {
-        problems.add(Problem {
-            path: format!("{}.{field}", item.path),
-            kind: Some(Kind::Monitor.name()),
-            key: Some(item.key.clone()),
-            code: None,
-            message: message.to_owned(),
-        });
-    };
-
-    for item in items {
-        if !keys.insert(&item.key) {
-            refuse(item, "key", "Another item has this key too.");
-        }
-
-        if item.adopt_id.is_some_and(|id| !ids.insert(id)) {
-            refuse(item, "adopt_id", "Another item adopts this record too.");
+            if head.adopt_id.is_some_and(|id| !ids.insert(id)) {
+                self.problems
+                    .add(head.problem("adopt_id", None, "Another item adopts this record too."));
+            }
         }
     }
-}
-
-pub fn key(place: &Place<'_>) -> Option<String> {
-    let key = place.word(identity::PROBLEM)?;
-
-    match identity::is_key(key) {
-        true => Some(key.to_owned()),
-        false => place.refuse(identity::PROBLEM),
-    }
-}
-
-pub fn adopt_id(fields: &Fields<'_>) -> Option<Uuid> {
-    fields.optional("adopt_id", Place::id)
 }
 
 fn managed_by(place: &Place<'_>) -> Option<ManagedBy> {

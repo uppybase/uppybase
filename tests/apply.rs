@@ -1,85 +1,23 @@
 //! A whole configuration sent at once: what it would do, doing it, and leaving alone what is right already.
 
+mod support;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use app::actions::monitors;
 use app::jobs::DeleteMonitors;
 use app::models::{
-    ApiAccess, ApiKey, CheckResult, HttpAuth, LogEntry, MaintenanceWindow, ManagedBy, Monitor, MonitorGroup,
-    NotificationChannel, Probe, Service, StatusPage, Tag, User,
+    CheckResult, HttpAuth, LogEntry, MaintenanceWindow, ManagedBy, Monitor, MonitorGroup, NotificationChannel, Probe,
+    Service, StatusPage, Tag,
 };
 use laravel::db;
 use laravel::model::{create, update};
 use laravel::queue;
 use laravel::str::Uuid;
-use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
-
-const APPLY: &str = "/api/v1/apply";
-const PREVIEW: &str = "/api/v1/apply/preview";
-
-struct Client<'a> {
-    app: &'a Application,
-    write: String,
-    read: String,
-}
-
-async fn key(user: &User, access: ApiAccess) -> laravel::Result<String> {
-    let token = ApiKey::generate_token();
-    create!(ApiKey {
-        user: user,
-        name: "CI",
-        token_hash: ApiKey::hash(&token),
-        token_prefix: ApiKey::prefix(&token),
-        access,
-    })
-    .await?;
-
-    Ok(token)
-}
-
-impl<'a> Client<'a> {
-    async fn new(app: &'a Application) -> laravel::Result<Self> {
-        let user = User::factory().create().await?;
-
-        Ok(Self {
-            app,
-            write: key(&user, ApiAccess::Write).await?,
-            read: key(&user, ApiAccess::Read).await?,
-        })
-    }
-
-    async fn send(&self, path: &str, token: &str, document: &Value) -> TestResponse {
-        self.app.post(path).token(token).json(document).await
-    }
-
-    async fn apply(&self, document: &Value) -> Value {
-        let answer = self.send(APPLY, &self.write, document).await;
-
-        answer.assert_ok().json()
-    }
-
-    async fn preview(&self, document: &Value) -> Value {
-        let answer = self.send(PREVIEW, &self.write, document).await;
-
-        answer.assert_ok().json()
-    }
-
-    /// Both endpoints say no, for the same reason.
-    async fn refused(&self, status: u16, code: &str, document: &Value) -> Value {
-        let preview = self.send(PREVIEW, &self.write, document).await;
-        let preview = preview.assert_status(status).json();
-        let applied = self.send(APPLY, &self.write, document).await;
-        let applied = applied.assert_status(status).json();
-
-        assert_eq!(applied["code"], code, "{applied}");
-        assert_eq!(applied, preview);
-
-        applied
-    }
-}
+use support::{APPLY, Client, PREVIEW, ours, paths, ping};
 
 fn document(monitors: Value) -> Value {
     json!({
@@ -94,29 +32,12 @@ fn with(mut document: Value, part: &str, value: Value) -> Value {
     document
 }
 
-fn ping(key: &str) -> Value {
-    json!({ "key": key, "name": key, "probe": { "type": "ping", "host": "example.com" } })
-}
-
 fn http(key: &str, auth: Value) -> Value {
     json!({ "key": key, "name": key, "probe": { "type": "http", "url": "https://example.com", "auth": auth } })
 }
 
-fn ours() -> ManagedBy {
-    ManagedBy {
-        tool: "uppy".to_owned(),
-        scope: Some("production".to_owned()),
-    }
-}
-
 async fn monitor(key: &str) -> laravel::Result<Monitor> {
     Monitor::query().filter(Monitor::key.eq(key)).first_or_fail().await
-}
-
-fn paths(refusal: &Value) -> Vec<&str> {
-    let errors = refusal["errors"].as_array().unwrap();
-
-    errors.iter().map(|error| error["path"].as_str().unwrap()).collect()
 }
 
 /// A monitor of every type, with something in every field.

@@ -1,21 +1,22 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
+use laravel::model::Model;
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::{db, task};
 use serde_json::Value;
 
-use super::document::Document;
+use super::document::{Document, Kind};
 use super::fields::Problems;
-use super::monitors::Purpose;
-use super::plan::Plan;
+use super::item::Purpose;
+use super::plan::{Action, Plan};
 use super::snapshot::Snapshot;
 use super::write;
 use super::{Answer, Refusal};
-use crate::actions::identity;
 use crate::actions::logs::{self, Event};
-use crate::models::{ManagedBy, Monitor};
+use crate::actions::{identity, names};
+use crate::models::{ManagedBy, Monitor, NotificationChannel};
 
 /// How long to wait for someone else who applies the same configuration.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -72,16 +73,16 @@ async fn read(sent: &[u8], purpose: Purpose) -> laravel::Result<Document> {
         return Ok(document);
     }
 
-    let snapshot = Snapshot::load(&document).await?;
-    Plan::make(&document, &snapshot, purpose, &problems, &mut Vec::new())?;
+    let snapshot = Box::pin(Snapshot::load(&document)).await?;
+    Plan::make(&document, snapshot, purpose, &problems)?;
 
     Err(Refusal::invalid(problems.into_inner()).into())
 }
 
 async fn plan(document: &Document, purpose: Purpose) -> laravel::Result<Plan> {
     let snapshot = Box::pin(Snapshot::load(document)).await?;
-    let (problems, mut conflicts) = (Problems::default(), Vec::new());
-    let plan = Plan::make(document, &snapshot, purpose, &problems, &mut conflicts)?;
+    let problems = Problems::default();
+    let (plan, conflicts) = Plan::make(document, snapshot, purpose, &problems)?;
 
     if !problems.is_empty() {
         return Err(Refusal::invalid(problems.into_inner()).into());
@@ -112,7 +113,7 @@ async fn carry_out(document: &Document) -> laravel::Result<Answer> {
         return Err(Refusal::plan_changed(fingerprint).into());
     }
 
-    Box::pin(write::monitors(&mut plan)).await?;
+    Box::pin(write::write(&mut plan)).await?;
 
     let summary = plan.summary();
     logs::record(Event::ConfigurationApplied)
@@ -155,21 +156,60 @@ async fn wait_for_others(managed_by: &ManagedBy) -> laravel::Result<()> {
 /// The plan, once nobody else can change what it changes. Someone may have just before that, so it is made anew until it
 /// is about nothing that is not held.
 async fn held(document: &Document) -> laravel::Result<Plan> {
-    let mut held: HashSet<Uuid> = HashSet::new();
-    let mut held_alone: HashSet<Uuid> = HashSet::new();
+    let mut held = Held::default();
 
     loop {
         let plan = Box::pin(plan(document, Purpose::Apply)).await?;
-        let changed = plan.monitors.ids();
-        let deleted: HashSet<Uuid> = plan.monitors.delete.iter().map(|monitor| monitor.id).collect();
 
-        if changed.is_subset(&held) && deleted.is_subset(&held_alone) {
+        if !Box::pin(held.hold_all_of(&plan)).await? {
             return Ok(plan);
         }
+    }
+}
 
-        identity::hold_all::<Monitor>(&changed.iter().copied().collect::<Vec<Uuid>>()).await?;
-        identity::hold_all_alone::<Monitor>(&deleted.iter().copied().collect::<Vec<Uuid>>()).await?;
-        held.extend(changed);
-        held_alone.extend(deleted);
+/// What nobody else can change until this transaction ends.
+#[derive(Default)]
+struct Held {
+    shared: HashSet<Uuid>,
+    /// Those that nobody can refer to either.
+    alone: HashSet<Uuid>,
+    has_names: bool,
+}
+
+impl Held {
+    /// Says whether there was anything that was not held yet. The kinds come in the order in which everyone holds them.
+    async fn hold_all_of(&mut self, plan: &Plan) -> laravel::Result<bool> {
+        let ids = |updates: Vec<Uuid>, kind, off| [updates, plan.ids(kind, off)].concat();
+        let monitors = plan.monitors.update.iter().map(|update| update.stored.id).collect();
+        let channels = plan.channels.update.iter().map(|update| update.stored.id).collect();
+        let deleted = |kind| plan.ids(kind, Action::Delete);
+
+        let mut is_new = self
+            .hold::<Monitor>(ids(monitors, Kind::Monitor, Action::Pause), deleted(Kind::Monitor))
+            .await?;
+        is_new |= self
+            .hold::<NotificationChannel>(
+                ids(channels, Kind::NotificationChannel, Action::Disable),
+                deleted(Kind::NotificationChannel),
+            )
+            .await?;
+
+        // Names come after the rows that will go by them...
+        if !plan.labels.is_empty() && !self.has_names {
+            names::lock().await?;
+            self.has_names = true;
+            is_new = true;
+        }
+
+        Ok(is_new)
+    }
+
+    async fn hold<M: Model<Key = Uuid>>(&mut self, changed: Vec<Uuid>, deleted: Vec<Uuid>) -> laravel::Result<bool> {
+        let changed: Vec<Uuid> = changed.into_iter().filter(|id| self.shared.insert(*id)).collect();
+        let deleted: Vec<Uuid> = deleted.into_iter().filter(|id| self.alone.insert(*id)).collect();
+        identity::hold_all::<M>(&changed).await?;
+        identity::hold_all_alone::<M>(&deleted).await?;
+
+        Ok(!changed.is_empty() || !deleted.is_empty())
     }
 }

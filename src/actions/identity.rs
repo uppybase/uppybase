@@ -6,7 +6,6 @@ use laravel::model::Model;
 use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::validation::{Field, RuleError, Sometimes, ValidationRule, invalid};
-use serde::Serialize;
 
 use crate::actions::logs::{self, Event, Subject};
 use crate::models::ManagedBy;
@@ -252,24 +251,3 @@ macro_rules! differing {
 }
 
 pub(crate) use differing;
-
-/// The same for the parts of something kept in one column, such as what a monitor checks. One of another type has
-/// nothing to compare, so then only its type is named.
-pub fn differing_parts(before: &impl Serialize, after: &impl Serialize) -> laravel::Result<Vec<String>> {
-    let (before, after) = (serde_json::to_value(before)?, serde_json::to_value(after)?);
-
-    if before["type"] != after["type"] {
-        return Ok(vec!["type".to_owned()]);
-    }
-
-    let mut names: Vec<String> = [&before, &after]
-        .iter()
-        .filter_map(|value| value.as_object())
-        .flat_map(|parts| parts.keys().cloned())
-        .collect();
-    names.sort();
-    names.dedup();
-    names.retain(|name| before[name.as_str()] != after[name.as_str()]);
-
-    Ok(names)
-}

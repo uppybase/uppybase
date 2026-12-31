@@ -2,10 +2,10 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value};
 
 use crate::actions::logs::{self, Event};
-use crate::actions::notification_channels::{self as channel_actions, ChannelSettings, host, without_credentials};
+use crate::actions::notification_channels::{self as channel_actions, ChannelSettings, host, parts};
 use crate::http::handlers::api::filters::KeyFilters;
 use crate::http::handlers::notification_channels::ChannelForm;
 use crate::models::{ChannelConfig, ChannelKind, ManagedBy, NotificationChannel, RateLimit};
@@ -115,60 +115,18 @@ pub async fn destroy(notification_channel: NotificationChannel) -> laravel::Resu
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// What may be shown of a destination, and which of its fields hold something that may not.
 fn open_settings(config: &ChannelConfig) -> (Value, Vec<&'static str>) {
-    match config {
-        ChannelConfig::Email { to } => (json!({ "to": to }), vec![]),
-        ChannelConfig::Slack { .. }
-        | ChannelConfig::Discord { .. }
-        | ChannelConfig::Teams { .. }
-        | ChannelConfig::Mattermost { .. }
-        | ChannelConfig::GoogleChat { .. } => (json!({}), vec!["webhook_url"]),
-        ChannelConfig::Webhook { .. } => (json!({}), vec!["url"]),
-        ChannelConfig::Telegram { chat_id, .. } => (json!({ "chat_id": chat_id }), vec!["bot_token"]),
-        ChannelConfig::Ntfy {
-            url,
-            topic,
-            access_token,
-        } => (
-            json!({ "url": without_credentials(url), "topic": topic }),
-            hidden("url", url)
-                .chain(access_token.iter().map(|_| "access_token"))
-                .collect(),
-        ),
-        ChannelConfig::Pagerduty { .. } => (json!({}), vec!["routing_key"]),
-        ChannelConfig::Gotify { url, .. } => (
-            json!({ "url": without_credentials(url) }),
-            hidden("url", url).chain(["access_token"]).collect(),
-        ),
-        ChannelConfig::Pushover { device, emergency, .. } => (
-            json!({ "device": device, "emergency": emergency }),
-            vec!["access_token", "user_key"],
-        ),
-        ChannelConfig::Matrix {
-            homeserver, room_id, ..
-        } => (
-            json!({ "homeserver": without_credentials(homeserver), "room_id": room_id }),
-            hidden("homeserver", homeserver).chain(["access_token"]).collect(),
-        ),
-        ChannelConfig::Apprise {
-            url,
-            tags,
-            username,
-            password,
-            ..
-        } => (
-            json!({ "url": without_credentials(url), "tags": tags, "username": username }),
-            hidden("url", url)
-                .chain(["config_key"])
-                .chain(password.iter().map(|_| "password"))
-                .collect(),
-        ),
-    }
-}
+    let parts = parts(config);
+    let secrets = parts.iter().filter(|part| part.secret.is_some());
+    let secrets_set = secrets.map(|part| part.field).collect();
+    let settings: Map<String, Value> = parts
+        .into_iter()
+        .filter(|part| part.is_open)
+        .map(|part| (part.field.to_owned(), part.shown))
+        .collect();
 
-/// The field, when its address holds something the response leaves out.
-fn hidden(field: &'static str, url: &str) -> impl Iterator<Item = &'static str> {
-    (without_credentials(url) != url).then_some(field).into_iter()
+    (Value::Object(settings), secrets_set)
 }
 
 fn destination(config: &ChannelConfig) -> String {

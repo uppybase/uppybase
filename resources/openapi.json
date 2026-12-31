@@ -8415,11 +8415,23 @@
                         "additionalProperties": false,
                         "description": "Fields for every item of a kind that does not name them itself. A `null` in the item counts as naming it.",
                         "properties": {
+                            "notification_channels": {
+                                "type": "object",
+                                "description": "Any field of a channel except `key`, `adopt_id` and `name`. A destination field counts for channels of the kinds that have it."
+                            },
                             "monitors": {
                                 "type": "object",
                                 "description": "Any field of a monitor except `key`, `adopt_id`, `name` and `probe`."
                             }
                         }
+                    },
+                    "notification_channels": {
+                        "type": "array",
+                        "maxItems": 5000,
+                        "items": {
+                            "$ref": "#/components/schemas/ApplyChannel"
+                        },
+                        "description": "The same for notification channels."
                     },
                     "monitors": {
                         "type": "array",
@@ -8439,14 +8451,14 @@
                         "type": "string",
                         "enum": ["none", "pause", "delete"],
                         "default": "none",
-                        "description": "What to do with records of this `managed_by` that the document no longer names. One that something else still uses is not deleted. One that was paused this way is resumed when the document names it again."
+                        "description": "What to do with records of this `managed_by` that the document no longer names. `pause` pauses monitors and disables channels, and what was switched off this way comes back when the document names it again. What something else still uses stays as it is."
                     },
                     "max_prunes": {
                         "type": "integer",
                         "minimum": 0,
                         "maximum": 5000,
                         "default": 20,
-                        "description": "Answers `409` and does nothing when there are more to pause or delete."
+                        "description": "Answers `409` and does nothing when there are more to switch off or delete."
                     },
                     "allow_empty": {
                         "type": "array",
@@ -8579,6 +8591,155 @@
                     }
                 }
             },
+            "ApplyChannel": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["key", "name", "kind"],
+                "description": "Which other fields count depends on `kind`, as for `NotificationChannelInput`. A field that channels of this kind do not have is refused. An address or token that nobody can read back is kept when left out, and is required for a new channel or one that changes its kind. A preview also accepts `{\"$secret\": \"unknown\"}` for one.",
+                "properties": {
+                    "key": {
+                        "$ref": "#/components/schemas/Key"
+                    },
+                    "adopt_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "The id of an existing channel to give this key, for one that has none or another."
+                    },
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                    },
+                    "kind": {
+                        "$ref": "#/components/schemas/ChannelKind"
+                    },
+                    "enabled": {
+                        "type": "boolean",
+                        "description": "Kept as it is when left out."
+                    },
+                    "to": {
+                        "type": "string",
+                        "format": "email",
+                        "maxLength": 255
+                    },
+                    "webhook_url": {
+                        "type": "string",
+                        "format": "uri",
+                        "maxLength": 2048
+                    },
+                    "url": {
+                        "type": ["string", "null"],
+                        "format": "uri",
+                        "maxLength": 2048,
+                        "description": "The server, or the address itself for `webhook`. `https://ntfy.sh` when left out for `ntfy`."
+                    },
+                    "bot_token": {
+                        "type": "string",
+                        "maxLength": 255
+                    },
+                    "chat_id": {
+                        "type": "string",
+                        "maxLength": 255
+                    },
+                    "topic": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9_-]+$"
+                    },
+                    "access_token": {
+                        "type": ["string", "null"],
+                        "maxLength": 255,
+                        "description": "Kept when left out while the server and username stay the same. `null` for none, where the kind can do without."
+                    },
+                    "routing_key": {
+                        "type": "string",
+                        "maxLength": 255,
+                        "description": "The integration key of a PagerDuty Events API v2 integration."
+                    },
+                    "user_key": {
+                        "type": "string",
+                        "maxLength": 255,
+                        "description": "The key of a Pushover user or group: 30 letters and digits, like the app token in `access_token`."
+                    },
+                    "device": {
+                        "type": ["string", "null"],
+                        "maxLength": 25,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "description": "The one Pushover device to alert. Every device of the user when left out."
+                    },
+                    "emergency": {
+                        "type": "boolean",
+                        "description": "Whether Pushover repeats an outage every minute until someone confirms it, for an hour at most. `false` when left out."
+                    },
+                    "homeserver": {
+                        "type": "string",
+                        "format": "uri",
+                        "maxLength": 2048,
+                        "description": "The Matrix server the sending account is on."
+                    },
+                    "room_id": {
+                        "type": "string",
+                        "maxLength": 255,
+                        "description": "The ID of a Matrix room, which starts with `!`. An address such as `#ops:example.com` is refused."
+                    },
+                    "config_key": {
+                        "type": "string",
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "description": "The key a configuration is saved under on the Apprise server."
+                    },
+                    "tags": {
+                        "type": ["string", "null"],
+                        "maxLength": 255,
+                        "description": "Which services of the Apprise configuration to alert: a comma means any of the tags, a space all of them, and `all` every service. Only the services saved without a tag when left out."
+                    },
+                    "username": {
+                        "type": ["string", "null"],
+                        "maxLength": 255,
+                        "description": "For an Apprise server that asks for a login. Kept when left out, `null` for none."
+                    },
+                    "password": {
+                        "type": ["string", "null"],
+                        "maxLength": 255,
+                        "description": "Kept when left out while the server and username stay the same. `null` for none, where the kind can do without."
+                    },
+                    "rate_limit": {
+                        "type": ["object", "null"],
+                        "description": "`null` holds nothing back. 30 per 600 seconds when left out.",
+                        "required": ["count", "window_seconds"],
+                        "properties": {
+                            "count": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10000
+                            },
+                            "window_seconds": {
+                                "type": "integer",
+                                "minimum": 60,
+                                "maximum": 86400
+                            }
+                        },
+                        "additionalProperties": false
+                    },
+                    "retry_attempts": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 5,
+                        "default": 3
+                    },
+                    "backup_channel": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/Key"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "The key of another channel, which gets what this one could not deliver. It may come later in the document."
+                    }
+                }
+            },
             "ApplyKind": {
                 "type": "string",
                 "description": "More kinds and actions can be added.",
@@ -8629,17 +8790,19 @@
                             "create",
                             "update",
                             "pause",
+                            "unpublish",
+                            "disable",
                             "delete",
                             "orphaned",
                             "keep",
                             "pruned_before",
                             "unchanged"
                         ],
-                        "description": "`orphaned` is no longer named and left alone, `keep` would be deleted but is still used, and `pruned_before` was paused by an earlier run."
+                        "description": "`orphaned` is no longer named and left alone, `keep` would be cleared up but has to stay, and `pruned_before` was switched off by an earlier run."
                     },
                     "reason": {
                         "type": "string",
-                        "enum": ["still_used"],
+                        "enum": ["still_used", "in_progress"],
                         "description": "Why it is kept."
                     },
                     "queued": {
@@ -8718,7 +8881,7 @@
                             "properties": {
                                 "code": {
                                     "type": "string",
-                                    "enum": ["still_used", "secrets_not_compared"]
+                                    "enum": ["still_used", "in_progress", "secrets_not_compared"]
                                 },
                                 "kind": {
                                     "$ref": "#/components/schemas/ApplyKind"

@@ -4,9 +4,9 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use laravel::str::Uuid;
-use serde::Serialize;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
+use crate::actions::changes::Change;
 use crate::actions::monitors::MonitorSettings;
 use crate::actions::names::Directory;
 use crate::actions::tags::TagChoice;
@@ -14,44 +14,6 @@ use crate::models::{
     HttpAuth, HttpHeader, HttpProbe, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Probe, PushProbe,
     Tag, TagColor,
 };
-
-/// A field that differs. Of a secret it says no more than that.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Change {
-    pub field: String,
-    #[serde(flatten)]
-    pub what: Difference,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(untagged)]
-pub enum Difference {
-    Shown { from: Value, to: Value },
-    Secret { secret: bool },
-}
-
-impl Change {
-    pub fn new(field: impl Into<String>, from: impl Serialize, to: impl Serialize) -> Self {
-        Self {
-            field: field.into(),
-            what: Difference::Shown {
-                from: json!(from),
-                to: json!(to),
-            },
-        }
-    }
-
-    pub fn secret(field: impl Into<String>) -> Self {
-        Self {
-            field: field.into(),
-            what: Difference::Secret { secret: true },
-        }
-    }
-
-    pub fn is_secret(&self) -> bool {
-        matches!(self.what, Difference::Secret { .. })
-    }
-}
 
 /// A stored monitor with what hangs on it.
 pub struct Stored {
@@ -89,7 +51,8 @@ pub struct Known {
     pub tags: Directory<Tag>,
     pub groups: Directory<MonitorGroup>,
     pub environments: Directory<MonitorEnvironment>,
-    pub channels: HashMap<Uuid, NotificationChannel>,
+    /// What a configuration calls each channel.
+    pub channels: HashMap<Uuid, String>,
     names: HashMap<Uuid, String>,
 }
 
@@ -98,7 +61,7 @@ impl Known {
         tags: Vec<Tag>,
         groups: Vec<MonitorGroup>,
         environments: Vec<MonitorEnvironment>,
-        channels: Vec<NotificationChannel>,
+        channels: HashMap<Uuid, String>,
     ) -> Self {
         let mut names: HashMap<Uuid, String> = HashMap::new();
         names.extend(tags.iter().map(|tag| (tag.id, tag.name.clone())));
@@ -109,7 +72,7 @@ impl Known {
             tags: Directory::new(tags, |tag| &tag.name),
             groups: Directory::new(groups, |group| &group.name),
             environments: Directory::new(environments, |environment| &environment.name),
-            channels: channels.into_iter().map(|channel| (channel.id, channel)).collect(),
+            channels,
             names,
         }
     }
@@ -136,20 +99,21 @@ impl Known {
             Some(ids) => NotificationChannel::find_many(ids.iter().copied()).await?,
             None => Vec::new(),
         };
+        let channels = channels.into_iter().map(|channel| {
+            let name = channel.key.unwrap_or_else(|| channel.id.to_string());
 
-        Ok(Self::new(tags, groups, environments, channels))
+            (channel.id, name)
+        });
+
+        Ok(Self::new(tags, groups, environments, channels.collect()))
     }
 
     fn name(&self, id: Uuid) -> String {
         self.names.get(&id).cloned().unwrap_or_else(|| id.to_string())
     }
 
-    /// What a configuration calls the channel.
     pub fn channel(&self, id: Uuid) -> String {
-        self.channels
-            .get(&id)
-            .and_then(|channel| channel.key.clone())
-            .unwrap_or_else(|| id.to_string())
+        self.channels.get(&id).cloned().unwrap_or_else(|| id.to_string())
     }
 }
 
@@ -372,24 +336,4 @@ fn changed_secrets(before: &Probe, after: &Probe) -> Vec<String> {
     }
 
     fields
-}
-
-/// The names of the fields for the log: a probe by its parts, and one of another type by that alone.
-pub fn logged(changes: &[Change]) -> Vec<String> {
-    let has_other_type = changes.iter().any(|change| change.field == "probe.type");
-    let mut names: Vec<String> = Vec::new();
-
-    for change in changes {
-        let name = match change.field.strip_prefix("probe.") {
-            Some(part) if has_other_type && part != "type" => continue,
-            Some(part) => part.split(['.', '[']).next().unwrap_or(part),
-            None => &change.field,
-        };
-
-        if !names.iter().any(|known| known == name) {
-            names.push(name.to_owned());
-        }
-    }
-
-    names
 }

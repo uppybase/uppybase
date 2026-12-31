@@ -6,6 +6,7 @@ use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
+use crate::actions::changes;
 use crate::actions::heartbeats::{self, Rhythm};
 use crate::actions::identity::{self, Identity, Saved};
 use crate::actions::logs::{self, Event};
@@ -359,15 +360,16 @@ impl Links {
 async fn insert(settings: MonitorSettings) -> laravel::Result<Monitor> {
     let links = Links::resolve(&settings, None).await?;
 
-    Box::pin(add(settings, links)).await
+    Box::pin(add(laravel::str::uuid7(), settings, links)).await
 }
 
 /// Creates a monitor whose labels exist.
-pub async fn add(settings: MonitorSettings, links: Links) -> laravel::Result<Monitor> {
+pub async fn add(id: Uuid, settings: MonitorSettings, links: Links) -> laravel::Result<Monitor> {
     let push_token = (settings.probe.kind() == ProbeKind::Push).then(|| laravel::str::random(32));
     let (expected_at, next_check_at) = settings.first_expectation();
 
     let monitor = create!(Monitor {
+        id,
         name: settings.name,
         probe: settings.probe,
         interval_seconds: settings.interval_seconds,
@@ -424,7 +426,7 @@ async fn change(
         _ => {}
     }
 
-    Ok(Saved::changed(monitor, monitor_changes::logged(&changes)))
+    Ok(Saved::changed(monitor, changes::logged(&changes)))
 }
 
 /// Saves the settings of a monitor that nobody else can change, and leaves columns that already are as asked alone.

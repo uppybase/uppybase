@@ -1,21 +1,23 @@
 //! What has to happen to make an installation as a document says. Working that out changes nothing.
 
-use std::collections::{HashMap, HashSet};
-
 use hmac::{Hmac, KeyInit, Mac};
-use laravel::str::Uuid;
+use laravel::str::{Uuid, uuid7};
 use serde::Serialize;
 use serde_json::json;
 use sha2::Sha256;
 
-use super::document::{Adopt, Document, Kind, Prune};
+use super::document::{Document, Kind};
 use super::fields::{Problem, Problems};
-use super::monitors::{self, MonitorItem, Purpose};
+use super::item::{Head, Purpose};
+use super::references::{References, Target, Targets};
 use super::snapshot::{Record, Snapshot};
-use crate::actions::monitor_changes::{self, Change, Stored};
-use crate::actions::monitor_selections::DELETED_AT_ONCE;
-use crate::actions::monitors::MonitorSettings;
-use crate::models::{ManagedBy, Monitor};
+use super::{channels, monitors, prune};
+use crate::actions::changes::Change;
+use crate::actions::monitor_changes::Known;
+use crate::actions::monitors::{Links, MonitorSettings};
+use crate::actions::names::{self, Directory};
+use crate::actions::notification_channels;
+use crate::models::{Monitor, NotificationChannel};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -23,13 +25,24 @@ pub enum Action {
     Create,
     Update,
     Pause,
+    Unpublish,
+    Disable,
     Delete,
     /// No longer named, and left alone.
     Orphaned,
-    /// Would be cleared up, but something else uses it.
+    /// Would be cleared up, but something is in the way.
     Keep,
     PrunedBefore,
     Unchanged,
+}
+
+impl Action {
+    pub fn clears_up(self) -> bool {
+        matches!(
+            self,
+            Action::Pause | Action::Unpublish | Action::Disable | Action::Delete
+        )
+    }
 }
 
 /// What happens to one record.
@@ -47,6 +60,27 @@ pub struct Entry {
     pub queued: bool,
     pub changes: Vec<Change>,
     pub secrets_not_compared: Vec<String>,
+    /// The id a new record gets, which is only told once it has it.
+    #[serde(skip)]
+    pub new_id: Option<Uuid>,
+}
+
+impl Entry {
+    /// What happens to a record that the document does not name.
+    pub fn unnamed(record: &Record, action: Action, reason: Option<&'static str>) -> Self {
+        Self {
+            kind: record.kind,
+            key: record.key.clone(),
+            id: Some(record.id),
+            name: record.name.clone(),
+            action,
+            reason,
+            queued: false,
+            changes: Vec::new(),
+            secrets_not_compared: Vec::new(),
+            new_id: None,
+        }
+    }
 }
 
 /// Something to know that stops nothing.
@@ -73,82 +107,184 @@ pub struct Summary {
 pub struct Plan {
     pub entries: Vec<Entry>,
     pub warnings: Vec<Warning>,
-    pub monitors: MonitorSteps,
+    pub labels: Labels,
+    pub channels: Steps<NotificationChannel, notification_channels::Wanted>,
+    pub monitors: Steps<Monitor, (MonitorSettings, Links)>,
     unchanged: usize,
 }
 
-/// What to write about monitors.
-#[derive(Default)]
-pub struct MonitorSteps {
-    pub create: Vec<MonitorSettings>,
-    pub update: Vec<Update>,
-    pub pause: Vec<Monitor>,
-    pub delete: Vec<Monitor>,
+/// What to write for the items of one kind.
+pub struct Steps<M, W> {
+    pub create: Vec<(Uuid, W)>,
+    pub update: Vec<Update<M, W>>,
 }
 
-pub struct Update {
-    pub monitor: Monitor,
-    pub settings: MonitorSettings,
-    /// The fields to write; whether it is paused comes apart.
+pub struct Update<M, W> {
+    pub stored: M,
+    pub wanted: W,
+    /// The fields to write; whether it is switched on comes apart.
     pub changes: Vec<Change>,
-    pub paused: Option<bool>,
+    pub switched: Option<bool>,
 }
 
-impl MonitorSteps {
-    /// The stored monitors these steps are about.
-    pub fn ids(&self) -> HashSet<Uuid> {
-        let updated = self.update.iter().map(|update| &update.monitor);
-
-        updated
-            .chain(&self.pause)
-            .chain(&self.delete)
-            .map(|monitor| monitor.id)
-            .collect()
+impl<M, W> Default for Steps<M, W> {
+    fn default() -> Self {
+        Self {
+            create: Vec::new(),
+            update: Vec::new(),
+        }
     }
+}
+
+/// Labels that do not exist yet, with the id each will have.
+#[derive(Default)]
+pub struct Labels {
+    pub tags: Vec<(Uuid, String)>,
+    pub groups: Vec<(Uuid, String)>,
+    pub environments: Vec<(Uuid, String)>,
+}
+
+impl Labels {
+    pub fn is_empty(&self) -> bool {
+        self.tags.is_empty() && self.groups.is_empty() && self.environments.is_empty()
+    }
+
+    /// The id of what goes by this name now or once this plan is carried out.
+    fn find<T>(known: &Directory<T>, id_of: impl Fn(&T) -> Uuid, new: &[(Uuid, String)], name: &str) -> Option<Uuid> {
+        let planned = || new.iter().find(|(_, planned)| names::is_same(planned, name));
+
+        known.find(name).map(id_of).or_else(|| Some(planned()?.0))
+    }
+
+    fn plan<T>(known: &Directory<T>, id_of: impl Fn(&T) -> Uuid, new: &mut Vec<(Uuid, String)>, name: &str) -> Uuid {
+        Self::find(known, id_of, new, name).unwrap_or_else(|| {
+            let id = uuid7();
+            new.push((id, name.to_owned()));
+
+            id
+        })
+    }
+
+    pub fn tag(&self, known: &Known, name: &str) -> Option<Uuid> {
+        Self::find(&known.tags, |tag| tag.id, &self.tags, name)
+    }
+
+    pub fn group(&self, known: &Known, name: &str) -> Option<Uuid> {
+        Self::find(&known.groups, |group| group.id, &self.groups, name)
+    }
+
+    pub fn environment(&self, known: &Known, name: &str) -> Option<Uuid> {
+        Self::find(&known.environments, |it| it.id, &self.environments, name)
+    }
+
+    pub fn plan_tag(&mut self, known: &Known, name: &str) -> Uuid {
+        Self::plan(&known.tags, |tag| tag.id, &mut self.tags, name)
+    }
+
+    pub fn plan_group(&mut self, known: &Known, name: &str) -> Uuid {
+        Self::plan(&known.groups, |group| group.id, &mut self.groups, name)
+    }
+
+    pub fn plan_environment(&mut self, known: &Known, name: &str) -> Uuid {
+        Self::plan(&known.environments, |it| it.id, &mut self.environments, name)
+    }
+}
+
+/// Works out a plan, kind by kind.
+pub struct Planner<'a> {
+    pub document: &'a Document,
+    pub snapshot: &'a Snapshot,
+    pub purpose: Purpose,
+    /// What the document is at fault for.
+    pub problems: &'a Problems,
+    /// What is stored and in the way.
+    pub conflicts: Vec<Problem>,
+    pub targets: Targets,
+    pub references: References,
+    /// What the items use, by the id of what each is about.
+    pub uses: Vec<(Uuid, Uuid)>,
+    pub plan: Plan,
+}
+
+/// An item next to the record it is about.
+pub struct Comparison<'a, M, W> {
+    pub head: &'a Head,
+    pub target: Target,
+    pub stored: Option<&'a M>,
+    pub wanted: W,
+    pub changes: Vec<Change>,
+    pub switched: Option<Switched>,
+    pub not_compared: Vec<String>,
+}
+
+/// Whether to switch something on or off, and how to tell.
+pub struct Switched {
+    pub to: bool,
+    change: Change,
+}
+
+/// One that was switched off for being gone from the document comes back with it, and one that someone switched off stays
+/// off. `off` is what the field says of something that is switched off.
+pub fn switching(
+    field: &'static str,
+    stored: bool,
+    off: bool,
+    has_mark: bool,
+    wanted: Option<bool>,
+) -> Option<Switched> {
+    let was_pruned = stored == off && has_mark;
+    let wanted = wanted.unwrap_or(if was_pruned { !off } else { stored });
+
+    if wanted != stored {
+        return Some(Switched {
+            to: wanted,
+            change: Change::new(field, stored, wanted),
+        });
+    }
+
+    was_pruned.then(|| Switched {
+        to: stored,
+        change: Change::new("pruned", true, false),
+    })
 }
 
 impl Plan {
     /// Compares the document with what is stored. What makes it impossible comes back in `problems` when the document is
-    /// at fault, and in `conflicts` when what is stored is in the way.
+    /// at fault, and next to the plan when what is stored is in the way.
     pub fn make(
         document: &Document,
-        snapshot: &Snapshot,
+        mut snapshot: Snapshot,
         purpose: Purpose,
         problems: &Problems,
-        conflicts: &mut Vec<Problem>,
-    ) -> laravel::Result<Self> {
-        let mut plan = Self::default();
-        let mut claimed = HashSet::new();
-        let finder = Finder::new(document, snapshot);
+    ) -> laravel::Result<(Self, Vec<Problem>)> {
+        let mut conflicts = Vec::new();
+        let targets = Targets::find(document, &snapshot, &mut conflicts);
+        let references = References::new(document, &snapshot, &targets);
+        snapshot.known.channels = references.names(Kind::NotificationChannel);
 
-        for item in &document.monitors {
-            let stored = match finder.find(item) {
-                Ok(stored) => stored,
-                Err(conflict) => {
-                    conflicts.push(conflict);
-                    continue;
-                }
-            };
+        let mut planner = Planner {
+            document,
+            snapshot: &snapshot,
+            purpose,
+            problems,
+            conflicts,
+            targets,
+            references,
+            uses: Vec::new(),
+            plan: Self::default(),
+        };
 
-            if stored.is_some_and(|stored| !claimed.insert(stored.monitor.id)) {
-                conflicts.push(conflict(
-                    item,
-                    "adopt_id",
-                    "adopt_conflict",
-                    "Another item is about the same record. Change the keys in two runs.",
-                ));
-                continue;
-            }
+        channels::plan(&mut planner)?;
+        monitors::plan(&mut planner)?;
+        prune::plan(&mut planner);
 
-            if let Some(settings) = settings(item, stored, snapshot, &document.managed_by, purpose, problems) {
-                plan.compare(item, stored, settings, snapshot, purpose)?;
-            }
-        }
-
-        plan.prune(document, snapshot, &claimed, conflicts);
-        plan.entries.extend(snapshot.unnamed.iter().map(orphaned));
+        let Planner {
+            mut plan, conflicts, ..
+        } = planner;
         plan.entries
             .sort_by(|a, b| (a.kind, &a.key, a.id).cmp(&(b.kind, &b.key, b.id)));
+        plan.warnings
+            .sort_by(|a, b| (a.kind, &a.key, &a.message).cmp(&(b.kind, &b.key, &b.message)));
 
         if plan.entries.iter().any(|entry| !entry.secrets_not_compared.is_empty()) {
             plan.warnings.push(Warning {
@@ -159,168 +295,22 @@ impl Plan {
             });
         }
 
-        Ok(plan)
-    }
-
-    fn compare(
-        &mut self,
-        item: &MonitorItem,
-        stored: Option<&Stored>,
-        settings: MonitorSettings,
-        snapshot: &Snapshot,
-        purpose: Purpose,
-    ) -> laravel::Result<()> {
-        let not_compared = item.not_compared(purpose);
-        let is_told = |change: &Change| {
-            !(change.is_secret() && (purpose == Purpose::PreviewBlind || not_compared.contains(&change.field)))
-        };
-        let entry = |action, id, changes| Entry {
-            kind: Kind::Monitor,
-            key: Some(item.key.clone()),
-            id,
-            name: item.name.clone(),
-            action,
-            reason: None,
-            queued: false,
-            changes,
-            secrets_not_compared: not_compared.clone(),
-        };
-
-        let Some(stored) = stored else {
-            let mut changes = monitors::describe(&settings, &snapshot.known)?;
-            changes.retain(is_told);
-            self.entries.push(entry(Action::Create, None, changes));
-            self.monitors.create.push(settings);
-
-            return Ok(());
-        };
-
-        let monitor = &stored.monitor;
-        let mut changes = monitor_changes::compare(stored, &settings, &snapshot.known)?;
-        changes.retain(is_told);
-        let (paused, change) = pausing(monitor, settings.paused);
-
-        if changes.is_empty() && change.is_none() {
-            self.unchanged += 1;
-
-            if !not_compared.is_empty() {
-                self.entries
-                    .push(entry(Action::Unchanged, Some(monitor.id), Vec::new()));
-            }
-
-            return Ok(());
-        }
-
-        let told = changes.iter().cloned().chain(change).collect();
-        self.entries.push(entry(Action::Update, Some(monitor.id), told));
-        self.monitors.update.push(Update {
-            monitor: monitor.clone(),
-            settings,
-            changes,
-            paused,
-        });
-
-        Ok(())
-    }
-
-    /// Clears up the monitors of this configuration that it no longer names, as far as it asks for that.
-    fn prune(
-        &mut self,
-        document: &Document,
-        snapshot: &Snapshot,
-        claimed: &HashSet<Uuid>,
-        conflicts: &mut Vec<Problem>,
-    ) {
-        if !document.manages(Kind::Monitor) {
-            return;
-        }
-
-        let options = &document.options;
-        let is_kept = |stored: &&Stored| stored.monitor.managed_by.as_ref() == Some(&document.managed_by);
-        let kept: Vec<&Stored> = snapshot.monitors.iter().filter(is_kept).collect();
-        let is_emptied = options.prune != Prune::None && !document.has_items(Kind::Monitor) && !kept.is_empty();
-
-        if is_emptied && !options.allow_empty.contains(&Kind::Monitor) {
-            conflicts.push(Problem {
-                path: Kind::Monitor.list().to_owned(),
-                kind: Some(Kind::Monitor.name()),
-                key: None,
-                code: Some("empty_kind"),
-                message: format!(
-                    "The document has no monitors, while this configuration keeps {}. Add \"monitors\" to options.allow_empty when that is meant.",
-                    kept.len()
-                ),
-            });
-        }
-
-        for stored in kept.into_iter().filter(|stored| !claimed.contains(&stored.monitor.id)) {
-            let monitor = &stored.monitor;
-            let users = snapshot.users.get(&monitor.id);
-            let action = match options.prune {
-                Prune::None => Action::Orphaned,
-                Prune::Pause if monitor.paused && monitor.pruned_at.is_some() => Action::PrunedBefore,
-                // Someone else switched it off, and it stays theirs to switch on...
-                Prune::Pause if monitor.paused => Action::Orphaned,
-                Prune::Pause => Action::Pause,
-                Prune::Delete if users.is_some() => Action::Keep,
-                Prune::Delete => Action::Delete,
-            };
-
-            match action {
-                Action::Pause => self.monitors.pause.push(monitor.clone()),
-                Action::Delete => self.monitors.delete.push(monitor.clone()),
-                Action::Keep => self
-                    .warnings
-                    .push(still_used(monitor, users.map_or(&[], Vec::as_slice))),
-                _ => {}
-            }
-
-            self.entries.push(Entry {
-                kind: Kind::Monitor,
-                key: monitor.key.clone(),
-                id: Some(monitor.id),
-                name: monitor.name.clone(),
-                action,
-                reason: (action == Action::Keep).then_some("still_used"),
-                queued: false,
-                changes: Vec::new(),
-                secrets_not_compared: Vec::new(),
-            });
-        }
-
-        let is_queued = self.monitors.delete.len() > DELETED_AT_ONCE;
-        for entry in self.entries.iter_mut().filter(|entry| entry.action == Action::Delete) {
-            entry.queued = is_queued;
-        }
-
-        let count = self.monitors.pause.len() + self.monitors.delete.len();
-        if count > options.max_prunes {
-            conflicts.push(Problem {
-                path: "options.max_prunes".to_owned(),
-                kind: None,
-                key: None,
-                code: Some("too_many_prunes"),
-                message: format!(
-                    "This would clear up {count} records, and options.max_prunes allows {}. Raise it when that is meant.",
-                    options.max_prunes
-                ),
-            });
-        }
+        Ok((plan, conflicts))
     }
 
     pub fn summary(&self) -> Summary {
-        let count = |actions: &[Action]| {
-            let of_these = self.entries.iter().filter(|entry| actions.contains(&entry.action));
+        let count = |is_counted: fn(Action) -> bool| {
+            let of_these = self.entries.iter().filter(|entry| is_counted(entry.action));
 
             of_these.count()
         };
 
         Summary {
-            create: count(&[Action::Create]),
-            update: count(&[Action::Update]),
+            create: count(|action| action == Action::Create),
+            update: count(|action| action == Action::Update),
             unchanged: self.unchanged,
-            prune: count(&[Action::Pause, Action::Delete]),
-            orphaned: count(&[Action::Orphaned]),
+            prune: count(Action::clears_up),
+            orphaned: count(|action| action == Action::Orphaned),
         }
     }
 
@@ -328,6 +318,22 @@ impl Plan {
         let summary = self.summary();
 
         summary.create + summary.update + summary.prune > 0
+    }
+
+    /// The stored records of this kind to which this happens.
+    pub fn ids(&self, kind: Kind, action: Action) -> Vec<Uuid> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.kind == kind && entry.action == action)
+            .filter_map(|entry| entry.id)
+            .collect()
+    }
+
+    /// Tells the ids of what was made.
+    pub fn tell_new_ids(&mut self) {
+        for entry in &mut self.entries {
+            entry.id = entry.id.or(entry.new_id);
+        }
     }
 
     /// Stands for this plan and no other. A difference in a secret is left out: a key that may only read is not told of
@@ -362,207 +368,71 @@ impl Plan {
     }
 }
 
+impl Planner<'_> {
+    /// Puts what becomes of an item in the plan.
+    pub fn settle<M: Clone, W>(&mut self, steps: fn(&mut Plan) -> &mut Steps<M, W>, comparison: Comparison<'_, M, W>) {
+        let Comparison {
+            head,
+            target,
+            stored,
+            wanted,
+            mut changes,
+            switched,
+            not_compared,
+        } = comparison;
+        changes.retain(|change| {
+            !(change.is_secret() && (self.purpose == Purpose::PreviewBlind || not_compared.contains(&change.field)))
+        });
+
+        let mut entry = Entry {
+            kind: head.kind,
+            key: Some(head.key.clone()),
+            id: target.stored(),
+            name: head.name.clone(),
+            action: Action::Unchanged,
+            reason: None,
+            queued: false,
+            changes: Vec::new(),
+            secrets_not_compared: not_compared,
+            new_id: None,
+        };
+        let plan = &mut self.plan;
+
+        match (stored, target) {
+            (None, Target::New(id)) => {
+                entry.action = Action::Create;
+                entry.new_id = Some(id);
+                entry.changes = changes;
+                steps(plan).create.push((id, wanted));
+            }
+            (Some(stored), _) if !changes.is_empty() || switched.is_some() => {
+                let to = switched.as_ref().map(|switched| switched.to);
+                entry.action = Action::Update;
+                entry.changes.extend(changes.iter().cloned());
+                entry.changes.extend(switched.map(|switched| switched.change));
+                steps(plan).update.push(Update {
+                    stored: stored.clone(),
+                    wanted,
+                    changes,
+                    switched: to,
+                });
+            }
+            _ => {
+                plan.unchanged += 1;
+
+                if entry.secrets_not_compared.is_empty() {
+                    return;
+                }
+            }
+        }
+
+        plan.entries.push(entry);
+    }
+}
+
 fn mac(key: &[u8], message: &[u8]) -> laravel::Result<Vec<u8>> {
     let mut mac = Hmac::<Sha256>::new_from_slice(key)?;
     mac.update(message);
 
     Ok(mac.finalize().into_bytes().to_vec())
-}
-
-/// Finds the stored record an item is about.
-struct Finder<'a> {
-    document: &'a Document,
-    by_key: HashMap<&'a str, &'a Stored>,
-    by_id: HashMap<Uuid, &'a Stored>,
-}
-
-impl<'a> Finder<'a> {
-    fn new(document: &'a Document, snapshot: &'a Snapshot) -> Self {
-        let stored = snapshot.monitors.iter();
-
-        Self {
-            document,
-            by_key: stored
-                .clone()
-                .filter_map(|stored| Some((stored.monitor.key.as_deref()?, stored)))
-                .collect(),
-            by_id: stored.map(|stored| (stored.monitor.id, stored)).collect(),
-        }
-    }
-
-    fn find(&self, item: &MonitorItem) -> Result<Option<&'a Stored>, Problem> {
-        let with_key = self.by_key.get(item.key.as_str()).copied();
-        let stored = match item.adopt_id {
-            None => with_key,
-            Some(id) => {
-                let Some(adopted) = self.by_id.get(&id).copied() else {
-                    return Err(conflict(item, "adopt_id", "adopt_conflict", "Nothing has this id."));
-                };
-
-                if with_key.is_some_and(|with_key| with_key.monitor.id != id) {
-                    return Err(conflict(
-                        item,
-                        "adopt_id",
-                        "adopt_conflict",
-                        "Another record has the key of this item already.",
-                    ));
-                }
-
-                Some(adopted)
-            }
-        };
-        let Some(stored) = stored else {
-            return Ok(None);
-        };
-
-        let keeper = stored.monitor.managed_by.as_ref();
-        let is_allowed = match (keeper, self.document.options.adopt) {
-            (Some(keeper), _) if *keeper == self.document.managed_by => true,
-            (None, Adopt::Unmanaged) | (_, Adopt::Any) => true,
-            _ => false,
-        };
-
-        match is_allowed {
-            true => Ok(Some(stored)),
-            false => Err(conflict(item, "key", "owned_by_other", &owned_by(keeper))),
-        }
-    }
-}
-
-fn owned_by(keeper: Option<&ManagedBy>) -> String {
-    match keeper {
-        Some(ManagedBy {
-            tool,
-            scope: Some(scope),
-        }) => format!("This record is kept by {tool}/{scope}. Set options.adopt to \"any\" to take it over."),
-        Some(ManagedBy { tool, scope: None }) => {
-            format!("This record is kept by {tool}. Set options.adopt to \"any\" to take it over.")
-        }
-        None => "This record exists and no configuration keeps it. Set options.adopt to \"unmanaged\" to take it over."
-            .to_owned(),
-    }
-}
-
-fn conflict(item: &MonitorItem, field: &str, code: &'static str, message: &str) -> Problem {
-    Problem {
-        path: format!("{}.{field}", item.path),
-        kind: Some(Kind::Monitor.name()),
-        key: Some(item.key.clone()),
-        code: Some(code),
-        message: message.to_owned(),
-    }
-}
-
-/// The settings an item asks for, or `None` when something is wrong with it that only shows next to what is stored.
-fn settings(
-    item: &MonitorItem,
-    stored: Option<&Stored>,
-    snapshot: &Snapshot,
-    managed_by: &ManagedBy,
-    purpose: Purpose,
-    problems: &Problems,
-) -> Option<MonitorSettings> {
-    let problem = |field: String, code, message: &str| {
-        problems.add(Problem {
-            path: format!("{}.{field}", item.path),
-            kind: Some(Kind::Monitor.name()),
-            key: Some(item.key.clone()),
-            code,
-            message: message.to_owned(),
-        });
-    };
-
-    problems.none_in(|| {
-        let channel_ids = item.channels.as_ref().map(|channels| {
-            let id = |channel: &monitors::Reference| {
-                let id = snapshot.channels.get(&channel.key).copied();
-
-                if id.is_none() {
-                    // One in the defaults is wrong once, not for every item...
-                    let is_own = channel.path.starts_with(&item.path);
-                    problems.add(Problem {
-                        path: channel.path.clone(),
-                        kind: is_own.then_some(Kind::Monitor.name()),
-                        key: is_own.then(|| item.key.clone()),
-                        code: None,
-                        message: "No notification channel has this key.".to_owned(),
-                    });
-                }
-
-                id
-            };
-
-            channels.iter().filter_map(id).collect()
-        });
-        let probe = match item.probe(stored.map(|stored| &stored.monitor), purpose) {
-            Ok(probe) => probe,
-            Err(wrong) => {
-                problem(wrong.field, wrong.code, wrong.message);
-                return None;
-            }
-        };
-        let settings = item.settings(managed_by, probe, channel_ids);
-
-        if let Some((field, message)) = settings.problem() {
-            problem(field.to_owned(), None, message);
-        }
-
-        Some(settings)
-    })
-}
-
-/// Whether to pause or resume the monitor, and how to tell. One that was switched off for being gone from the document
-/// comes back with it, and one that someone switched off stays off.
-fn pausing(monitor: &Monitor, wanted: Option<bool>) -> (Option<bool>, Option<Change>) {
-    let was_pruned = monitor.paused && monitor.pruned_at.is_some();
-    let wanted = wanted.unwrap_or(monitor.paused && !was_pruned);
-
-    if wanted != monitor.paused {
-        return (Some(wanted), Some(Change::new("paused", monitor.paused, wanted)));
-    }
-
-    match was_pruned {
-        true => (Some(true), Some(Change::new("pruned", true, false))),
-        false => (None, None),
-    }
-}
-
-fn orphaned(record: &Record) -> Entry {
-    Entry {
-        kind: record.kind,
-        key: record.key.clone(),
-        id: Some(record.id),
-        name: record.name.clone(),
-        action: Action::Orphaned,
-        reason: None,
-        queued: false,
-        changes: Vec::new(),
-        secrets_not_compared: Vec::new(),
-    }
-}
-
-fn still_used(monitor: &Monitor, users: &[Record]) -> Warning {
-    let mut names: Vec<String> = users
-        .iter()
-        .map(|user| format!("the {} \"{}\"", user.kind.name().replace('_', " "), user.name))
-        .collect();
-    names.sort();
-    let more = names.len().saturating_sub(3);
-    names.truncate(3);
-    let and_more = if more > 0 {
-        format!(" and {more} more")
-    } else {
-        String::new()
-    };
-
-    Warning {
-        code: "still_used",
-        kind: Some(Kind::Monitor),
-        key: monitor.key.clone(),
-        message: format!(
-            "{} was not deleted, as it is still used by {}{and_more}.",
-            monitor.name,
-            names.join(", ")
-        ),
-    }
 }

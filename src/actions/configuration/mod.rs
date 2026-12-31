@@ -2,10 +2,14 @@
 
 pub mod answer;
 pub mod apply;
+pub mod channels;
 pub mod document;
 pub mod fields;
+pub mod item;
 pub mod monitors;
 pub mod plan;
+pub mod prune;
+pub mod references;
 pub mod snapshot;
 pub mod write;
 

@@ -9,6 +9,7 @@ use laravel::str::Uuid;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
+use url::Url;
 
 /// Something that keeps a configuration from being applied, and where it is.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -129,6 +130,29 @@ impl<'a> Place<'a> {
         match text.trim().is_empty() {
             true => self.refuse("May not be empty."),
             false => Some(text),
+        }
+    }
+
+    /// Text that only holds certain characters.
+    pub fn text_of(&self, most: usize, is_allowed: impl Fn(char) -> bool, message: &str) -> Option<String> {
+        let text = self.filled(most)?;
+
+        match text.chars().all(is_allowed) {
+            true => Some(text),
+            false => self.refuse(message),
+        }
+    }
+
+    pub fn url(&self, schemes: &[&str]) -> Option<String> {
+        let url = self.filled(2048)?;
+        let is_clean = !url
+            .chars()
+            .any(|char| char.is_control() || char.is_whitespace() || char == '\\');
+        let parsed = Url::parse(&url).ok().filter(|_| is_clean && url.contains("://"));
+
+        match parsed.is_some_and(|parsed| schemes.contains(&parsed.scheme()) && parsed.has_host()) {
+            true => Some(url),
+            false => self.refuse(format!("Must be an {} URL.", schemes.join(" or "))),
         }
     }
 
@@ -264,6 +288,11 @@ impl<'a> Fields<'a> {
 
     pub fn has(&self, name: &str) -> bool {
         self.get(name).is_some()
+    }
+
+    /// Whether the object itself names the field, whatever the defaults say.
+    pub fn names(&self, name: &str) -> bool {
+        self.own.get(name).is_some_and(|value| !value.is_null())
     }
 
     fn path_of(&self, name: &str) -> String {
