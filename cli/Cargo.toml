@@ -1,0 +1,38 @@
+[package]
+name = "uppy"
+version = "0.10.2"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+description = "The command-line client of uppybase"
+
+# Not a member of the server's package: its Docker image is built from the root manifest and `src` alone.
+[workspace]
+
+[dependencies]
+clap = { version = "4.6", features = ["derive", "wrap_help"] }
+regex-lite = "0.1"
+serde = "1"
+# Pinned: how it reads a value decides what people have configured. See docs/adr/0041.
+serde-saphyr = { version = "=3.1.0", default-features = false, features = ["deserialize"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls", "platform-verifier"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+signal-hook = { version = "0.4", features = ["extended-siginfo"] }
+
+[target.'cfg(not(unix))'.dependencies]
+signal-hook = { version = "0.4", default-features = false }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = "symbols"

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use laravel::db;
 use laravel::model::update;
+use laravel::prelude::*;
 use laravel::str::Uuid;
 use laravel::validation::invalid;
 use serde::Serialize;
@@ -79,6 +80,8 @@ pub enum Refusal {
     TooLong,
     /// It alerts every channel, so there is no choice of channels to add to or take from.
     AllChannels,
+    /// It has as many tags as fit.
+    TooManyTags,
 }
 
 /// What came of a change to a selection.
@@ -128,9 +131,10 @@ pub fn names(monitors: &[Monitor]) -> Vec<&str> {
 }
 
 pub async fn pause(monitors: Vec<Monitor>) -> laravel::Result<Outcome> {
+    let everyone = ids(&monitors);
     let outcome = Outcome::sort(monitors, |monitor| Ok(!monitor.paused));
 
-    update!(Monitor::query().filter(Monitor::id.is_in(ids(&outcome.changed))) { paused: true }).await?;
+    monitors::pause(&everyone).await?;
 
     Ok(outcome)
 }
@@ -212,10 +216,25 @@ pub async fn set_environment(monitors: Vec<Monitor>, name: Option<&str>) -> lara
     Ok(outcome)
 }
 
+/// The form and the API take no more tags than this for a monitor.
+const MOST_TAGS: usize = 20;
+
 /// Adds a tag and leaves the other tags alone.
 pub async fn add_tag(monitors: Vec<Monitor>, tag_id: Uuid) -> laravel::Result<Outcome> {
     let tagged = tagged(&monitors, tag_id).await?;
-    let outcome = Outcome::sort(monitors, |monitor| Ok(!tagged.contains(&monitor.id)));
+    let mut counts: HashMap<Uuid, usize> = HashMap::new();
+    let rows: Vec<Uuid> = db::table("monitor_tag")
+        .filter(db::col("monitor_id").is_in(ids(&monitors)))
+        .pluck("monitor_id")
+        .await?;
+    for id in rows {
+        *counts.entry(id).or_default() += 1;
+    }
+    let outcome = Outcome::sort(monitors, |monitor| match counts.get(&monitor.id) {
+        _ if tagged.contains(&monitor.id) => Ok(false),
+        Some(count) if *count >= MOST_TAGS => Err(Refusal::TooManyTags),
+        _ => Ok(true),
+    });
     let ids = ids(&outcome.changed);
 
     if !ids.is_empty() {
@@ -377,6 +396,7 @@ pub async fn delete(monitors: &[Monitor]) -> laravel::Result<bool> {
 
     update!(Monitor::query().filter(Monitor::id.is_in(ids(monitors))) {
         paused: true,
+        pruned_at: None,
         deleting: true,
         key: None,
         managed_by: None,
@@ -389,6 +409,38 @@ pub async fn delete(monitors: &[Monitor]) -> laravel::Result<bool> {
     .await?;
 
     Ok(false)
+}
+
+/// Queues the deletion again of monitors that have been waiting for it for long. The job is queued after what marked them is
+/// stored, so it is lost when the app stops in between or the queue cannot be reached.
+pub async fn delete_forgotten() -> laravel::Result<()> {
+    let monitor_ids: Vec<Uuid> = Monitor::query()
+        .filter(Monitor::deleting.eq(true) & Monitor::updated_at.lt(laravel::now().minus(1.hour())))
+        .pluck(Monitor::id)
+        .await?;
+
+    if !monitor_ids.is_empty() {
+        DeleteMonitors { monitor_ids }.dispatch().await?;
+    }
+
+    Ok(())
+}
+
+/// Takes the monitors out of everything that names them, as deleting them would. For those that are to be deleted by the
+/// worker and may not be found anywhere until then.
+pub async fn take_out(monitors: &[Monitor]) -> laravel::Result<()> {
+    for table in [
+        "service_role_members",
+        "monitor_status_page",
+        "maintenance_window_monitor",
+    ] {
+        db::table(table)
+            .filter(db::col("monitor_id").is_in(ids(monitors)))
+            .delete()
+            .await?;
+    }
+
+    Ok(())
 }
 
 /// Deletes a few of the marked monitors at a time until this much time has passed, and gives back which are left. One
@@ -415,7 +467,8 @@ pub async fn delete_for(monitor_ids: Vec<Uuid>, limit: Duration) -> laravel::Res
     Ok(left)
 }
 
-async fn delete_together(ids: &[Uuid]) -> laravel::Result<()> {
+/// Deletes the monitors now, however many there are.
+pub async fn delete_together(ids: &[Uuid]) -> laravel::Result<()> {
     Monitor::query().filter(Monitor::id.is_in(ids)).delete().await?;
 
     flows::stop_runs_about_any(ids).await

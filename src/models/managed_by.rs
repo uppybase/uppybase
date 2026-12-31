@@ -1,3 +1,5 @@
+use std::fmt;
+
 use laravel::db::{self, Condition};
 use laravel::model::{Column, Model};
 use serde::Serialize;
@@ -14,6 +16,27 @@ pub struct ManagedBy {
     pub tool: String,
     #[validate(max_length(128))]
     pub scope: Option<String>,
+}
+
+impl fmt::Display for ManagedBy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.scope {
+            Some(scope) => write!(f, "{}/{scope}", self.tool),
+            None => write!(f, "{}", self.tool),
+        }
+    }
+}
+
+impl ManagedBy {
+    /// Matches what exactly this configuration keeps, and not what others of the same tool do.
+    pub fn keeps<M: Model>(&self, column: Column<M, Option<ManagedBy>>) -> Condition {
+        let tool = column.path("tool").eq(&self.tool);
+
+        match &self.scope {
+            Some(scope) => tool & column.path("scope").eq(scope),
+            None => tool & column.path("scope").is_null(),
+        }
+    }
 }
 
 /// A tool, and which of its configurations when only that one is meant.

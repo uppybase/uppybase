@@ -1,4 +1,3 @@
-use laravel::model::update;
 use laravel::prelude::*;
 
 use crate::actions::logs::{self, Event};
@@ -6,8 +5,8 @@ use crate::actions::monitors;
 use crate::http::toast;
 use crate::models::Monitor;
 
-pub async fn store(mut monitor: Monitor) -> laravel::Result<Redirect> {
-    update!(monitor { paused: true }).await?;
+pub async fn store(monitor: Monitor) -> laravel::Result<Redirect> {
+    monitors::pause(&[monitor.id]).await?;
 
     logs::record(Event::MonitorPaused).on(&monitor).await?;
     toast::warning("monitor_paused", &monitor.name)?;

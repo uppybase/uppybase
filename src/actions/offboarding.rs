@@ -331,7 +331,11 @@ async fn take_off_shared_pages(holdings: &Holdings) -> laravel::Result<()> {
 }
 
 async fn publish(page: &mut StatusPage, published: bool) -> laravel::Result<()> {
-    update!(page { published }).await?;
+    update!(page {
+        published,
+        pruned_at: None
+    })
+    .await?;
     cache::forget(&page.cache_key()).await?;
 
     Ok(())

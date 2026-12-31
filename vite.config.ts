@@ -13,7 +13,7 @@ export default defineConfig({
         printWidth: 120,
         tabWidth: 4,
         singleQuote: true,
-        ignorePatterns: ['**/*.md', 'resources/views/**', '.claude/**'],
+        ignorePatterns: ['**/*.md', 'resources/views/**', 'cli/schema/**', '.claude/**'],
     },
     plugins: lazyPlugins(() => [
         laravel({

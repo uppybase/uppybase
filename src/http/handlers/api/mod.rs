@@ -1,7 +1,10 @@
 pub mod announcements;
+pub mod applies;
+pub mod apply_previews;
 pub mod backups;
 pub mod by_key;
 pub mod check_results;
+pub mod configurations;
 pub mod environments;
 pub mod filters;
 pub mod groups;

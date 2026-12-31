@@ -57,6 +57,55 @@ jobs:
             - name: Test
               run: cargo test --locked
 
+    uppy:
+        name: uppy (${{ matrix.system }})
+        runs-on: ${{ matrix.runner }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - system: Linux
+                      runner: ubuntu-latest
+                    - system: macOS
+                      runner: macos-latest
+                    - system: Windows
+                      runner: windows-latest
+        defaults:
+            run:
+                working-directory: cli
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+            AWS_LC_SYS_PREBUILT_NASM: 1
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+              with:
+                  toolchain: stable
+                  components: rustfmt, clippy
+
+            - name: Check formatting
+              if: matrix.system == 'Linux'
+              run: cargo fmt --check
+
+            - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+              with:
+                  workspaces: cli
+                  cache-on-failure: true
+
+            - name: Lint
+              run: cargo clippy --locked --all-targets -- -D warnings
+
+            # The tests write paths and shell commands the way Unix does.
+            - name: Test
+              if: matrix.system != 'Windows'
+              run: cargo test --locked
+
+            - name: Try it
+              run: cargo run --locked -- version
+
     minimum-rust:
         name: Oldest supported Rust
         runs-on: ubuntu-latest
@@ -74,8 +123,16 @@ jobs:
                   rustup default "$version"
 
             - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+              with:
+                  workspaces: |
+                      .
+                      cli
 
             - name: Check
+              run: cargo check --locked
+
+            - name: Check uppy
+              working-directory: cli
               run: cargo check --locked
 
     dependencies:
@@ -89,6 +146,17 @@ jobs:
               with:
                   arguments: --locked
                   # The Rust that comes with the action is too old for .cargo/config.toml.
+                  rust-version: stable
+
+            - name: The same for uppy
+              uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+              with:
+                  arguments: >-
+                      --locked
+                      --target x86_64-unknown-linux-musl
+                      --target aarch64-apple-darwin
+                      --target x86_64-pc-windows-msvc
+                  manifest-path: cli/Cargo.toml
                   rust-version: stable
 
     frontend:
@@ -201,6 +269,13 @@ jobs:
               run: |
                   last="$(.github/scripts/last-release.sh)"
                   .github/scripts/try-install.sh "$IMAGE" "$last"
+
+            - name: Manage it with uppy
+              env:
+                  CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+              run: |
+                  cargo build --locked --manifest-path cli/Cargo.toml
+                  .github/scripts/try-uppy.sh "$IMAGE" cli/target/debug/uppy
 
             - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:

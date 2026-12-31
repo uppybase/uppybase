@@ -80,6 +80,10 @@ pub struct Monitor {
     #[default]
     #[serde(skip)]
     pub deleting: bool,
+    /// When a configuration that no longer names this monitor switched it off; `None` once anyone or anything else decides
+    /// whether it is off.
+    #[serde(skip)]
+    pub pruned_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 
@@ -287,12 +291,12 @@ impl Probe {
             return self;
         };
 
-        for header in http.headers.iter_mut().filter(|header| header.value.is_none()) {
-            header.value = stored
-                .headers
-                .iter()
-                .find(|known| known.name.eq_ignore_ascii_case(&header.name))
-                .and_then(|known| known.value.clone());
+        let sent = http.headers.clone();
+        for (index, header) in http.headers.iter_mut().enumerate() {
+            if header.value.is_none() {
+                header.value =
+                    HttpHeader::counterpart(&stored.headers, &sent, index).and_then(|known| known.value.clone());
+            }
         }
 
         match (&mut http.auth, &stored.auth) {
@@ -314,7 +318,7 @@ impl Probe {
 }
 
 /// Whether two addresses have the same scheme, host and port, read the way the check itself reads them.
-fn is_same_server(a: &str, b: &str) -> bool {
+pub fn is_same_server(a: &str, b: &str) -> bool {
     match (Url::parse(a), Url::parse(b)) {
         (Ok(a), Ok(b)) => a.origin() == b.origin(),
         _ => a == b,
@@ -397,6 +401,18 @@ pub struct HttpHeader {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
+}
+
+impl HttpHeader {
+    /// The header among `known` that `sent[index]` stands for. A name that is sent more than once stands for each of them
+    /// in turn.
+    pub fn counterpart<'a>(known: &'a [Self], sent: &[Self], index: usize) -> Option<&'a Self> {
+        let is_same = |header: &&Self| header.name.eq_ignore_ascii_case(&sent[index].name);
+        let before = sent[..index].iter().filter(is_same).count();
+        let mut same = known.iter().filter(is_same);
+
+        same.clone().nth(before).or_else(|| same.next())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

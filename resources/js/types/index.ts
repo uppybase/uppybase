@@ -399,7 +399,7 @@ export interface Toast {
 }
 
 export interface SkippedMonitors {
-    reason: 'scheduled' | 'timeout' | 'too_long' | 'all_channels';
+    reason: 'scheduled' | 'timeout' | 'too_long' | 'all_channels' | 'too_many_tags';
     count: number;
     monitors: { id: string; name: string }[];
 }

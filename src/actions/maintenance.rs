@@ -6,12 +6,16 @@ use laravel::model::{SyncChanges, create, update};
 use laravel::str::Uuid;
 use laravel::time::{Span, Timestamp, ToSpan};
 use laravel::validation::invalid;
+use serde_json::{Value, json};
 
+use crate::actions::changes::{self, Change};
 use crate::actions::coverage::{self, Coverage, Selection};
 use crate::actions::identity::{self, Identity, KeyTaken, Saved};
 use crate::actions::logs::Event;
 use crate::actions::status_pages;
-use crate::models::{ApiAccess, ApiKey, MaintenanceWindow, Monitor, Occurrence, Recurrence, Selector};
+use crate::models::{
+    ApiAccess, ApiKey, Label, MaintenanceWindow, ManagedBy, Monitor, Occurrence, Recurrence, Selector,
+};
 
 /// Everything a person or API client chooses about a maintenance window.
 pub struct MaintenanceSettings {
@@ -66,6 +70,7 @@ pub enum NotRunning {
     NotInProgress,
 }
 
+#[derive(Clone)]
 pub enum Schedule {
     Once { starts_at: Timestamp, ends_at: Timestamp },
     Repeating(Recurrence),
@@ -80,7 +85,7 @@ impl Schedule {
     }
 
     // A repeating window is stored with its first occurrence from now on, which is also where the series begins...
-    fn first_occurrence(&self) -> laravel::Result<(Occurrence, Option<Recurrence>)> {
+    pub fn first_occurrence(&self) -> laravel::Result<(Occurrence, Option<Recurrence>)> {
         match self {
             Schedule::Once { starts_at, ends_at } => Ok((
                 Occurrence {
@@ -98,16 +103,32 @@ impl Schedule {
 }
 
 impl Schedule {
+    /// Whether this is work that happens once and goes on right now.
+    pub fn is_in_progress(&self) -> bool {
+        match *self {
+            Schedule::Once { starts_at, ends_at } => Occurrence { starts_at, ends_at }.is_in_progress(),
+            Schedule::Repeating(_) => false,
+        }
+    }
+
+    /// The start, the end and the recurrence, of which it has either the first two or the last.
+    pub fn parts(&self) -> (Option<Timestamp>, Option<Timestamp>, Option<&Recurrence>) {
+        match self {
+            Schedule::Once { starts_at, ends_at } => (Some(*starts_at), Some(*ends_at), None),
+            Schedule::Repeating(recurrence) => (None, None, Some(recurrence)),
+        }
+    }
+
     /// Whether the window is already planned like this. Work that was finished early has a new end, but its plan is
     /// still the old one: sent again, that plan does not start the work anew.
-    fn is_plan_of(&self, window: &MaintenanceWindow) -> bool {
+    pub fn is_plan_of(&self, window: &MaintenanceWindow) -> bool {
         match self {
             Schedule::Once { starts_at, ends_at } => {
                 window.recurrence.is_none()
                     && window.starts_at == *starts_at
                     && (window.ends_at == *ends_at || window.is_past() && window.planned_ends_at == Some(*ends_at))
             }
-            Schedule::Repeating(recurrence) => window.recurrence.as_ref() == Some(recurrence),
+            Schedule::Repeating(recurrence) => window.recurrence.as_ref().is_some_and(|it| it.repeats_like(recurrence)),
         }
     }
 }
@@ -173,12 +194,14 @@ pub struct Ahead {
 }
 
 pub async fn create(settings: MaintenanceSettings) -> laravel::Result<MaintenanceWindow> {
-    let window = db::transaction(async |_| {
+    let key = settings.identity.asked();
+    let created = db::transaction(async |_| {
         settings.identity.claim::<MaintenanceWindow>(None).await?;
 
         Box::pin(insert(settings)).await
     })
-    .await?;
+    .await;
+    let window = identity::or_taken::<MaintenanceWindow, _>(created, key.as_deref()).await?;
     status_pages::forget_all().await?;
 
     Ok(window)
@@ -188,9 +211,10 @@ pub async fn update(
     window: MaintenanceWindow,
     settings: MaintenanceSettings,
 ) -> laravel::Result<Saved<MaintenanceWindow>> {
-    let saved = db::transaction(async |_| Box::pin(change(window.id, settings)).await).await?;
+    let key = settings.identity.asked();
+    let saved = db::transaction(async |_| Box::pin(change(window.id, settings)).await).await;
 
-    show_changes(saved).await
+    show_changes(identity::or_taken::<MaintenanceWindow, _>(saved, key.as_deref()).await?).await
 }
 
 /// Updates the window with this key, or creates it when there is none.
@@ -199,9 +223,9 @@ pub async fn put(key: &str, settings: MaintenanceSettings) -> laravel::Result<Sa
         Some(id) => Box::pin(change(id, settings)).await,
         None => Ok(Saved::Created(Box::pin(insert(settings)).await?)),
     })
-    .await?;
+    .await;
 
-    show_changes(saved).await
+    show_changes(identity::or_taken::<MaintenanceWindow, _>(saved, Some(key)).await?).await
 }
 
 async fn show_changes(saved: Saved<MaintenanceWindow>) -> laravel::Result<Saved<MaintenanceWindow>> {
@@ -213,43 +237,202 @@ async fn show_changes(saved: Saved<MaintenanceWindow>) -> laravel::Result<Saved<
 }
 
 async fn insert(settings: MaintenanceSettings) -> laravel::Result<MaintenanceWindow> {
-    let covered = settings.covers.stored(None).await?;
-    let (first, recurrence) = settings.schedule.first_occurrence()?;
+    let author = settings.author;
+    let wanted = settings.wanted(None).await?;
 
-    if recurrence.is_none() && first.is_in_progress() {
-        settings.covers.ensure_not_empty().await?;
+    if wanted.schedule.is_in_progress() {
+        wanted.covers.ensure_not_empty().await?;
     }
 
-    let window = create!(MaintenanceWindow {
-        title: settings.title,
-        description: settings.description,
-        starts_at: first.starts_at,
-        ends_at: first.ends_at,
-        recurrence,
-        all_monitors: settings.covers.all_monitors,
-        selector: covered.selector,
-        key: settings.identity.key_or(None),
-        managed_by: settings.identity.managed_by_or(None),
-        api_key_id: settings.author.api_key_id,
-    })
-    .await?;
-
-    window.monitors().sync(&covered.monitor_ids).await?;
-
-    Ok(window)
+    add(laravel::str::uuid7(), wanted, author.api_key_id).await
 }
 
 async fn change(id: Uuid, settings: MaintenanceSettings) -> laravel::Result<Saved<MaintenanceWindow>> {
-    let mut window = held(id).await?;
+    let window = held(id).await?;
     settings
         .identity
         .claim::<MaintenanceWindow>(window.key.as_ref())
         .await?;
-    let saved_at = window.updated_at;
-    let is_new_plan = !settings.schedule.is_plan_of(&window);
 
-    if is_new_plan {
-        let (first, recurrence) = settings.schedule.first_occurrence()?;
+    let mut stored = Stored::load(window).await?;
+    let wanted = settings.wanted(Some(&stored)).await?;
+    let changed = changes::logged(&compare(&stored, &wanted, &|id| id.to_string()));
+
+    if !changed.is_empty() {
+        if wanted.has_to_find_something(Some(&stored)) {
+            wanted.covers.ensure_not_empty().await?;
+        }
+        write(&mut stored, wanted).await?;
+    }
+
+    Ok(Saved::changed(stored.window, changed))
+}
+
+/// A window with the monitors chosen one by one.
+#[derive(Clone)]
+pub struct Stored {
+    pub window: MaintenanceWindow,
+    /// In the order of their ids.
+    pub monitor_ids: Vec<Uuid>,
+}
+
+impl Stored {
+    async fn load(window: MaintenanceWindow) -> laravel::Result<Self> {
+        let mut monitor_ids: Vec<Uuid> = window.monitors().query().pluck(Monitor::id).await?;
+        monitor_ids.sort_unstable();
+
+        Ok(Self { window, monitor_ids })
+    }
+}
+
+/// Everything about a window, with what its settings leave out filled in.
+pub struct Wanted {
+    pub title: String,
+    pub description: Option<String>,
+    pub schedule: Schedule,
+    /// With the monitors in the order of their ids.
+    pub covers: Selection,
+    pub key: Option<String>,
+    pub managed_by: Option<ManagedBy>,
+}
+
+impl MaintenanceSettings {
+    async fn wanted(mut self, stored: Option<&Stored>) -> laravel::Result<Wanted> {
+        self.covers = self.covers.existing().await?;
+
+        Ok(self.wanted_of(stored))
+    }
+
+    /// What the window becomes with these settings, which cover monitors that exist.
+    pub fn wanted_of(self, stored: Option<&Stored>) -> Wanted {
+        let window = stored.map(|stored| &stored.window);
+
+        Wanted {
+            title: self.title,
+            description: self.description,
+            schedule: self.schedule,
+            covers: self.covers.kept(window.and_then(|window| window.selector.as_ref())),
+            key: self.identity.key_or(window.and_then(|window| window.key.as_ref())),
+            managed_by: self
+                .identity
+                .managed_by_or(window.and_then(|window| window.managed_by.as_ref())),
+        }
+    }
+}
+
+impl Wanted {
+    /// Whether saving this has work in progress that only just began, or that covers something else by its selector.
+    /// Whoever does that counts on their monitors being quiet.
+    pub fn has_to_find_something(&self, stored: Option<&Stored>) -> bool {
+        match stored.map(|stored| &stored.window) {
+            Some(window) if self.schedule.is_plan_of(window) => {
+                window.recurrence.is_none() && window.is_active() && self.covers.selector != window.selector
+            }
+            _ => self.schedule.is_in_progress(),
+        }
+    }
+}
+
+/// The fields in which the window differs. `name_of` tells what to call monitors and labels.
+pub fn compare(stored: &Stored, wanted: &Wanted, name_of: &dyn Fn(Uuid) -> String) -> Vec<Change> {
+    let window = &stored.window;
+    let mut changes = Vec::new();
+    macro_rules! compare_fields {
+        ($($field:literal: $from:expr, $to:expr;)+) => {
+            $(if $from != $to {
+                changes.push(Change::new($field, &$from, &$to));
+            })+
+        };
+    }
+    compare_fields! {
+        "title": window.title, wanted.title;
+        "description": window.description, wanted.description;
+        "key": window.key, wanted.key;
+        "managed_by": window.managed_by, wanted.managed_by;
+        "all_monitors": window.all_monitors, wanted.covers.all_monitors;
+    }
+
+    if !wanted.schedule.is_plan_of(window) {
+        let once = |time: Timestamp| window.recurrence.is_none().then_some(time);
+        let (starts_at, ends_at, recurrence) = wanted.schedule.parts();
+        compare_fields! {
+            "starts_at": once(window.starts_at), starts_at;
+            "ends_at": once(window.ends_at), ends_at;
+            "recurrence": window.recurrence.as_ref(), recurrence;
+        }
+    }
+    if stored.monitor_ids != wanted.covers.monitor_ids {
+        let (from, to) = (
+            sorted_names(&stored.monitor_ids, name_of),
+            sorted_names(&wanted.covers.monitor_ids, name_of),
+        );
+
+        changes.push(Change::new("monitors", from, to));
+    }
+    if window.selector != wanted.covers.selector {
+        let show = |selector: &Option<Selector>| selector.as_ref().map(|selector| describe_selector(selector, name_of));
+
+        changes.push(Change::new(
+            "selector",
+            show(&window.selector),
+            show(&wanted.covers.selector),
+        ));
+    }
+
+    changes
+}
+
+pub fn sorted_names(ids: &[Uuid], name_of: &dyn Fn(Uuid) -> String) -> Vec<String> {
+    let mut names: Vec<String> = ids.iter().map(|id| name_of(*id)).collect();
+    names.sort();
+
+    names
+}
+
+/// A selector the way someone writes it.
+pub fn describe_selector(selector: &Selector, name_of: &dyn Fn(Uuid) -> String) -> Value {
+    let named = |labels: &Option<Vec<Label>>| {
+        let ids: Vec<Uuid> = labels.as_ref()?.iter().map(|label| label.id).collect();
+
+        Some(sorted_names(&ids, name_of))
+    };
+    let fields = ["tags", "groups", "environments", "services"].into_iter();
+    let said = fields
+        .zip(selector.fields().map(named))
+        .filter_map(|(field, names)| Some((field.to_owned(), json!(names?))));
+
+    Value::Object(said.collect())
+}
+
+/// Creates a window over monitors that exist.
+pub async fn add(id: Uuid, wanted: Wanted, api_key_id: Option<Uuid>) -> laravel::Result<MaintenanceWindow> {
+    let (first, recurrence) = wanted.schedule.first_occurrence()?;
+    let window = create!(MaintenanceWindow {
+        id,
+        title: wanted.title,
+        description: wanted.description,
+        starts_at: first.starts_at,
+        ends_at: first.ends_at,
+        recurrence,
+        all_monitors: wanted.covers.all_monitors,
+        selector: wanted.covers.selector,
+        key: wanted.key,
+        managed_by: wanted.managed_by,
+        api_key_id,
+    })
+    .await?;
+
+    window.monitors().sync(&wanted.covers.monitor_ids).await?;
+
+    Ok(window)
+}
+
+/// Saves everything about a window. A plan that is still the same is not begun anew.
+pub async fn write(stored: &mut Stored, wanted: Wanted) -> laravel::Result<()> {
+    let window = &mut stored.window;
+
+    if !wanted.schedule.is_plan_of(window) {
+        let (first, recurrence) = wanted.schedule.first_occurrence()?;
 
         update!(window {
             starts_at: first.starts_at,
@@ -262,19 +445,21 @@ async fn change(id: Uuid, settings: MaintenanceSettings) -> laravel::Result<Save
         .await?;
     }
 
-    let changes = cover(&mut window, &settings.covers, is_new_plan).await?;
-
     update!(window {
-        title: settings.title,
-        description: settings.description,
-        key: settings.identity.key_or(window.key.as_ref()),
-        managed_by: settings.identity.managed_by_or(window.managed_by.as_ref()),
+        title: wanted.title,
+        description: wanted.description,
+        all_monitors: wanted.covers.all_monitors,
+        selector: wanted.covers.selector,
+        key: wanted.key,
+        managed_by: wanted.managed_by,
     })
     .await?;
 
-    let is_changed = window.updated_at != saved_at || changes != SyncChanges::default();
+    if stored.monitor_ids != wanted.covers.monitor_ids {
+        window.monitors().sync(&wanted.covers.monitor_ids).await?;
+    }
 
-    Ok(Saved::updated(window, is_changed))
+    Ok(())
 }
 
 /// Has the window cover something else. Work that is in progress has to find something there, when it only just began
@@ -284,14 +469,14 @@ async fn cover(
     covers: &Selection,
     has_begun: bool,
 ) -> laravel::Result<SyncChanges<Uuid>> {
-    let covered = covers.stored(window.selector.as_ref()).await?;
+    let covered = covers.clone().existing().await?.kept(window.selector.as_ref());
 
     if window.recurrence.is_none() && window.is_active() && (has_begun || covered.selector != window.selector) {
         covers.ensure_not_empty().await?;
     }
 
     update!(window {
-        all_monitors: covers.all_monitors,
+        all_monitors: covered.all_monitors,
         selector: covered.selector,
     })
     .await?;
@@ -310,7 +495,8 @@ async fn held(id: Uuid) -> laravel::Result<MaintenanceWindow> {
 /// With the key of work in progress it goes on, for at least as long as asked: whoever starts counts on that time, also
 /// when an earlier run was broken off and left its window behind.
 pub async fn start(start: Start) -> laravel::Result<(Saved<MaintenanceWindow>, Option<Event>)> {
-    let (saved, event) = db::transaction(async |_| {
+    let key = start.identity.asked();
+    let started = db::transaction(async |_| {
         let stored = match &start.identity.key {
             Some(Some(key)) => identity::reserve::<MaintenanceWindow>(key).await?,
             _ => None,
@@ -334,7 +520,8 @@ pub async fn start(start: Start) -> laravel::Result<(Saved<MaintenanceWindow>, O
             }
         }
     })
-    .await?;
+    .await;
+    let (saved, event) = identity::or_taken::<MaintenanceWindow, _>(started, key.as_deref()).await?;
 
     Ok((show_changes(saved).await?, event))
 }
@@ -404,13 +591,17 @@ async fn lengthen(window: &mut MaintenanceWindow, minutes: i32) -> laravel::Resu
 /// comes back next time. Work that is not in progress stays as it is.
 pub async fn finish(window: MaintenanceWindow) -> laravel::Result<Saved<MaintenanceWindow>> {
     let saved = db::transaction(async |_| {
+        let now = as_stored(laravel::now().timestamp());
+        // Monitors come before windows wherever both are held, or two could wait for each other...
+        if window.is_active() {
+            waiting(&coverage::of_one(&window).await?, now).await?;
+        }
         let mut window = held(window.id).await?;
 
         if !window.is_active() {
             return Ok(Saved::Unchanged(window));
         }
 
-        let now = as_stored(laravel::now().timestamp());
         // The scheduler does this for every window in progress, but one can come and go between two of its rounds.
         check_soon(&coverage::of_one(&window).await?, now).await?;
 
@@ -483,39 +674,44 @@ pub async fn delete(window: MaintenanceWindow) -> laravel::Result<()> {
     status_pages::forget_all().await
 }
 
-/// What a window keeps of a selection.
-struct Covered {
-    monitor_ids: Vec<Uuid>,
-    selector: Option<Selector>,
-}
-
 impl Selection {
-    // A window over all monitors keeps no list, so monitors added later are covered too...
-    async fn stored(&self, current: Option<&Selector>) -> laravel::Result<Covered> {
+    /// Without the monitors that were deleted while the form was open, instead of failing the save.
+    async fn existing(mut self) -> laravel::Result<Self> {
+        let monitors = Monitor::find_many(std::mem::take(&mut self.monitor_ids)).await?;
+        self.monitor_ids = monitors.iter().map(|monitor| monitor.id).collect();
+
+        if let Some(problem) = self.problem() {
+            invalid!(monitor_ids => problem);
+        }
+
+        Ok(self)
+    }
+
+    /// Why no window can cover this, if so.
+    pub fn problem(&self) -> Option<&'static str> {
+        let is_empty = !self.all_monitors && self.monitor_ids.is_empty() && self.selector.is_none();
+
+        is_empty.then_some("Choose at least one monitor, or cover all of them.")
+    }
+
+    /// What a window keeps of this. One over all monitors keeps no list, so monitors added later are covered too.
+    fn kept(mut self, current: Option<&Selector>) -> Self {
         if self.all_monitors {
-            return Ok(Covered {
-                monitor_ids: Vec::new(),
-                selector: None,
-            });
+            return Self {
+                all_monitors: true,
+                ..Self::default()
+            };
         }
 
-        let monitor_ids: Vec<Uuid> = Monitor::find_many(self.monitor_ids.clone())
-            .await?
-            .iter()
-            .map(|monitor| monitor.id)
-            .collect();
-
-        if monitor_ids.is_empty() && self.selector.is_none() {
-            invalid!(monitor_ids => "Choose at least one monitor, or cover all of them.");
-        }
-
+        self.monitor_ids.sort_unstable();
+        self.monitor_ids.dedup();
         // The same labels under a new name are no change.
-        let selector = match (&self.selector, current) {
-            (Some(selector), Some(current)) if selector.picks_like(current) => Some(current.clone()),
-            (selector, _) => selector.clone(),
-        };
+        if let Some(current) = current.filter(|current| self.selector.as_ref().is_some_and(|it| it.picks_like(current)))
+        {
+            self.selector = Some(current.clone());
+        }
 
-        Ok(Covered { monitor_ids, selector })
+        self
     }
 }
 
@@ -602,16 +798,8 @@ pub async fn hold_due(maintenance: &Maintenance) -> laravel::Result<()> {
 }
 
 async fn check_soon(coverage: &Coverage, now: Timestamp) -> laravel::Result<()> {
-    let waiting = Monitor::query().filter(Monitor::next_check_at.gt(now));
-    let waiting = match coverage {
-        Coverage::Only(ids) => waiting.filter(Monitor::id.is_in(ids.iter().copied().collect::<Vec<Uuid>>())),
-        Coverage::All => waiting,
-    };
-
-    // Held in the order a change to many monitors takes them, or the two could wait for each other...
     db::transaction(async |_| {
-        let ids: Vec<Uuid> = waiting.pluck(Monitor::id).await?;
-        identity::hold_all::<Monitor>(&ids).await?;
+        let ids = waiting(coverage, now).await?;
         update!(Monitor::query().filter(Monitor::id.is_in(&ids) & Monitor::next_check_at.gt(now)) {
             next_check_at: now,
         })
@@ -620,6 +808,19 @@ async fn check_soon(coverage: &Coverage, now: Timestamp) -> laravel::Result<()> 
         Ok(())
     })
     .await
+}
+
+/// The covered monitors that are not due yet, held in the order a change to many monitors takes them.
+async fn waiting(coverage: &Coverage, now: Timestamp) -> laravel::Result<Vec<Uuid>> {
+    let waiting = Monitor::query().filter(Monitor::next_check_at.gt(now));
+    let waiting = match coverage {
+        Coverage::Only(ids) => waiting.filter(Monitor::id.is_in(ids.iter().copied().collect::<Vec<Uuid>>())),
+        Coverage::All => waiting,
+    };
+    let ids: Vec<Uuid> = waiting.pluck(Monitor::id).await?;
+    identity::hold_all::<Monitor>(&ids).await?;
+
+    Ok(ids)
 }
 
 /// When the latest window covering the monitor ended, if that was less than `within` ago. What a window covered is not

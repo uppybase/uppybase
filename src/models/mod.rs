@@ -50,7 +50,7 @@ pub use maintenance_window::{
 pub use managed_by::{ManagedBy, ManagedByFilter};
 pub use monitor::{
     CronSchedule, DisplayStatus, DnsRecordType, HttpAuth, HttpHeader, HttpMethod, HttpProbe, JsonAssertion,
-    JsonOperator, Monitor, MonitorFactory, MonitorStatus, Probe, ProbeKind, PushProbe, StatusRange,
+    JsonOperator, Monitor, MonitorFactory, MonitorStatus, Probe, ProbeKind, PushProbe, StatusRange, is_same_server,
 };
 pub use monitor_environment::{MonitorEnvironment, MonitorEnvironmentFactory};
 pub use monitor_group::{GroupOffboarding, MonitorGroup, MonitorGroupFactory};

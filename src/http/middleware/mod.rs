@@ -113,9 +113,11 @@ pub async fn identify_api_key(auth: Auth<ApiKey>, request: Request, next: Next) 
 pub async fn throttle_api_key(request: Request, next: Next) -> laravel::Result<Response> {
     let config = laravel::config();
     let limits = config.section::<Api>();
-    let throttle = match *request.method() {
-        Method::GET | Method::HEAD => Throttle::per_minute(limits.reads_per_minute.get()).bucket("api-reads"),
-        _ => Throttle::per_minute(limits.writes_per_minute.get()).bucket("api-writes"),
+    // A preview writes nothing, though it is sent with a POST for the size of what it is about...
+    let is_read = matches!(*request.method(), Method::GET | Method::HEAD) || request.path() == "/api/v1/apply/preview";
+    let throttle = match is_read {
+        true => Throttle::per_minute(limits.reads_per_minute.get()).bucket("api-reads"),
+        false => Throttle::per_minute(limits.writes_per_minute.get()).bucket("api-writes"),
     };
 
     throttle.handle(request, next).await

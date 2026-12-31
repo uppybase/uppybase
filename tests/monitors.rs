@@ -1,9 +1,9 @@
 use app::jobs::CheckMonitor;
 use app::models::{
     CheckResult, DnsRecordType, HttpAuth, HttpHeader, HttpMethod, HttpProbe, Incident, JsonAssertion, JsonOperator,
-    Monitor, MonitorStatus, Probe, PushProbe, User,
+    Monitor, MonitorGroup, MonitorStatus, Probe, PushProbe, Service, ServiceRole, ServiceRoleMember, User,
 };
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::queue;
 use laravel::testing::prelude::*;
 
@@ -904,4 +904,76 @@ async fn the_overview_keeps_a_status_it_is_narrowed_to_and_still_lists_every_mon
         .equals("status", json!(null));
 
     Ok(())
+}
+
+#[laravel::test]
+async fn pausing_or_resuming_a_monitor_that_a_configuration_switched_off_is_a_decision_of_its_own(
+    app: Application,
+) -> laravel::Result<()> {
+    let admin = User::factory().create().await?;
+    let group = MonitorGroup::factory().create().await?;
+    let monitor = create!(Monitor::factory() { group_id: group.id }).await?;
+    let service = Service::factory().create().await?;
+    let role = create!(ServiceRole::factory() { service_id: service.id }).await?;
+    create!(ServiceRoleMember {
+        service_role_id: role.id,
+        monitor_id: monitor.id,
+    })
+    .await?;
+    let selection = json!({ "selection": { "monitor_ids": [monitor.id] } });
+    let paths = [
+        (format!("/monitors/{}/pause", monitor.id), json!({})),
+        (format!("/groups/{}/pause", group.id), json!({})),
+        (format!("/services/{}/pause", service.id), json!({})),
+        ("/monitor-selection/pause".to_owned(), selection),
+    ];
+
+    for (path, body) in paths {
+        for is_pause in [true, false] {
+            update!(Monitor::query().filter(Monitor::id.eq(monitor.id)) {
+                paused: true,
+                pruned_at: laravel::now(),
+            })
+            .await?;
+
+            let request = match is_pause {
+                true => app.post(&path),
+                false => app.delete(&path),
+            };
+            request
+                .acting_as(&admin)
+                .from("/")
+                .json(&body)
+                .await
+                .assert_redirect_to("/");
+
+            let monitor = Monitor::find_or_fail(monitor.id).await?;
+            assert_eq!(
+                (monitor.paused, monitor.pruned_at),
+                (is_pause, None),
+                "{path} {is_pause}"
+            );
+        }
+    }
+
+    Ok(())
+}
+
+#[test]
+fn a_header_that_is_there_twice_keeps_both_its_values() {
+    let probe = |values: [Option<&str>; 2]| {
+        Probe::Http(HttpProbe {
+            url: "https://example.com".to_owned(),
+            headers: values
+                .map(|value| HttpHeader {
+                    name: "X-Key".to_owned(),
+                    value: value.map(str::to_owned),
+                })
+                .into(),
+            ..HttpProbe::default()
+        })
+    };
+    let stored = probe([Some("one"), Some("two")]);
+
+    assert_eq!(probe([None, None]).keeping_secrets_of(&stored), stored);
 }
