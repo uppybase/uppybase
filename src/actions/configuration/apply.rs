@@ -17,7 +17,7 @@ use super::{Answer, Refusal};
 use crate::actions::logs::{self, Event};
 use crate::actions::{identity, names, status_pages};
 use crate::jobs::ForgetStatusPages;
-use crate::models::{ManagedBy, Monitor, NotificationChannel, Service, StatusPage};
+use crate::models::{MaintenanceWindow, ManagedBy, Monitor, NotificationChannel, Service, StatusPage};
 
 /// How long to wait for someone else who applies the same configuration.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -36,10 +36,10 @@ pub async fn preview(sent: &[u8], may_compare_secrets: bool) -> laravel::Result<
     Ok(Answer::new(plan, fingerprint, false))
 }
 
-/// Makes the installation as the document says, all of it or nothing.
-pub async fn apply(sent: &[u8]) -> laravel::Result<Answer> {
+/// Makes the installation as the document says, all of it or nothing. The windows it makes are of the API key that asks.
+pub async fn apply(sent: &[u8], api_key_id: Option<Uuid>) -> laravel::Result<Answer> {
     let document = read(sent, Purpose::Apply).await?;
-    let applied = db::transaction_with_attempts(2, async |_| Box::pin(carry_out(&document)).await).await;
+    let applied = db::transaction_with_attempts(2, async |_| Box::pin(carry_out(&document, api_key_id)).await).await;
 
     if applied
         .as_ref()
@@ -102,7 +102,7 @@ async fn plan(document: &Document, purpose: Purpose) -> laravel::Result<Plan> {
     Ok(plan)
 }
 
-async fn carry_out(document: &Document) -> laravel::Result<Answer> {
+async fn carry_out(document: &Document, api_key_id: Option<Uuid>) -> laravel::Result<Answer> {
     wait_for_others(&document.managed_by).await?;
 
     let mut plan = Box::pin(held(document)).await?;
@@ -121,7 +121,7 @@ async fn carry_out(document: &Document) -> laravel::Result<Answer> {
         return Err(Refusal::plan_changed(fingerprint).into());
     }
 
-    Box::pin(write::write(&mut plan)).await?;
+    Box::pin(write::write(&mut plan, api_key_id)).await?;
 
     if shows_to_visitors(document) {
         ForgetStatusPages.dispatch().await?;
@@ -223,6 +223,16 @@ impl Held {
                 ids(channels, Kind::NotificationChannel, Action::Disable),
                 deleted(Kind::NotificationChannel),
             )
+            .await?;
+
+        let windows = plan
+            .windows
+            .update
+            .iter()
+            .map(|update| update.stored.window.id)
+            .collect();
+        is_new |= self
+            .hold::<MaintenanceWindow>(windows, deleted(Kind::MaintenanceWindow))
             .await?;
 
         // Names come after the rows that will go by them...

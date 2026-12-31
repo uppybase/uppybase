@@ -25,8 +25,10 @@ A tool that keeps many monitors had to send a request for each, and to work out 
 - New code that pauses, resumes, publishes, unpublishes, enables or disables a record has to clear `pruned_at`.
 - A document that is applied holds the rows it changes until all of them are written. Checks of those monitors wait for that; others go on.
 - Deleting a monitor takes its results along, and nobody can wait for that when there are many: five hundred with a month of checks every five minutes, over four million rows, took 17 seconds in the request. So more than ten are only let go. They are paused, lose their key and `managed_by`, and are taken out of services, status pages and maintenance, all in the transaction; the worker deletes them after it. The answer calls them `queued`. The next run does not see them, and a key that comes back makes a new monitor. If the worker fails they are left as paused monitors that nothing keeps, and the log says so.
+- What visitors see on a status page is cached. A run forgets that as soon as it is done, and also has the worker do it, for when it is stopped in between.
+- Two services, or two status pages, cannot trade a name, an address or a monitor in one run: whichever is written first is in the way of the other. The answer says what has it, and it takes two runs.
 - A key that is taken by someone else during a run undoes the run with a `409`. Reserving thousands of keys first would take a lock for each.
-- Maintenance windows are refused until they are built, so a document never seems to do what it does not.
+- Work that starts now, with a duration, is no part of a document: every run would start it again. A deploy script keeps starting and finishing its own window.
 
 ## Alternatives considered
 

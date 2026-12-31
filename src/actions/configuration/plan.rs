@@ -13,13 +13,13 @@ use super::fields::{Problem, Problems};
 use super::item::{Head, Purpose};
 use super::references::{References, Target, Targets};
 use super::snapshot::{Record, Snapshot};
-use super::{channels, monitors, pages, prune, services as service_items};
+use super::{channels, monitors, pages, prune, services as service_items, windows};
 use crate::actions::changes::Change;
 use crate::actions::monitor_changes::Known;
 use crate::actions::monitors::{Links, MonitorSettings};
 use crate::actions::names::{self, Directory};
-use crate::actions::{notification_channels, services, status_pages};
-use crate::models::{Monitor, NotificationChannel, RoleKind};
+use crate::actions::{maintenance, notification_channels, services, status_pages};
+use crate::models::{Monitor, NotificationChannel, RoleKind, Selector};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -114,6 +114,7 @@ pub struct Plan {
     pub monitors: Steps<Monitor, (MonitorSettings, Links)>,
     pub services: Steps<services::Stored, services::Wanted>,
     pub pages: Steps<status_pages::Stored, status_pages::Wanted>,
+    pub windows: Steps<maintenance::Stored, maintenance::Wanted>,
     unchanged: usize,
 }
 
@@ -224,6 +225,12 @@ pub struct Planner<'a> {
     pub roles: HashMap<Uuid, Vec<Role>>,
     /// The kind and name of each of them.
     pub roles_by_id: HashMap<Uuid, (RoleKind, String)>,
+    /// What each service will be called.
+    pub service_names: HashMap<Uuid, String>,
+    /// The labels each monitor of the document will have.
+    pub labelled: HashMap<Uuid, Vec<Uuid>>,
+    /// The selectors that have to match something once this is done, with the item and the place that says so.
+    pub has_to_match: Vec<(Selector, Head, String)>,
     /// What the items use, by the id of what each is about.
     pub uses: Vec<(Uuid, Uuid)>,
     pub plan: Plan,
@@ -295,6 +302,13 @@ impl Plan {
             references,
             roles: roles(&snapshot),
             roles_by_id: HashMap::new(),
+            service_names: snapshot
+                .services
+                .iter()
+                .map(|(id, stored)| (*id, stored.service.name.clone()))
+                .collect(),
+            labelled: HashMap::new(),
+            has_to_match: Vec::new(),
             uses: Vec::new(),
             plan: Self::default(),
         };
@@ -304,7 +318,9 @@ impl Plan {
         service_items::plan(&mut planner);
         planner.know_roles();
         pages::plan(&mut planner);
+        windows::plan(&mut planner)?;
         prune::plan(&mut planner);
+        windows::check_matches(&mut planner);
 
         let Planner {
             mut plan, conflicts, ..
@@ -413,13 +429,31 @@ impl Planner<'_> {
     /// What a document calls something: a record by its key and a label by its name. A record without a key goes by its
     /// id.
     pub fn name(&self, id: Uuid) -> String {
+        self.name_if_known(id).cloned().unwrap_or_else(|| id.to_string())
+    }
+
+    pub fn name_if_known(&self, id: Uuid) -> Option<&String> {
         let label = || self.plan.labels.name(id).or_else(|| self.snapshot.known.label(id));
 
-        self.references
-            .key(id)
-            .or_else(label)
-            .cloned()
-            .unwrap_or_else(|| id.to_string())
+        self.references.key(id).or_else(label)
+    }
+
+    /// The monitors in each service as they will be.
+    pub fn members(&self) -> HashMap<Uuid, Vec<Uuid>> {
+        let named = self.targets.stored();
+        let mut members: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        let stored = self.snapshot.services.iter().filter(|(id, _)| !named.contains(id));
+
+        for (id, stored) in stored {
+            let of_roles = stored.roles.iter().flat_map(|role| role.members.iter());
+
+            members.insert(*id, of_roles.map(|member| member.monitor_id).collect());
+        }
+        for (by, of) in &self.uses {
+            members.entry(*by).or_default().push(*of);
+        }
+
+        members
     }
 
     fn know_roles(&mut self) {

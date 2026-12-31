@@ -275,6 +275,9 @@ pub fn plan(planner: &mut Planner<'_>) -> laravel::Result<()> {
         };
         let monitor = stored.map(|stored| &stored.monitor);
 
+        let labels = links.tag_ids.iter().flatten();
+        let labels = labels.chain(&links.group_id).chain(&links.environment_id);
+        planner.labelled.insert(id, labels.copied().collect());
         planner
             .uses
             .extend(links.channel_ids.iter().flatten().map(|channel_id| (id, *channel_id)));

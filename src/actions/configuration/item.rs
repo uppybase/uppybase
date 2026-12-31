@@ -56,10 +56,13 @@ impl Head {
 
     /// The same for something deeper in the item.
     pub fn problem_at(&self, path: &str, code: Option<&'static str>, message: impl Into<String>) -> Problem {
+        // One in the defaults is wrong once, not for every item...
+        let is_own = path.starts_with(&self.path);
+
         Problem {
             path: path.to_owned(),
-            kind: Some(self.kind.name()),
-            key: Some(self.key.clone()),
+            kind: is_own.then_some(self.kind.name()),
+            key: is_own.then(|| self.key.clone()),
             code,
             message: message.into(),
         }

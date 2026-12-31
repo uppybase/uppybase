@@ -177,6 +177,7 @@ pub fn plan(planner: &mut Planner<'_>) {
             None => describe(&wanted, &name_of),
         };
         needs.insert(id, wanted.needs.clone());
+        planner.service_names.insert(id, wanted.name.clone());
         planner.roles.insert(
             id,
             wanted

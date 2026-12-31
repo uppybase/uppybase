@@ -13,6 +13,7 @@ pub mod prune;
 pub mod references;
 pub mod services;
 pub mod snapshot;
+pub mod windows;
 pub mod write;
 
 pub use answer::{Answer, Refusal};

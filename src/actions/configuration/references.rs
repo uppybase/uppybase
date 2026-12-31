@@ -191,15 +191,7 @@ impl References {
         let id = self.known(kind, &reference.key);
 
         if id.is_none() {
-            // One in the defaults is wrong once, not for every item...
-            let is_own = reference.path.starts_with(&of.path);
-            problems.add(Problem {
-                path: reference.path.clone(),
-                kind: is_own.then_some(of.kind.name()),
-                key: is_own.then(|| of.key.clone()),
-                code: None,
-                message: format!("No {} has this key.", kind.called()),
-            });
+            problems.add(of.problem_at(&reference.path, None, format!("No {} has this key.", kind.called())));
         }
 
         id

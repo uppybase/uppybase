@@ -8430,6 +8430,10 @@
                             "status_pages": {
                                 "type": "object",
                                 "description": "Any field of a status page except `key`, `adopt_id`, `name`, `slug` and `custom_domain`."
+                            },
+                            "maintenance_windows": {
+                                "type": "object",
+                                "description": "Any field of a maintenance window except `key`, `adopt_id` and `title`."
                             }
                         }
                     },
@@ -8464,6 +8468,14 @@
                             "$ref": "#/components/schemas/ApplyStatusPage"
                         },
                         "description": "The same for status pages."
+                    },
+                    "maintenance_windows": {
+                        "type": "array",
+                        "maxItems": 5000,
+                        "items": {
+                            "$ref": "#/components/schemas/ApplyMaintenanceWindow"
+                        },
+                        "description": "The same for maintenance windows. One that is no longer named is deleted with either way of `prune`, unless it is in progress."
                     }
                 }
             },
@@ -8860,6 +8872,121 @@
                     "published": {
                         "type": "boolean",
                         "description": "Kept as it is when left out, and `false` for a new page."
+                    }
+                }
+            },
+            "ApplyMaintenanceWindow": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["key", "title"],
+                "description": "Planned work, once or repeating. Work that was finished early is not started again by the plan it was made with. There is no `duration_minutes`, as each run would start the work anew.",
+                "properties": {
+                    "key": {
+                        "$ref": "#/components/schemas/Key"
+                    },
+                    "adopt_id": {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "The id of an existing window to give this key, for one that has none or another."
+                    },
+                    "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255
+                    },
+                    "description": {
+                        "type": ["string", "null"],
+                        "maxLength": 2000,
+                        "description": "Public: visitors of every status page that lists a covered monitor can read it."
+                    },
+                    "starts_at": {
+                        "type": ["string", "null"],
+                        "format": "date-time",
+                        "description": "Required without `recurrence`, and refused with it."
+                    },
+                    "ends_at": {
+                        "type": ["string", "null"],
+                        "format": "date-time",
+                        "description": "After `starts_at`. Required without `recurrence`, and refused with it."
+                    },
+                    "recurrence": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/RecurrenceInput"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Makes the window repeat. Its first occurrence is the first one that has not ended yet."
+                    },
+                    "all_monitors": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Cover every monitor, including ones added later. Not together with `monitors` or a `selector`."
+                    },
+                    "monitors": {
+                        "type": "array",
+                        "maxItems": 5000,
+                        "items": {
+                            "$ref": "#/components/schemas/Key"
+                        },
+                        "description": "The monitors to cover one by one. Without `all_monitors` or a `selector` at least one is required."
+                    },
+                    "selector": {
+                        "oneOf": [
+                            {
+                                "$ref": "#/components/schemas/ApplyMaintenanceSelector"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ],
+                        "description": "Cover what matches at the moment, on top of `monitors`. Refused for work that is in progress when it matches nothing."
+                    }
+                }
+            },
+            "ApplyMaintenanceSelector": {
+                "type": "object",
+                "description": "Picks monitors by what they are labelled with. A monitor has to match every field that is sent, and matches a field with any of its names. Every name has to exist, or be made by the same document.",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "properties": {
+                    "tags": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Tags by name, regardless of case.",
+                        "minItems": 1,
+                        "maxItems": 100
+                    },
+                    "groups": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Groups by name, regardless of case.",
+                        "minItems": 1,
+                        "maxItems": 100
+                    },
+                    "environments": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "type": "string"
+                        },
+                        "description": "Environments by name, regardless of case.",
+                        "minItems": 1,
+                        "maxItems": 100
+                    },
+                    "services": {
+                        "type": ["array", "null"],
+                        "items": {
+                            "$ref": "#/components/schemas/Key"
+                        },
+                        "minItems": 1,
+                        "maxItems": 100,
+                        "description": "Services by `key`, for the monitors that play a role in them."
                     }
                 }
             },

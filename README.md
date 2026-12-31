@@ -401,7 +401,7 @@ The API never returns secrets, and keeps the stored ones when a request leaves t
 
 #### Many monitors at once
 
-`POST /api/v1/apply` takes all monitors, services, status pages and notification channels that a script keeps in one document, up to 5000, and changes what differs: all of it or nothing. Send the same document to `/api/v1/apply/preview` to see what that would do first, for which a read key is enough.
+`POST /api/v1/apply` takes all monitors, services, status pages, notification channels and maintenance windows that a script keeps in one document, up to 5000, and changes what differs: all of it or nothing. Send the same document to `/api/v1/apply/preview` to see what that would do first, for which a read key is enough.
 
 ```bash
 curl https://uptime.example.com/api/v1/apply/preview \

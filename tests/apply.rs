@@ -340,12 +340,6 @@ async fn documents_that_cannot_be_read_are_refused(app: Application) -> laravel:
         .refused(422, "invalid_document", &json!({ "monitors": [] }))
         .await;
     assert_eq!(paths(&refusal), ["version", "managed_by"]);
-    let services = with(document(json!([])), "maintenance_windows", json!([]));
-    assert_eq!(
-        paths(&client.refused(422, "invalid_document", &services).await),
-        ["maintenance_windows"]
-    );
-
     let many: Vec<Value> = (0..5001).map(|index| ping(&format!("m{index}"))).collect();
     client.refused(422, "too_large", &document(json!(many))).await;
 

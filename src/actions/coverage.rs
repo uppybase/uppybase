@@ -11,7 +11,7 @@ use crate::actions::names;
 use crate::models::{Label, MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, Selector, Service, Tag};
 
 /// The most names one field of a selector takes.
-const MOST: usize = 100;
+pub const MOST: usize = 100;
 
 /// The monitors a window covers right now.
 #[derive(Clone, Debug)]
@@ -82,9 +82,9 @@ pub async fn matching(selector: &Selector) -> laravel::Result<HashSet<Uuid>> {
 }
 
 /// Which monitors carry a label, by the id of the label.
-type Carriers = HashMap<Uuid, HashSet<Uuid>>;
+pub type Carriers = HashMap<Uuid, HashSet<Uuid>>;
 
-fn matched(selector: &Selector, carriers: &Carriers) -> HashSet<Uuid> {
+pub fn matched(selector: &Selector, carriers: &Carriers) -> HashSet<Uuid> {
     selector
         .fields()
         .into_iter()

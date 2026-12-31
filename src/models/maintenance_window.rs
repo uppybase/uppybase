@@ -230,6 +230,21 @@ const DAYS_AHEAD: i64 = 62;
 impl Recurrence {
     pub const MAX_DURATION_MINUTES: i32 = 24 * 60;
 
+    /// Whether it says the same. Weekdays have no order.
+    pub fn repeats_like(&self, other: &Recurrence) -> bool {
+        let sorted = |recurrence: &Recurrence| {
+            let mut sorted = recurrence.clone();
+            if let Frequency::Weekly { weekdays } = &mut sorted.frequency {
+                weekdays.sort_by_key(|day| day.weekday().to_monday_zero_offset());
+                weekdays.dedup();
+            }
+
+            sorted
+        };
+
+        sorted(self) == sorted(other)
+    }
+
     /// The occurrence in progress at `at`, or else the next one to start; `None` once the series has ended.
     pub fn next_after(&self, at: Timestamp) -> Option<Occurrence> {
         let today = self.zone().to_datetime(at).date();

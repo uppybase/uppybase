@@ -6,8 +6,9 @@ use laravel::db::{self, col};
 use laravel::str::Uuid;
 
 use super::document::{Document, Kind, Prune};
+use super::windows::WindowItem;
 use crate::actions::monitor_changes::{Known, Stored};
-use crate::actions::{group_holdings, mail_settings, services, status_pages};
+use crate::actions::{group_holdings, mail_settings, maintenance, services, status_pages};
 use crate::models::{
     MaintenanceWindow, ManagedBy, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, RoleKind, Tag,
 };
@@ -28,6 +29,10 @@ pub struct Snapshot {
     pub has_mail: bool,
     /// How many people get mail from each page that may be deleted.
     pub subscribers: HashMap<Uuid, i64>,
+    /// The windows there is a record of, when the document has any.
+    pub windows: HashMap<Uuid, maintenance::Stored>,
+    /// Which monitors have which label, by the id of the label. Only read for work that goes on right now.
+    pub labelled: Vec<(Uuid, Uuid)>,
     /// Only read when something may be cleared up.
     pub uses: Uses,
 }
@@ -95,6 +100,10 @@ impl Snapshot {
             ),
             false => Default::default(),
         };
+        let labelled = match document.windows.iter().any(WindowItem::asks_who_matches) {
+            true => labelled().await?,
+            false => Vec::new(),
+        };
         let subscribers = match document.manages(Kind::StatusPage) && document.options.prune == Prune::Delete {
             true => subscribers().await?,
             false => HashMap::new(),
@@ -102,6 +111,10 @@ impl Snapshot {
         let uses = match document.options.prune {
             Prune::None => Uses::default(),
             _ => Box::pin(Uses::load(&windows)).await?,
+        };
+        let windows = match document.manages(Kind::MaintenanceWindow) {
+            true => with_monitors(windows).await?,
+            false => HashMap::new(),
         };
 
         Ok(Self {
@@ -114,6 +127,8 @@ impl Snapshot {
             pages,
             has_mail,
             subscribers,
+            windows,
+            labelled,
             uses,
         })
     }
@@ -209,6 +224,48 @@ async fn windows(document: &Document) -> laravel::Result<Vec<MaintenanceWindow>>
         .await
 }
 
+async fn with_monitors(windows: Vec<MaintenanceWindow>) -> laravel::Result<HashMap<Uuid, maintenance::Stored>> {
+    let rows = covered_by(windows.iter()).await?;
+    let mut stored: HashMap<Uuid, maintenance::Stored> = windows
+        .into_iter()
+        .map(|window| {
+            let monitor_ids = Vec::new();
+
+            (window.id, maintenance::Stored { window, monitor_ids })
+        })
+        .collect();
+
+    for (window_id, monitor_id) in rows {
+        if let Some(stored) = stored.get_mut(&window_id) {
+            stored.monitor_ids.push(monitor_id);
+        }
+    }
+    for stored in stored.values_mut() {
+        stored.monitor_ids.sort_unstable();
+    }
+
+    Ok(stored)
+}
+
+/// The monitors that were chosen one by one, by window.
+async fn covered_by(windows: impl Iterator<Item = &MaintenanceWindow>) -> laravel::Result<Vec<(Uuid, Uuid)>> {
+    db::table("maintenance_window_monitor")
+        .select(["maintenance_window_id", "monitor_id"])
+        .filter(col("maintenance_window_id").is_in(windows.map(|window| window.id)))
+        .get()
+        .await
+}
+
+async fn labelled() -> laravel::Result<Vec<(Uuid, Uuid)>> {
+    db::query!(
+        "SELECT tag_id, monitor_id FROM monitor_tag JOIN monitors ON monitors.id = monitor_id WHERE NOT deleting
+        UNION ALL SELECT group_id, id FROM monitors WHERE group_id IS NOT NULL AND NOT deleting
+        UNION ALL SELECT environment_id, id FROM monitors WHERE environment_id IS NOT NULL AND NOT deleting"
+    )
+    .select_as()
+    .await
+}
+
 fn channel_record(channel: &NotificationChannel) -> Record {
     Record {
         kind: Kind::NotificationChannel,
@@ -294,12 +351,7 @@ impl Uses {
         .select_as()
         .await?;
         let ahead: Vec<&MaintenanceWindow> = windows.iter().filter(|window| !window.is_past()).collect();
-        let covered: Vec<(Uuid, Uuid)> = db::table("maintenance_window_monitor")
-            .select(["maintenance_window_id", "monitor_id"])
-            .filter(col("maintenance_window_id").is_in(ahead.iter().map(|window| window.id)))
-            .get()
-            .await?;
-        pairs.extend(covered);
+        pairs.extend(covered_by(ahead.iter().copied()).await?);
 
         for window in ahead {
             let selector = window.selector.iter();

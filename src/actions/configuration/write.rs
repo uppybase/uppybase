@@ -9,18 +9,20 @@ use crate::actions::logs::{self, Event};
 use crate::actions::monitors::{self, Links, MonitorSettings};
 use crate::actions::notification_channels::{self as channels, Wanted};
 use crate::actions::services::{self, Stored};
-use crate::actions::{changes, environments, monitor_selections, status_pages};
+use crate::actions::{changes, environments, maintenance, monitor_selections, status_pages};
 use crate::models::{
-    Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Service, StatusPage, Tag, TagColor,
+    MaintenanceWindow, Monitor, MonitorEnvironment, MonitorGroup, NotificationChannel, Service, StatusPage, Tag,
+    TagColor,
 };
 
 /// Writes everything in the plan, which nobody else can change by now.
-pub async fn write(plan: &mut Plan) -> laravel::Result<()> {
+pub async fn write(plan: &mut Plan, api_key_id: Option<Uuid>) -> laravel::Result<()> {
     make_labels(&plan.labels).await?;
     Box::pin(write_channels(std::mem::take(&mut plan.channels))).await?;
     Box::pin(write_monitors(std::mem::take(&mut plan.monitors))).await?;
     Box::pin(write_services(std::mem::take(&mut plan.services))).await?;
     Box::pin(write_pages(std::mem::take(&mut plan.pages))).await?;
+    Box::pin(write_windows(std::mem::take(&mut plan.windows), api_key_id)).await?;
     Box::pin(clear_up(plan)).await?;
     plan.tell_new_ids();
 
@@ -218,8 +220,33 @@ async fn write_pages(steps: Steps<status_pages::Stored, status_pages::Wanted>) -
     Ok(())
 }
 
+async fn write_windows(
+    steps: Steps<maintenance::Stored, maintenance::Wanted>,
+    api_key_id: Option<Uuid>,
+) -> laravel::Result<()> {
+    for (id, wanted) in steps.create {
+        let window = Box::pin(maintenance::add(id, wanted, api_key_id)).await?;
+        logs::record(Event::MaintenanceCreated).on(&window).await?;
+    }
+
+    for mut update in steps.update {
+        Box::pin(maintenance::write(&mut update.stored, update.wanted)).await?;
+        logs::record(Event::MaintenanceUpdated)
+            .on(&update.stored.window)
+            .with("fields", changes::logged(&update.changes))
+            .await?;
+    }
+
+    Ok(())
+}
+
 /// Deals with what the document no longer names. What uses something goes before what it uses.
 async fn clear_up(plan: &Plan) -> laravel::Result<()> {
+    for window in MaintenanceWindow::find_many(plan.ids(Kind::MaintenanceWindow, Action::Delete)).await? {
+        logs::record(Event::MaintenanceDeleted).on(&window).await?;
+        window.delete().await?;
+    }
+
     let unpublished = plan.ids(Kind::StatusPage, Action::Unpublish);
     status_pages::prune(&unpublished).await?;
 

@@ -12,6 +12,7 @@ use super::item::{Head, Item};
 use super::monitors::MonitorItem;
 use super::pages::PageItem;
 use super::services::ServiceItem;
+use super::windows::WindowItem;
 use crate::actions::identity;
 use crate::models::ManagedBy;
 
@@ -77,6 +78,7 @@ pub struct Document {
     pub monitors: Vec<MonitorItem>,
     pub services: Vec<ServiceItem>,
     pub pages: Vec<PageItem>,
+    pub windows: Vec<WindowItem>,
 }
 
 pub struct Options {
@@ -156,22 +158,14 @@ impl Document {
             None => Options::default(),
         };
         let kinds: Vec<Kind> = Kind::ALL.into_iter().filter(|kind| document.has(kind.list())).collect();
-        for kind in kinds.iter().filter(|kind| !KNOWN.contains(kind)) {
-            document.refuse::<()>(kind.list(), NOT_YET);
-        }
         let defaults = document.optional("defaults", |place| place.object(LISTS));
-        for kind in Kind::ALL.iter().filter(|kind| !KNOWN.contains(kind)) {
-            if let Some(defaults) = defaults.as_ref().filter(|defaults| defaults.has(kind.list())) {
-                defaults.refuse::<()>(kind.list(), NOT_YET);
-            }
-        }
         let lists = Lists {
             document: &document,
             defaults: defaults.as_ref(),
             problems,
         };
         let (channels, monitors) = (lists.read(), lists.read());
-        let (services, pages) = (lists.read(), lists.read());
+        let (services, pages, windows) = (lists.read(), lists.read(), lists.read());
 
         Ok(Self {
             managed_by: managed_by.ok_or(Unreadable::Invalid)?,
@@ -181,6 +175,7 @@ impl Document {
             monitors,
             services,
             pages,
+            windows,
         })
     }
 
@@ -199,19 +194,10 @@ impl Document {
             Kind::Monitor => all(&self.monitors),
             Kind::Service => all(&self.services),
             Kind::StatusPage => all(&self.pages),
-            _ => Vec::new(),
+            Kind::MaintenanceWindow => all(&self.windows),
         }
     }
 }
-
-const KNOWN: &[Kind] = &[
-    Kind::NotificationChannel,
-    Kind::Monitor,
-    Kind::Service,
-    Kind::StatusPage,
-];
-
-const NOT_YET: &str = "This version of uppybase cannot apply these yet.";
 
 const LISTS: &[&str] = &[
     "notification_channels",
