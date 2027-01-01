@@ -32,7 +32,7 @@ async fn only_admins_can_open_the_log(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn an_action_is_logged_with_who_did_it_and_what_it_was_about(app: Application) -> laravel::Result<()> {
-    let admin = create!(User::factory() { name: "Dylan" }).await?;
+    let admin = create!(User::factory() { name: "Robin" }).await?;
     let monitor = create!(Monitor::factory() { name: "Website" }).await?;
 
     app.post(format!("/monitors/{}/pause", monitor.id))
@@ -49,7 +49,7 @@ async fn an_action_is_logged_with_who_did_it_and_what_it_was_about(app: Applicat
             "level": "info",
             "actor_kind": "user",
             "actor_id": admin.id,
-            "actor_name": "Dylan",
+            "actor_name": "Robin",
             "subject_kind": "monitor",
             "subject_id": monitor.id,
             "subject_name": "Website",
@@ -153,7 +153,7 @@ async fn details_that_run_long_are_cut_down_to_the_short_facts(_app: Application
 
 #[laravel::test]
 async fn sign_ins_are_logged_with_the_address_they_came_from(app: Application) -> laravel::Result<()> {
-    let user = create!(User::factory() { name: "Dylan", password: "password" }).await?;
+    let user = create!(User::factory() { name: "Robin", password: "password" }).await?;
 
     app.post("/login")
         .form([("email", user.email.as_str()), ("password", "wrong")])
@@ -270,7 +270,7 @@ async fn a_channel_change_is_logged_without_its_secret(app: Application) -> lara
 async fn the_log_lists_newest_first_and_can_be_narrowed(app: Application) -> laravel::Result<()> {
     app.freeze_time();
     let present = laravel::now();
-    let admin = create!(User::factory() { name: "Dylan" }).await?;
+    let admin = create!(User::factory() { name: "Robin" }).await?;
     let website = create!(Monitor::factory() { name: "Website" }).await?;
     let api = create!(Monitor::factory() { name: "API" }).await?;
     logs::Actor::user(&admin, "203.0.113.5".parse()?).remember();
@@ -361,7 +361,7 @@ async fn a_monitor_shows_its_own_activity_to_admins_only(app: Application) -> la
 
 #[laravel::test]
 async fn the_log_downloads_as_a_file_with_the_filters_of_the_page(app: Application) -> laravel::Result<()> {
-    let admin = create!(User::factory() { name: "Dylan" }).await?;
+    let admin = create!(User::factory() { name: "Robin" }).await?;
     let viewer = User::factory().viewer().create().await?;
     let website = create!(Monitor::factory() { name: "Website, main" }).await?;
     let formula = create!(Monitor::factory() { name: "=HYPERLINK(1)" }).await?;
@@ -392,7 +392,7 @@ async fn the_log_downloads_as_a_file_with_the_filters_of_the_page(app: Applicati
     // Taking the log along is itself worth an entry, and it is not part of its own file.
     app.assert_database_has(
         "log_entries",
-        json!({ "event": "log.downloaded", "actor_name": "Dylan", "category": "system" }),
+        json!({ "event": "log.downloaded", "actor_name": "Robin", "category": "system" }),
     )
     .await;
 

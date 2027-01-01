@@ -320,7 +320,7 @@ async fn finishing_one_off_work_early_ends_the_window_and_checks_its_monitors_ag
 ) -> laravel::Result<()> {
     let queue = queue::fake();
     app.freeze_second();
-    let admin = create!(User::factory() { name: "Dylan" }).await?;
+    let admin = create!(User::factory() { name: "Robin" }).await?;
     let viewer = User::factory().viewer().create().await?;
     let monitor = Monitor::factory().create().await?;
     let window = MaintenanceWindow::factory().create().await?;
@@ -351,7 +351,7 @@ async fn finishing_one_off_work_early_ends_the_window_and_checks_its_monitors_ag
         .equals("past.data.0.state", "past");
     app.assert_database_has(
         "log_entries",
-        json!({ "event": "maintenance.finished", "actor_name": "Dylan", "subject_name": window.title }),
+        json!({ "event": "maintenance.finished", "actor_name": "Robin", "subject_name": window.title }),
     )
     .await;
 
@@ -401,7 +401,7 @@ async fn finishing_a_recurring_window_ends_only_the_occurrence_in_progress(app: 
 #[laravel::test]
 async fn work_that_takes_longer_gets_a_later_end_while_it_is_in_progress(app: Application) -> laravel::Result<()> {
     app.freeze_time();
-    let admin = create!(User::factory() { name: "Dylan" }).await?;
+    let admin = create!(User::factory() { name: "Robin" }).await?;
     let viewer = User::factory().viewer().create().await?;
     let window = MaintenanceWindow::factory().create().await?;
     let url = format!("/maintenance/{}/extension", window.id);
@@ -427,7 +427,7 @@ async fn work_that_takes_longer_gets_a_later_end_while_it_is_in_progress(app: Ap
     assert_eq!(extended.ends_at, window.ends_at + 30.minutes());
     app.assert_database_has(
         "log_entries",
-        json!({ "event": "maintenance.extended", "actor_name": "Dylan", "subject_name": window.title }),
+        json!({ "event": "maintenance.extended", "actor_name": "Robin", "subject_name": window.title }),
     )
     .await;
 
