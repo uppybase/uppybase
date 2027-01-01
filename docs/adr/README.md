@@ -62,3 +62,4 @@ A line marked **To confirm** holds a reason that was reconstructed from the code
 | [0040](0040-a-configuration-is-applied-as-one-document.md) | A configuration is applied as one document | Accepted |
 | [0041](0041-uppy-is-a-thin-client-in-a-crate-of-its-own.md) | uppy is a thin client in a crate of its own | Accepted |
 | [0042](0042-tools-around-uppybase-have-a-repository-and-version-of-their-own.md) | Tools around uppybase have a repository and version of their own | Accepted |
+| [0043](0043-two-factor-stays-the-apps-own.md) | Two-factor stays the app's own | Accepted |
