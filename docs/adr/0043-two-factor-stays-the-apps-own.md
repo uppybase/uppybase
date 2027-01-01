@@ -19,7 +19,7 @@ More than signing in leans on the app's own version:
 
 Two-factor stays `support::two_factor` with the `two_factor_*` columns on `users`. The app does not add the framework's `two_factor` field and does not use `TwoFactor<User>` or the `two_factor_challenge` page of the framework.
 
-**To confirm:** the reason is that switching gains nothing a person would notice, and costs a migration of every stored secret plus new code for moves, backups and the reset by an admin.
+The reason is that switching gains nothing a person would notice, and costs a migration of every stored secret plus new code for moves, backups and the reset by an admin.
 
 ## Consequences
 
